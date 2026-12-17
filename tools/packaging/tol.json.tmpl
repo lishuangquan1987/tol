@@ -1,0 +1,30 @@
+{
+  "version": "{{VERSION}}",
+  "description": "Local-first developer toolbox: JSON, encoding, regex, QR, diff and more",
+  "homepage": "{{HOMEPAGE}}",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "{{URL_BASE}}/tol-{{VERSION}}-windows-amd64.zip",
+      "hash": "{{SHA_WINDOWS_AMD64}}"
+    },
+    "arm64": {
+      "url": "{{URL_BASE}}/tol-{{VERSION}}-windows-arm64.zip",
+      "hash": "{{SHA_WINDOWS_ARM64}}"
+    }
+  },
+  "bin": "tol.exe",
+  "checkver": {
+    "github": "https://github.com/{{REPO}}"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "{{URL_BASE}}/tol-$version-windows-amd64.zip"
+      },
+      "arm64": {
+        "url": "{{URL_BASE}}/tol-$version-windows-arm64.zip"
+      }
+    }
+  }
+}

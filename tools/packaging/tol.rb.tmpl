@@ -1,0 +1,35 @@
+# Homebrew Formula for TOL（由 tools/packaging 自动生成，请勿手改）
+class Tol < Formula
+  desc "Local-first developer toolbox: JSON, encoding, regex, QR, diff and more"
+  homepage "{{HOMEPAGE}}"
+  version "{{VERSION}}"
+  license "MIT"
+
+  on_macos do
+    if Hardware::CPU.arm?
+      url "{{URL_BASE}}/tol-{{VERSION}}-darwin-arm64.tar.gz"
+      sha256 "{{SHA_DARWIN_ARM64}}"
+    else
+      url "{{URL_BASE}}/tol-{{VERSION}}-darwin-amd64.tar.gz"
+      sha256 "{{SHA_DARWIN_AMD64}}"
+    end
+  end
+
+  on_linux do
+    if Hardware::CPU.arm?
+      url "{{URL_BASE}}/tol-{{VERSION}}-linux-arm64.tar.gz"
+      sha256 "{{SHA_LINUX_ARM64}}"
+    else
+      url "{{URL_BASE}}/tol-{{VERSION}}-linux-amd64.tar.gz"
+      sha256 "{{SHA_LINUX_AMD64}}"
+    end
+  end
+
+  def install
+    bin.install "tol"
+  end
+
+  test do
+    assert_match "tol {{VERSION}}", shell_output("#{bin}/tol version")
+  end
+end

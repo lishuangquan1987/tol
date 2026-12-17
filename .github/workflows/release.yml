@@ -211,6 +211,89 @@ jobs:
             echo "> \`xattr -dr com.apple.quarantine /path/to/tol\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+
+  packaging:
+    name: Homebrew / Scoop 清单
+    needs: [meta, checksums]
+    if: needs.meta.outputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 下载 SHA256SUMS 并渲染清单
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          gh release download "$TAG" --repo "${{ github.repository }}" --dir "$tmp" --pattern 'SHA256SUMS'
+          go run ./tools/packaging -version "$VERSION" -checksums "$tmp/SHA256SUMS" -out dist/packaging
+          gh release upload "$TAG" dist/packaging/Formula/tol.rb dist/packaging/bucket/tol.json \
+            --repo "${{ github.repository }}" --clobber
+
+      - name: 上传清单产物（Actions artifact）
+        uses: actions/upload-artifact@v7
+        with:
+          name: tol-${{ needs.meta.outputs.version }}-packaging
+          path: dist/packaging
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 推送到 Homebrew tap（可选）
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOKEN" ]; then
+            echo "未配置 HOMEBREW_TAP_TOKEN，跳过推送 tap"
+            exit 0
+          fi
+          repo="${HOMEBREW_TAP_REPO:-lishuangquan1987/homebrew-tol}"
+          dir="$(mktemp -d)"
+          git clone "https://x-access-token:${TOKEN}@github.com/${repo}.git" "$dir"
+          mkdir -p "$dir/Formula"
+          cp dist/packaging/Formula/tol.rb "$dir/Formula/tol.rb"
+          cd "$dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Formula/tol.rb
+          git diff --cached --quiet || { git commit -m "tol ${VERSION}"; git push; }
+
+      - name: 推送到 Scoop bucket（可选）
+        env:
+          TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOKEN" ]; then
+            echo "未配置 SCOOP_BUCKET_TOKEN，跳过推送 bucket"
+            exit 0
+          fi
+          repo="${SCOOP_BUCKET_REPO:-lishuangquan1987/scoop-bucket}"
+          dir="$(mktemp -d)"
+          git clone "https://x-access-token:${TOKEN}@github.com/${repo}.git" "$dir"
+          mkdir -p "$dir/bucket"
+          cp dist/packaging/bucket/tol.json "$dir/bucket/tol.json"
+          cd "$dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add bucket/tol.json
+          git diff --cached --quiet || { git commit -m "tol ${VERSION}"; git push; }
+
   web:
     name: 在线 Web（GitHub Pages）
     needs: meta
