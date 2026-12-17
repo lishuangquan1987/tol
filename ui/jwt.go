@@ -14,6 +14,14 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/timex"
 )
 
+func (a *App) jwtAlgName() string {
+	idx := a.jwtAlg.Peek()
+	if idx < 0 || idx >= len(jwtx.Algs) {
+		return jwtx.Algs[0]
+	}
+	return jwtx.Algs[idx]
+}
+
 func (a *App) jwtPage() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -29,8 +37,9 @@ func (a *App) jwtPage() {
 			ant.TextAreaRows(5),
 			ant.AriaLabel(tr("jwt.aria")))
 
-		ant.TextInput(a.jwtSecret,
+		ant.TextArea(a.jwtSecret,
 			ant.Placeholder(tr("jwt.secret_placeholder")),
+			ant.TextAreaRows(4),
 			ant.AriaLabel(tr("jwt.secret_aria")))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
@@ -41,6 +50,30 @@ func (a *App) jwtPage() {
 
 		a.errorAlert(a.jwtErr)
 		a.resultCard(tr("jwt.result_title"), a.jwtOut)
+
+		ant.Card(tr("jwt.sign_title"), func() {
+			ant.Paragraph(tr("jwt.sign_desc"))
+			ant.TextArea(a.jwtClaims,
+				ant.Placeholder(tr("jwt.claims_placeholder")),
+				ant.TextAreaRows(4),
+				ant.AriaLabel(tr("jwt.claims_aria")))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				mgo.Dynamic(func() {
+					ant.Segmented(a.jwtAlg, jwtx.Algs, ant.AriaLabel(tr("jwt.alg_aria")))
+				})
+				ant.Button(tr("jwt.sign"), ant.Primary(), ant.OnClick(a.runJWTSign))
+				ant.Button(tr("jwt.keygen"), ant.OnClick(a.runJWTKeygen))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
+			})
+			ant.TextArea(a.jwtPriv,
+				ant.Placeholder(tr("jwt.priv_placeholder")),
+				ant.TextAreaRows(6),
+				ant.AriaLabel(tr("jwt.priv_aria")))
+			a.errorAlert(a.jwtSignErr)
+			a.resultCard(tr("jwt.sign_result_title"), a.jwtSignOut)
+			ant.Paragraph(tr("jwt.keygen_note"))
+			a.resultCard(tr("jwt.keygen_result_title"), a.jwtKeyOut)
+		})
 	})
 }
 
@@ -75,20 +108,55 @@ func (a *App) runJWT(mode string) {
 	appendTime("nbf", tok.Nbf)
 
 	if mode == "verify" {
-		ok, err := jwtx.VerifyHS256(token, a.jwtSecret.Peek())
+		ok, err := jwtx.Verify(token, a.jwtSecret.Peek())
 		if err != nil {
 			a.jwtErr.Set(a.errText(err))
 			a.jwtOut.Set("")
 			return
 		}
 		if ok {
-			b.WriteString("\n" + tr("jwt.sig_valid") + "\n")
+			b.WriteString("\n" + tr("jwt.sig_valid", tok.Algorithm) + "\n")
 		} else {
-			b.WriteString("\n" + tr("jwt.sig_invalid") + "\n")
+			b.WriteString("\n" + tr("jwt.sig_invalid", tok.Algorithm) + "\n")
 		}
 	} else {
 		b.WriteString("\n" + tr("jwt.sig_unverified") + "\n")
 	}
 	a.jwtOut.Set(strings.TrimRight(b.String(), "\n"))
 	a.pushHistory("jwt", token)
+}
+
+func (a *App) runJWTSign() {
+	claims := a.jwtClaims.Peek()
+	alg := a.jwtAlgName()
+	a.jwtSignErr.Set("")
+	a.jwtSignErrRaw = nil
+	tok, err := jwtx.Sign(claims, alg, a.jwtPriv.Peek())
+	if err != nil {
+		a.jwtSignErrRaw = err
+		a.jwtSignErr.Set(a.errText(err))
+		a.jwtSignOut.Set("")
+		return
+	}
+	a.jwtSignOut.Set(tok)
+	a.pushHistory("jwt", tok)
+}
+
+func (a *App) runJWTKeygen() {
+	kp, err := jwtx.GenerateKey(a.jwtAlgName())
+	a.jwtSignErr.Set("")
+	a.jwtSignErrRaw = nil
+	if err != nil {
+		a.jwtSignErrRaw = err
+		a.jwtSignErr.Set(a.errText(err))
+		a.jwtKeyOut.Set("")
+		return
+	}
+	a.jwtPriv.Set(kp.Private)
+	a.jwtSecret.Set(kp.Public)
+	if kp.Private == kp.Public {
+		a.jwtKeyOut.Set(kp.Private)
+	} else {
+		a.jwtKeyOut.Set(kp.Private + "\n" + kp.Public)
+	}
 }

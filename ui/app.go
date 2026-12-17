@@ -83,10 +83,17 @@ type App struct {
 	qrLevel *mgo.Signal[int]
 
 	// JWT
-	jwtIn     *mgo.Signal[string]
-	jwtSecret *mgo.Signal[string]
-	jwtOut    *mgo.Signal[string]
-	jwtErr    *mgo.Signal[string]
+	jwtIn         *mgo.Signal[string]
+	jwtSecret     *mgo.Signal[string]
+	jwtOut        *mgo.Signal[string]
+	jwtErr        *mgo.Signal[string]
+	jwtAlg        *mgo.Signal[int]
+	jwtClaims     *mgo.Signal[string]
+	jwtPriv       *mgo.Signal[string]
+	jwtSignOut    *mgo.Signal[string]
+	jwtSignErr    *mgo.Signal[string]
+	jwtKeyOut     *mgo.Signal[string]
+	jwtSignErrRaw error // 仅 UI 线程读写，语言切换后据此重译本条错误
 
 	// 时间
 	timeIn  *mgo.Signal[string]
@@ -194,10 +201,16 @@ func NewApp(version string) *App {
 		qrErr:   mgo.NewSignal(""),
 		qrLevel: mgo.NewSignal(1),
 
-		jwtIn:     mgo.NewSignal(""),
-		jwtSecret: mgo.NewSignal(""),
-		jwtOut:    mgo.NewSignal(""),
-		jwtErr:    mgo.NewSignal(""),
+		jwtIn:      mgo.NewSignal(""),
+		jwtSecret:  mgo.NewSignal(""),
+		jwtOut:     mgo.NewSignal(""),
+		jwtErr:     mgo.NewSignal(""),
+		jwtAlg:     mgo.NewSignal(0),
+		jwtClaims:  mgo.NewSignal(""),
+		jwtPriv:    mgo.NewSignal(""),
+		jwtSignOut: mgo.NewSignal(""),
+		jwtSignErr: mgo.NewSignal(""),
+		jwtKeyOut:  mgo.NewSignal(""),
 
 		timeIn:  mgo.NewSignal(""),
 		timeOut: mgo.NewSignal(""),
@@ -347,6 +360,9 @@ func (a *App) refreshOutputs() {
 	if (a.jwtOut.Peek() != "" || a.jwtErr.Peek() != "") && a.lastJWT != "" {
 		a.runJWT(a.lastJWT)
 	}
+	if a.jwtSignErrRaw != nil {
+		a.jwtSignErr.Set(a.errText(a.jwtSignErrRaw))
+	}
 	if a.timeOut.Peek() != "" {
 		a.runTime()
 	}
@@ -490,7 +506,7 @@ var toolKeywords = map[string]string{
 	"naming":  "naming case 命名 风格 下划线 驼峰 snake camel pascal kebab mingming",
 	"net":     "url cidr 解析 子网 掩码 ip 网段 链接 query lianjie ziwang",
 	"qr":      "qr qrcode 二维码 扫码 erweima",
-	"jwt":     "jwt token 令牌 解析 验签 hs256 lingpai",
+	"jwt":     "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
 	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
 	"hash":    "hash md5 sha 哈希 uuid password 密码 随机 强度 haxi mima",
 	"recipe":  "recipe pipeline 流水线 配方 串联 链 chain workflow liushuixian peifang",
