@@ -3,24 +3,41 @@ package timex
 
 import (
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
-// Unit 表示解析出的时间精度。
+// Unit 表示解析出的时间精度（稳定标识，展示文案走 UnitName）。
 type Unit string
 
 const (
-	UnitSecond Unit = "秒"
-	UnitMilli  Unit = "毫秒"
-	UnitMicro  Unit = "微秒"
-	UnitNano   Unit = "纳秒"
-	UnitDate   Unit = "日期文本"
-	UnitNow    Unit = "当前时间"
+	UnitSecond Unit = "second"
+	UnitMilli  Unit = "milli"
+	UnitMicro  Unit = "micro"
+	UnitNano   Unit = "nano"
+	UnitDate   Unit = "date"
+	UnitNow    Unit = "now"
 )
+
+var unitKeys = map[Unit]string{
+	UnitSecond: "time.unit.second",
+	UnitMilli:  "time.unit.milli",
+	UnitMicro:  "time.unit.micro",
+	UnitNano:   "time.unit.nano",
+	UnitDate:   "time.unit.date",
+	UnitNow:    "time.unit.now",
+}
+
+// UnitName 返回精度的本地化名称。
+func UnitName(u Unit, lang i18n.Lang) string {
+	if k, ok := unitKeys[u]; ok {
+		return i18n.T(lang, k)
+	}
+	return string(u)
+}
 
 // Parsed 是一次解析的结果。Local 视调用方传入的时区而定。
 type Parsed struct {
@@ -36,7 +53,7 @@ type Parsed struct {
 func ParseLoose(s string) (time.Time, Unit, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return time.Time{}, "", errors.New("输入为空")
+		return time.Time{}, "", i18n.E("err.time.empty")
 	}
 	if strings.EqualFold(s, "now") {
 		return time.Now(), UnitNow, nil
@@ -58,7 +75,7 @@ func ParseLoose(s string) (time.Time, Unit, error) {
 			return t, UnitDate, nil
 		}
 	}
-	return time.Time{}, "", fmt.Errorf("无法识别的时间：%q", s)
+	return time.Time{}, "", i18n.E("err.time.unrecognized", s)
 }
 
 func isDigits(s string) bool {
@@ -100,7 +117,7 @@ func parseNumeric(s string) (time.Time, Unit, error) {
 		}
 		return time.Unix(int64(n/1e9), int64(n%1e9)), UnitNano, nil
 	default:
-		return time.Time{}, "", fmt.Errorf("纯数字时间戳位数不支持：%d 位（支持 10 / 13 / 16 / 19 位，若为雪花 ID 请用下方解析）", len(s))
+		return time.Time{}, "", i18n.E("err.time.digits", len(s))
 	}
 }
 
@@ -122,7 +139,8 @@ func ConvertLine(s string, loc *time.Location) (Parsed, error) {
 }
 
 // ConvertLines 批量转换多行文本，返回每一行的结果与错误（错误行为原始内容 + 提示）。
-func ConvertLines(input string, loc *time.Location) []string {
+// lang 决定单位、相对时间与错误文案的语言。
+func ConvertLines(input string, loc *time.Location, lang i18n.Lang) []string {
 	lines := strings.Split(strings.ReplaceAll(input, "\r\n", "\n"), "\n")
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {
@@ -132,31 +150,37 @@ func ConvertLines(input string, loc *time.Location) []string {
 		}
 		p, err := ConvertLine(line, loc)
 		if err != nil {
-			out = append(out, line+"  →  "+(err.Error()))
+			out = append(out, line+"  →  "+i18n.FormatError(lang, err))
 			continue
 		}
-		out = append(out, p.Raw+"  →  【"+string(p.Unit)+"】"+Describe(p.Time, loc)+"  ｜  "+timeAgo(p.Time))
+		out = append(out, p.Raw+"  →  【"+UnitName(p.Unit, lang)+"】"+Describe(p.Time, loc)+"  ｜  "+TimeAgo(p.Time, lang))
 	}
 	return out
 }
 
-// timeAgo 返回相对当前时间的粗略描述。
-func timeAgo(t time.Time) string {
+// TimeAgo 返回相对当前时间的粗略描述。
+func TimeAgo(t time.Time, lang i18n.Lang) string {
 	d := time.Since(t)
-	sign := "前"
+	after := false
 	if d < 0 {
-		sign = "后"
+		after = true
 		d = -d
+	}
+	pick := func(beforeKey, afterKey string, n int) string {
+		if after {
+			return i18n.T(lang, afterKey, n)
+		}
+		return i18n.T(lang, beforeKey, n)
 	}
 	switch {
 	case d < time.Minute:
-		return fmt.Sprintf("%d 秒%s", int(d.Seconds()), sign)
+		return pick("time.ago.sec.before", "time.ago.sec.after", int(d.Seconds()))
 	case d < time.Hour:
-		return fmt.Sprintf("%d 分钟%s", int(d.Minutes()), sign)
+		return pick("time.ago.min.before", "time.ago.min.after", int(d.Minutes()))
 	case d < 24*time.Hour:
-		return fmt.Sprintf("%d 小时%s", int(d.Hours()), sign)
+		return pick("time.ago.hour.before", "time.ago.hour.after", int(d.Hours()))
 	default:
-		return fmt.Sprintf("%d 天%s", int(d.Hours()/24), sign)
+		return pick("time.ago.day.before", "time.ago.day.after", int(d.Hours()/24))
 	}
 }
 
@@ -211,11 +235,11 @@ func DecodeSnowflake(id uint64, opt SnowflakeOptions) SnowflakeInfo {
 func DecodeObjectID(s string) (time.Time, error) {
 	s = strings.TrimSpace(s)
 	if len(s) != 24 {
-		return time.Time{}, fmt.Errorf("ObjectId 应为 24 位十六进制，实际 %d 位", len(s))
+		return time.Time{}, i18n.E("err.time.objectid_len", len(s))
 	}
 	b, err := hex.DecodeString(s)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("不是合法的十六进制：%w", err)
+		return time.Time{}, i18n.E("err.time.objectid_hex", err)
 	}
 	sec := int64(b[0])<<24 | int64(b[1])<<16 | int64(b[2])<<8 | int64(b[3])
 	return time.Unix(sec, 0), nil

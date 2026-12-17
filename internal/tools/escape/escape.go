@@ -5,14 +5,14 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"html"
 	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 // UnescapeLayers 逐层解除转义，返回每一层的结果；最后一层即最终结果。
@@ -134,7 +134,7 @@ func URLEncode(s string) string { return url.QueryEscape(s) }
 func URLDecode(s string) (string, error) {
 	out, err := url.QueryUnescape(s)
 	if err != nil {
-		return "", fmt.Errorf("URL 解码失败：%w", err)
+		return "", i18n.E("err.escape.url", err)
 	}
 	return out, nil
 }
@@ -143,7 +143,7 @@ func URLDecode(s string) (string, error) {
 func URLDecodePath(s string) (string, error) {
 	out, err := url.PathUnescape(s)
 	if err != nil {
-		return "", fmt.Errorf("URL 解码失败：%w", err)
+		return "", i18n.E("err.escape.url", err)
 	}
 	return out, nil
 }
@@ -166,7 +166,7 @@ func Base64Decode(s string) (string, error) {
 		return r
 	}, s)
 	if clean == "" {
-		return "", errors.New("Base64 输入为空")
+		return "", i18n.E("err.escape.b64_empty")
 	}
 	for _, enc := range []*base64.Encoding{
 		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
@@ -175,7 +175,7 @@ func Base64Decode(s string) (string, error) {
 			return string(out), nil
 		}
 	}
-	return "", errors.New("不是合法的 Base64 文本")
+	return "", i18n.E("err.escape.b64_invalid")
 }
 
 // LooksBase64 粗略判断文本是否像 Base64（长度为 4 的倍数或去掉填充后合法，且能解出可打印内容）。

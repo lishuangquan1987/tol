@@ -5,28 +5,42 @@ package jsonx
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/itchyny/gojq"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 // SyntaxError 是带行列位置的 JSON 语法错误。
+// Key / Args 是主体信息的 i18n 文案；Detail 是标准库返回的原始细节（不翻译）。
 type SyntaxError struct {
-	Line int
-	Col  int
-	Msg  string
+	Line   int
+	Col    int
+	Key    string
+	Args   []any
+	Detail string
 }
 
-func (e *SyntaxError) Error() string {
-	if e.Line > 0 {
-		return fmt.Sprintf("第 %d 行第 %d 列：%s", e.Line, e.Col, e.Msg)
+func (e *SyntaxError) message(l i18n.Lang) string {
+	inner := e.Detail
+	if e.Key != "" {
+		inner = i18n.T(l, e.Key, e.Args...)
 	}
-	return e.Msg
+	if e.Line > 0 {
+		return i18n.T(l, "err.json.position", e.Line, e.Col, inner)
+	}
+	return inner
 }
+
+// Error 默认用简体中文渲染。
+func (e *SyntaxError) Error() string { return e.message(i18n.ZhHans) }
+
+// Localize 按指定语言渲染。
+func (e *SyntaxError) Localize(l i18n.Lang) string { return e.message(l) }
 
 // Options 控制格式化输出。
 type Options struct {
@@ -57,10 +71,10 @@ func toSyntaxError(src string, err error) error {
 	switch e := err.(type) {
 	case *json.SyntaxError:
 		line, col := Position(src, e.Offset-1)
-		return &SyntaxError{Line: line, Col: col, Msg: e.Error()}
+		return &SyntaxError{Line: line, Col: col, Detail: e.Error()}
 	case *json.UnmarshalTypeError:
 		line, col := Position(src, e.Offset-1)
-		return &SyntaxError{Line: line, Col: col, Msg: e.Error()}
+		return &SyntaxError{Line: line, Col: col, Detail: e.Error()}
 	default:
 		return err
 	}
@@ -71,7 +85,7 @@ func toSyntaxError(src string, err error) error {
 func prepare(src string) (string, error) {
 	trimmed := strings.TrimSpace(src)
 	if trimmed == "" {
-		return "", &SyntaxError{Msg: "输入为空"}
+		return "", &SyntaxError{Key: "err.json.empty"}
 	}
 	if err := validateStrict(trimmed); err == nil {
 		return trimmed, nil
@@ -100,7 +114,7 @@ func validateStrict(src string) error {
 	if err := dec.Decode(&extra); err != io.EOF {
 		if err == nil {
 			line, col := Position(src, dec.InputOffset())
-			return &SyntaxError{Line: line, Col: col, Msg: "JSON 结束后还有多余内容"}
+			return &SyntaxError{Line: line, Col: col, Key: "err.json.trailing"}
 		}
 		return toSyntaxError(src, err)
 	}
@@ -276,7 +290,7 @@ func Query(src, expr string) (string, error) {
 	}
 	q, err := gojq.Parse(expr)
 	if err != nil {
-		return "", fmt.Errorf("jq 语法错误：%w", err)
+		return "", i18n.E("err.jsonx.jq_syntax", err)
 	}
 	iter := q.Run(v)
 	var items []any
@@ -286,7 +300,7 @@ func Query(src, expr string) (string, error) {
 			break
 		}
 		if e, ok := out.(error); ok {
-			return "", fmt.Errorf("jq 执行失败：%w", e)
+			return "", i18n.E("err.jsonx.jq_run", e)
 		}
 		items = append(items, out)
 	}

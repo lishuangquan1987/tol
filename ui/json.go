@@ -7,6 +7,7 @@ import (
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
+	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/tools/jsonx"
 )
 
@@ -21,56 +22,57 @@ const sampleJSON = `{
 func (a *App) jsonPage() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
+	lang := a.lang.Peek()
+	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
 	col.Children(func() {
-		ant.Title("JSON 工作台", ant.H3)
-		ant.Paragraph("格式化、压缩、校验（报错带行列）、jq 查询，按样例生成 Go 结构体 / TypeScript 接口。支持 JSONC（注释与尾逗号）。")
+		ant.Title(tr("json.title"), ant.H3)
+		ant.Paragraph(tr("json.desc"))
 
 		ant.TextArea(a.jsonIn,
-			ant.Placeholder(`{"hello": "world"}`),
+			ant.Placeholder(tr("json.placeholder")),
 			ant.TextAreaRows(10),
-			ant.AriaLabel("JSON 输入"))
+			ant.AriaLabel(tr("json.aria")))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			mgo.Dynamic(func() {
-				ant.Segmented(a.jsonIndent, []string{"2 空格", "4 空格", "Tab"})
-				ant.Checkbox(a.jsonSort, "按键名排序")
+				ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")})
+				ant.Checkbox(a.jsonSort, tr("json.sort"))
 			})
-			ant.Button("格式化", ant.Primary(), ant.OnClick(func() { a.runJSON("format") }))
-			ant.Button("压缩", ant.OnClick(func() { a.runJSON("minify") }))
-			ant.Button("校验", ant.OnClick(func() { a.runJSON("validate") }))
-			ant.Button("生成 Go 结构体", ant.OnClick(func() { a.runJSON("go") }))
-			ant.Button("生成 TS 接口", ant.OnClick(func() { a.runJSON("ts") }))
-			ant.Button("填入示例", ant.ButtonText(), ant.OnClick(func() { a.jsonIn.Set(sampleJSON) }))
+			ant.Button(tr("json.format"), ant.Primary(), ant.OnClick(func() { a.runJSON("format") }))
+			ant.Button(tr("json.minify"), ant.OnClick(func() { a.runJSON("minify") }))
+			ant.Button(tr("json.validate"), ant.OnClick(func() { a.runJSON("validate") }))
+			ant.Button(tr("json.gen_go"), ant.OnClick(func() { a.runJSON("go") }))
+			ant.Button(tr("json.gen_ts"), ant.OnClick(func() { a.runJSON("ts") }))
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonIn.Set(sampleJSON) }))
 		})
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
 			mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
 				ant.TextInput(a.jsonJQ,
-					ant.Placeholder(`jq 表达式，例如：.tags[] 或 .user.email`),
-					ant.AriaLabel("jq 表达式"))
+					ant.Placeholder(tr("json.jq_placeholder")),
+					ant.AriaLabel(tr("json.jq_aria")))
 			})
-			ant.Button("执行 jq", ant.OnClick(func() { a.runJSON("jq") }))
+			ant.Button(tr("json.jq_run"), ant.OnClick(func() { a.runJSON("jq") }))
 		})
 
+		a.errorAlert(a.jsonErr)
+
 		mgo.Dynamic(func() {
-			if e := a.jsonErr.Get(); e != "" {
-				ant.Alert("出错", ant.AlertType(ant.StatusError), ant.AlertDescription(e))
-			}
 			out := a.jsonOut.Get()
 			if strings.TrimSpace(out) == "" {
 				return
 			}
-			title := "结果"
+			title := tr("json.result")
 			switch a.jsonGen.Get() {
 			case 1:
-				title = "Go 结构体"
+				title = tr("json.go_struct")
 			case 2:
-				title = "TypeScript 接口"
+				title = tr("json.ts_interface")
 			}
 			ant.Card(title, func() {
-				ant.CodeBlock(clip(out))
-				ant.Button("复制结果", ant.ButtonText(), ant.OnClick(func() { copyText(a.jsonOut.Peek()) }))
+				ant.CodeBlock(a.clip(out))
+				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { copyText(a.jsonOut.Peek()) }))
 			})
 		})
 	})
@@ -89,10 +91,11 @@ func (a *App) jsonIndentStr() string {
 
 func (a *App) runJSON(op string) {
 	src := a.jsonIn.Peek()
+	a.lastJSONOp = op
 	a.jsonErr.Set("")
 	a.jsonGen.Set(0)
 	fail := func(err error) {
-		a.jsonErr.Set(err.Error())
+		a.jsonErr.Set(a.errText(err))
 		a.jsonOut.Set("")
 	}
 	switch op {
@@ -115,7 +118,7 @@ func (a *App) runJSON(op string) {
 			fail(err)
 			return
 		}
-		a.jsonOut.Set("校验通过：JSON 语法合法。")
+		a.jsonOut.Set(a.t("json.validate_ok"))
 	case "jq":
 		out, err := jsonx.Query(src, a.jsonJQ.Peek())
 		if err != nil {
@@ -123,7 +126,7 @@ func (a *App) runJSON(op string) {
 			return
 		}
 		if out == "" {
-			out = "（jq 没有返回结果）"
+			out = a.t("json.jq_empty")
 		}
 		a.jsonOut.Set(out)
 	case "go":
@@ -143,4 +146,5 @@ func (a *App) runJSON(op string) {
 		a.jsonGen.Set(2)
 		a.jsonOut.Set(out)
 	}
+	a.pushHistory("json", src)
 }

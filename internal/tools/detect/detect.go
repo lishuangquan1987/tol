@@ -25,95 +25,96 @@ const (
 )
 
 // Action 是首页给出的跳转动作：把当前内容带到对应工具页。
+// LabelKey 是 i18n 文案 key，由界面按当前语言渲染。
 type Action struct {
-	Label  string
-	ToolID string
+	LabelKey string
+	ToolID   string
 }
 
-// Result 是识别结果。
+// Result 是识别结果。LabelKey / HintKey 是 i18n 文案 key（不是最终文案）。
 type Result struct {
-	Kind    Kind
-	Label   string
-	Hint    string
-	Actions []Action
+	Kind     Kind
+	LabelKey string
+	HintKey  string
+	Actions  []Action
 }
 
 // Detect 识别粘贴的文本。识别顺序：JSON → JWT → URL → 时间戳 → Base64 → 转义字符串 → 纯文本。
 func Detect(s string) Result {
 	t := strings.TrimSpace(s)
 	if t == "" {
-		return Result{Kind: KindText, Label: "等待输入", Hint: "粘贴任意文本，自动识别它是什么"}
+		return Result{Kind: KindText, LabelKey: "detect.empty.label", HintKey: "detect.empty.hint"}
 	}
 
 	if (strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[")) && jsonx.Validate(t) == nil {
 		return Result{
-			Kind:    KindJSON,
-			Label:   "JSON",
-			Hint:    "看起来是合法的 JSON，可以直接格式化、压缩或用 jq 查询",
-			Actions: []Action{{Label: "在 JSON 工作台打开", ToolID: "json"}},
+			Kind:     KindJSON,
+			LabelKey: "detect.json.label",
+			HintKey:  "detect.json.hint",
+			Actions:  []Action{{LabelKey: "detect.json.action", ToolID: "json"}},
 		}
 	}
 
 	if isJWT(t) {
 		return Result{
-			Kind:    KindJWT,
-			Label:   "JWT",
-			Hint:    "看起来是 JWT 令牌（header.payload.signature）；载荷可以用 Base64 解码查看",
-			Actions: []Action{{Label: "Base64 解码（去掉头部）", ToolID: "escape"}},
+			Kind:     KindJWT,
+			LabelKey: "detect.jwt.label",
+			HintKey:  "detect.jwt.hint",
+			Actions:  []Action{{LabelKey: "detect.jwt.action", ToolID: "jwt"}},
 		}
 	}
 
 	if isURL(t) {
 		return Result{
-			Kind:    KindURL,
-			Label:   "URL",
-			Hint:    "看起来是一个链接，可以拆解 query 参数或做 URL 编解码",
-			Actions: []Action{{Label: "去转义 / URL 解码", ToolID: "escape"}},
+			Kind:     KindURL,
+			LabelKey: "detect.url.label",
+			HintKey:  "detect.url.hint",
+			Actions:  []Action{{LabelKey: "detect.url.action", ToolID: "net"}},
 		}
 	}
 
 	if isTimestamp(t) {
 		return Result{
-			Kind:    KindTimestamp,
-			Label:   "时间戳",
-			Hint:    "看起来是 Unix 时间戳，可以直接转换",
-			Actions: []Action{{Label: "在时间工具中转换", ToolID: "time"}},
+			Kind:     KindTimestamp,
+			LabelKey: "detect.timestamp.label",
+			HintKey:  "detect.timestamp.hint",
+			Actions:  []Action{{LabelKey: "detect.timestamp.action", ToolID: "time"}},
 		}
 	}
 
 	if looksBase64(t) {
-		hint := "看起来是 Base64，可以解码"
+		hintKey := "detect.base64.hint"
 		if decoded, err := decodeB64(t); err == nil {
 			d := strings.TrimSpace(decoded)
 			if (strings.HasPrefix(d, "{") || strings.HasPrefix(d, "[")) && jsonx.Validate(d) == nil {
-				hint = "Base64 解码后是一段 JSON，可以解码后直接格式化"
+				hintKey = "detect.base64.hint_json"
 			}
 		}
 		return Result{
-			Kind:    KindBase64,
-			Label:   "Base64",
-			Hint:    hint,
-			Actions: []Action{{Label: "Base64 解码", ToolID: "escape"}},
+			Kind:     KindBase64,
+			LabelKey: "detect.base64.label",
+			HintKey:  hintKey,
+			Actions:  []Action{{LabelKey: "detect.base64.action", ToolID: "escape"}},
 		}
 	}
 
 	if looksEscaped(t) {
 		return Result{
-			Kind:    KindEscaped,
-			Label:   "转义字符串",
-			Hint:    "看起来包含转义字符（\\n、\\\" 等），可以一键解除",
-			Actions: []Action{{Label: "一键去转义", ToolID: "escape"}},
+			Kind:     KindEscaped,
+			LabelKey: "detect.escaped.label",
+			HintKey:  "detect.escaped.hint",
+			Actions:  []Action{{LabelKey: "detect.escaped.action", ToolID: "escape"}},
 		}
 	}
 
 	return Result{
-		Kind:  KindText,
-		Label: "纯文本",
-		Hint:  "普通文本，可以用正则、diff 或哈希工具处理",
+		Kind:     KindText,
+		LabelKey: "detect.text.label",
+		HintKey:  "detect.text.hint",
 		Actions: []Action{
-			{Label: "正则测试", ToolID: "regex"},
-			{Label: "文本对比", ToolID: "diff"},
-			{Label: "算哈希", ToolID: "hash"},
+			{LabelKey: "detect.text.action_regex", ToolID: "regex"},
+			{LabelKey: "detect.text.action_diff", ToolID: "diff"},
+			{LabelKey: "detect.text.action_hash", ToolID: "hash"},
 		},
 	}
 }

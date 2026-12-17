@@ -2,9 +2,9 @@
 package regexx
 
 import (
-	"errors"
-	"fmt"
 	"regexp"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 // MaxInputBytes 是正则处理的输入上限，防止超大文本卡住界面。
@@ -34,17 +34,17 @@ type Result struct {
 // Find 返回全部匹配（含捕获组）。
 func Find(pattern, input string) (Result, error) {
 	if pattern == "" {
-		return Result{}, errors.New("正则表达式为空")
+		return Result{}, i18n.E("err.regex.empty")
 	}
 	if len(input) > MaxInputBytes {
-		return Result{}, fmt.Errorf("输入过大（%.1f MB），正则处理上限 %.0f MB", float64(len(input))/(1<<20), float64(MaxInputBytes)/(1<<20))
+		return Result{}, i18n.E("err.regex.too_large", float64(len(input))/(1<<20), float64(MaxInputBytes)/(1<<20))
 	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return Result{}, fmt.Errorf("正则语法错误：%w", err)
+		return Result{}, i18n.E("err.regex.syntax", err)
 	}
 	if re.NumSubexp() > 64 {
-		return Result{}, errors.New("捕获组过多（上限 64）")
+		return Result{}, i18n.E("err.regex.groups")
 	}
 	names := re.SubexpNames()
 	locs := re.FindAllStringSubmatchIndex(input, -1)
@@ -68,14 +68,14 @@ func Find(pattern, input string) (Result, error) {
 // Replace 用 replacement 替换全部匹配；replacement 支持 $1、${name} 语法。
 func Replace(pattern, input, replacement string) (string, error) {
 	if pattern == "" {
-		return "", errors.New("正则表达式为空")
+		return "", i18n.E("err.regex.empty")
 	}
 	if len(input) > MaxInputBytes {
-		return "", fmt.Errorf("输入过大（%.1f MB），上限 %.0f MB", float64(len(input))/(1<<20), float64(MaxInputBytes)/(1<<20))
+		return "", i18n.E("err.regex.too_large", float64(len(input))/(1<<20), float64(MaxInputBytes)/(1<<20))
 	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return "", fmt.Errorf("正则语法错误：%w", err)
+		return "", i18n.E("err.regex.syntax", err)
 	}
 	return re.ReplaceAllString(input, replacement), nil
 }

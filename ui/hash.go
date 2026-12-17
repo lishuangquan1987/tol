@@ -8,59 +8,67 @@ import (
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
+	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 )
 
 func (a *App) hashPage() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
+	lang := a.lang.Peek()
+	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
 	col.Children(func() {
-		ant.Title("哈希与生成", ant.H3)
-		ant.Paragraph("常用摘要（MD5 / SHA-1 / SHA-256 / SHA-512 / CRC32）、UUID v4，以及可配置规则的密码生成器。")
+		ant.Title(tr("hash.title"), ant.H3)
+		ant.Paragraph(tr("hash.desc"))
 
 		ant.TextArea(a.hashIn,
-			ant.Placeholder("输入要计算摘要的文本"),
+			ant.Placeholder(tr("hash.placeholder")),
 			ant.TextAreaRows(6),
-			ant.AriaLabel("待计算文本"))
+			ant.AriaLabel(tr("hash.aria")))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-			ant.Button("计算哈希", ant.Primary(), ant.OnClick(a.runHash))
-			ant.Button("生成 UUID", ant.OnClick(a.runUUID))
-			ant.Button("填入示例", ant.ButtonText(), ant.OnClick(func() { a.hashIn.Set("hello tol") }))
+			ant.Button(tr("hash.calc"), ant.Primary(), ant.OnClick(a.runHash))
+			ant.Button(tr("hash.uuid"), ant.OnClick(a.runUUID))
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.hashIn.Set(tr("hash.sample")) }))
 		})
 
-		resultCard("哈希结果", a.hashOut)
-		resultCard("UUID（v4）", a.uuidOut)
+		a.resultCard(tr("hash.hash_result"), a.hashOut)
+		a.resultCard(tr("hash.uuid_result"), a.uuidOut)
 
-		ant.Card("密码生成器", func() {
+		ant.Card(tr("hash.pw_card"), func() {
 			row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true))
 			row.Children(func() {
-				ant.Paragraph("长度")
+				ant.Paragraph(tr("hash.length"))
 				mgo.Column().Style(s.Width(t.Space(24))).Children(func() {
-					ant.NumberInput(a.pwLen, ant.NumberRange(4, 128), ant.NumberStep(1), ant.AriaLabel("密码长度"))
+					ant.NumberInput(a.pwLen, ant.NumberRange(4, 128), ant.NumberStep(1), ant.AriaLabel(tr("hash.len_aria")))
 				})
 			})
 			opts := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true))
 			opts.Children(func() {
-				ant.Checkbox(a.pwUpper, "大写 A-Z")
-				ant.Checkbox(a.pwLower, "小写 a-z")
-				ant.Checkbox(a.pwDigit, "数字 0-9")
-				ant.Checkbox(a.pwSym, "符号 !@#$…")
-				ant.Checkbox(a.pwNoAmb, "排除易混字符 0O1lI")
+				ant.Checkbox(a.pwUpper, tr("hash.opt_upper"))
+				ant.Checkbox(a.pwLower, tr("hash.opt_lower"))
+				ant.Checkbox(a.pwDigit, tr("hash.opt_digit"))
+				ant.Checkbox(a.pwSym, tr("hash.opt_sym"))
+				ant.Checkbox(a.pwNoAmb, tr("hash.opt_noamb"))
 			})
-			ant.Button("生成密码", ant.Primary(), ant.OnClick(a.runPassword))
+			ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
 
 			mgo.Dynamic(func() {
 				pw := a.pwOut.Get()
-				score := a.pwScore.Get()
-				if pw == "" {
+				scoreKey := a.pwScore.Get()
+				if e := a.pwErr.Get(); e != "" {
+					ant.Paragraph(e, ant.TextSecondary())
 					return
 				}
+				if pw == "" || scoreKey == "" {
+					return
+				}
+				score := tr(scoreKey)
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					ant.CodeBlock(pw)
-					ant.Tag("强度：" + score)
-					ant.Button("复制", ant.ButtonText(), ant.OnClick(func() { copyText(a.pwOut.Peek()) }))
+					ant.Tag(tr("hash.strength", score))
+					ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { copyText(a.pwOut.Peek()) }))
 				})
 			})
 		})
@@ -78,12 +86,13 @@ func (a *App) runHash() {
 		fmt.Fprintf(&b, "%-8s %s\n", it.Name, it.Value)
 	}
 	a.hashOut.Set(strings.TrimRight(b.String(), "\n"))
+	a.pushHistory("hash", text)
 }
 
 func (a *App) runUUID() {
 	u, err := hashx.UUIDv4()
 	if err != nil {
-		a.uuidOut.Set("生成失败：" + err.Error())
+		a.uuidOut.Set(a.t("hash.gen_failed", a.errText(err)))
 		return
 	}
 	a.uuidOut.Set(u)
@@ -100,10 +109,12 @@ func (a *App) runPassword() {
 	})
 	if err != nil {
 		a.pwOut.Set("")
-		a.pwScore.Set("错误：" + err.Error())
+		a.pwScore.Set("")
+		a.pwErr.Set(a.errText(err))
 		return
 	}
+	a.pwErr.Set("")
 	a.pwOut.Set(pw)
-	_, label := hashx.Strength(pw)
-	a.pwScore.Set(label)
+	_, scoreKey := hashx.Strength(pw)
+	a.pwScore.Set(scoreKey)
 }

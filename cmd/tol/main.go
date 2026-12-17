@@ -5,9 +5,9 @@ import (
 	"log"
 
 	mygo "github.com/egoist/mygo"
-	_ "github.com/egoist/mygo/locales/zh-Hans"
 	mgo "github.com/egoist/mygo/ui"
 
+	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/ui"
 )
 
@@ -17,19 +17,23 @@ var version = "dev"
 func main() {
 	log.Printf("TOL %s", version)
 
-	// 原生控件（日期、编辑器等）的文案随 MyGo 的 App Locale；
-	// ant 包自身的文案走 ant.Locale（默认已是中文）。
-	mygo.App.SetLocale("zh-Hans")
+	// 应用支持的语言（第一个为源语言 / 回退语言）。MyGo 会按系统首选语言
+	// 选择显示语言，并持久化用户通过 SetLocale 做的选择（Web 用 localStorage）。
+	mygo.App.SetLanguages(string(i18n.ZhHans), string(i18n.En))
 
 	app := ui.NewApp(version)
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
-			Title:     "TOL · 程序员日常工具箱 " + version,
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title:     ui.WindowTitle(version),
 			Width:     1200,
 			Height:    840,
 			MinWidth:  960,
 			MinHeight: 640,
 			Content:   mgo.View(app.View),
+		})
+		mygo.App.OnLocaleChanged(func(lang string) {
+			win.SetTitle(ui.WindowTitle(version))
+			app.ApplyLocale(lang)
 		})
 	})
 	if err := mygo.App.Run(); err != nil {

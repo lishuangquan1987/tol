@@ -8,11 +8,12 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"hash/crc32"
 	"math/big"
 	"strings"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 // Item 是一组「算法名 → 十六进制摘要」。
@@ -77,10 +78,10 @@ func randInt(n int) (int, error) {
 // Password 按规则生成一个密码。
 func Password(opt PasswordOptions) (string, error) {
 	if opt.Length <= 0 {
-		return "", errors.New("长度必须大于 0")
+		return "", i18n.E("err.hashx.length_positive")
 	}
 	if opt.Length > 512 {
-		return "", errors.New("长度过大（最多 512）")
+		return "", i18n.E("err.hashx.too_long")
 	}
 	var pools []string
 	if opt.Upper {
@@ -96,18 +97,18 @@ func Password(opt PasswordOptions) (string, error) {
 		pools = append(pools, symbolChars)
 	}
 	if len(pools) == 0 {
-		return "", errors.New("至少选择一种字符类型")
+		return "", i18n.E("err.hashx.no_charset")
 	}
 	if opt.ExcludeAmbiguous {
 		for i := range pools {
 			pools[i] = filterAmbiguous(pools[i])
 			if pools[i] == "" {
-				return "", errors.New("排除易混字符后没有可用字符，请调整选项")
+				return "", i18n.E("err.hashx.no_available")
 			}
 		}
 	}
 	if opt.Length < len(pools) {
-		return "", fmt.Errorf("长度至少为 %d（要覆盖已选的 %d 类字符）", len(pools), len(pools))
+		return "", i18n.E("err.hashx.min_length", len(pools), len(pools))
 	}
 	all := strings.Join(pools, "")
 	out := make([]rune, 0, opt.Length)
@@ -142,13 +143,13 @@ var weakPasswords = map[string]bool{
 	"admin": true, "a123456": true, "password1": true, "000000": true,
 }
 
-// Strength 估算密码强度，返回 0–4 分与中文标签。
+// Strength 估算密码强度，返回 0–4 分与强度文案 key（由界面翻译）。
 func Strength(pw string) (int, string) {
 	if pw == "" {
-		return 0, "空"
+		return 0, "strength.empty"
 	}
 	if weakPasswords[strings.ToLower(pw)] {
-		return 0, "很弱（常见弱口令）"
+		return 0, "strength.weak_common"
 	}
 	pool := 0
 	hasUpper, hasLower, hasDigit, hasSymbol := false, false, false, false
@@ -177,7 +178,7 @@ func Strength(pw string) (int, string) {
 		pool += 33
 	}
 	if pool == 0 {
-		return 0, "很弱"
+		return 0, "strength.weak"
 	}
 	// 粗略熵：长度 × log2(字符池)
 	entropy := float64(len([]rune(pw))) * log2(float64(pool))
@@ -187,13 +188,13 @@ func Strength(pw string) (int, string) {
 	}
 	switch {
 	case entropy < 28:
-		return 1, "弱"
+		return 1, "strength.weak_short"
 	case entropy < 40:
-		return 2, "一般"
+		return 2, "strength.fair"
 	case entropy < 60:
-		return 3, "强"
+		return 3, "strength.good"
 	default:
-		return 4, "很强"
+		return 4, "strength.strong"
 	}
 }
 

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 func TestParseNumericUnits(t *testing.T) {
@@ -46,7 +48,7 @@ func TestParseText(t *testing.T) {
 }
 
 func TestConvertLines(t *testing.T) {
-	out := ConvertLines("1700028800\n\nbad-time\n1700028800000", time.UTC)
+	out := ConvertLines("1700028800\n\nbad-time\n1700028800000", time.UTC, i18n.ZhHans)
 	if len(out) != 3 {
 		t.Fatalf("got %d lines: %q", len(out), out)
 	}
@@ -82,5 +84,47 @@ func TestObjectID(t *testing.T) {
 	}
 	if _, err := DecodeObjectID("xyz"); err == nil {
 		t.Fatal("非法输入应报错")
+	}
+}
+
+func TestCronNext(t *testing.T) {
+	sch, err := ParseCron("*/15 9-18 * * 1-5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2024, 1, 5, 8, 50, 0, 0, time.UTC) // 周五
+	got := sch.Next(from, 5)
+	want := []string{
+		"2024-01-05 09:00:00",
+		"2024-01-05 09:15:00",
+		"2024-01-05 09:30:00",
+		"2024-01-05 09:45:00",
+		"2024-01-05 10:00:00",
+	}
+	if len(got) != 5 {
+		t.Fatalf("got %d", len(got))
+	}
+	for i, w := range want {
+		if s := got[i].Format("2006-01-02 15:04:05"); s != w {
+			t.Errorf("[%d] got %s want %s", i, s, w)
+		}
+	}
+
+	if s, err := ParseCron("@daily"); err != nil || len(s.Next(from, 1)) != 1 {
+		t.Fatalf("@daily failed: %v", err)
+	} else if got := s.Next(from, 1)[0].Format("2006-01-02 15:04:05"); got != "2024-01-06 00:00:00" {
+		t.Fatalf("@daily got %s", got)
+	}
+
+	if s, err := ParseCron("30 15 10 * * *"); err != nil {
+		t.Fatal(err)
+	} else if got := s.Next(from, 1)[0].Format("2006-01-02 15:04:05"); got != "2024-01-05 10:15:30" {
+		t.Fatalf("6-field got %s", got)
+	}
+
+	for _, bad := range []string{"", "* * *", "60 * * * *", "*/0 * * * *", "@nope"} {
+		if _, err := ParseCron(bad); err == nil {
+			t.Errorf("expected error for %q", bad)
+		}
 	}
 }

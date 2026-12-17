@@ -6,6 +6,7 @@ require (
 	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/itchyny/gojq v0.12.21
 	github.com/lishuangquan1987/mygo-antdesign/v2 v2.0.0-rc.1.0.20261217120221-530d8e200fc1
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (

@@ -25,7 +25,7 @@ func TestDetect(t *testing.T) {
 	for _, c := range cases {
 		got := Detect(c.in)
 		if got.Kind != c.want {
-			t.Errorf("%s: got %s (%s) want %s", c.name, got.Kind, got.Hint, c.want)
+			t.Errorf("%s: got %s (%s) want %s", c.name, got.Kind, got.HintKey, c.want)
 		}
 	}
 }
@@ -36,7 +36,7 @@ func TestDetectBase64OfJSON(t *testing.T) {
 	if res.Kind != KindBase64 {
 		t.Fatalf("kind=%s", res.Kind)
 	}
-	if res.Hint == "" || res.Actions[0].ToolID != "escape" {
+	if res.HintKey == "" || res.Actions[0].ToolID != "escape" {
 		t.Fatalf("res=%+v", res)
 	}
 }

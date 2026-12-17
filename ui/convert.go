@@ -1,0 +1,66 @@
+package ui
+
+import (
+	s "github.com/egoist/mygo/style"
+	mgo "github.com/egoist/mygo/ui"
+	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/tools/convertx"
+)
+
+func (a *App) convertPage() {
+	c := mgo.Current()
+	t := mgo.Untrack(c.Theme)
+	lang := a.lang.Peek()
+	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
+	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col.Children(func() {
+		ant.Title(tr("convert.title"), ant.H3)
+		ant.Paragraph(tr("convert.desc"))
+
+		ant.TextArea(a.convIn,
+			ant.Placeholder(tr("convert.placeholder")),
+			ant.TextAreaRows(10),
+			ant.AriaLabel(tr("convert.aria")))
+
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+			ant.Button(tr("convert.to_yaml"), ant.Primary(), ant.OnClick(func() { a.runConvert("to_yaml") }))
+			ant.Button(tr("convert.from_yaml"), ant.OnClick(func() { a.runConvert("from_yaml") }))
+			ant.Button(tr("convert.to_csv"), ant.OnClick(func() { a.runConvert("to_csv") }))
+			ant.Button(tr("convert.from_csv"), ant.OnClick(func() { a.runConvert("from_csv") }))
+			ant.Button(tr("convert.to_sql"), ant.OnClick(func() { a.runConvert("to_sql") }))
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.convIn.Set(tr("convert.sample")) }))
+		})
+
+		a.errorAlert(a.convErr)
+		a.resultCard(tr("convert.result_title"), a.convOut)
+	})
+}
+
+func (a *App) runConvert(op string) {
+	src := a.convIn.Peek()
+	a.lastConvOp = op
+	a.convErr.Set("")
+	var out string
+	var err error
+	switch op {
+	case "to_yaml":
+		out, err = convertx.JSONToYAML(src)
+	case "from_yaml":
+		out, err = convertx.YAMLToJSON(src)
+	case "to_csv":
+		out, err = convertx.JSONToCSV(src)
+	case "from_csv":
+		out, err = convertx.CSVToJSON(src)
+	case "to_sql":
+		out, err = convertx.JSONToSQL(src)
+	}
+	if err != nil {
+		a.convErr.Set(a.errText(err))
+		a.convOut.Set("")
+		return
+	}
+	a.convOut.Set(out)
+	a.pushHistory("convert", src)
+}

@@ -1,28 +1,34 @@
 // Package registry 保存工具的元信息：侧栏导航与首页动作都从这里读取。
-// 新增工具时在此登记一行即可出现在导航里。
+// 新增工具时在此登记一行即可出现在导航里。名称、分组与简介都存 i18n key，
+// 由界面按当前语言渲染。
 package registry
 
 // Entry 是一个工具的元信息。
 type Entry struct {
-	ID      string
-	Name    string
-	Group   string
-	Summary string
+	ID         string
+	NameKey    string
+	Group      string // 分组 key（group.*）
+	SummaryKey string
 	// DesktopOnly 为 true 表示该工具依赖桌面端能力（文件系统、系统命令等），
 	// Web 端需要降级提示。
 	DesktopOnly bool
 }
 
-// 分组顺序即侧栏展示顺序。
-var groupOrder = []string{"格式化", "文本", "时间", "哈希与生成"}
+// groupOrder 是分组 key 的侧栏展示顺序。
+var groupOrder = []string{"group.format", "group.text", "group.net", "group.time", "group.generate"}
 
 var entries = []Entry{
-	{ID: "json", Name: "JSON 工作台", Group: "格式化", Summary: "格式化、压缩、校验、jq 查询、生成 Go 结构体 / TS 接口"},
-	{ID: "escape", Name: "转义与编解码", Group: "格式化", Summary: "多层去转义、URL、Base64、HTML 实体"},
-	{ID: "diff", Name: "文本对比", Group: "文本", Summary: "行级 diff、字符级 diff、unified diff"},
-	{ID: "regex", Name: "正则测试", Group: "文本", Summary: "RE2 匹配、捕获组、替换预览"},
-	{ID: "time", Name: "时间戳", Group: "时间", Summary: "秒 / 毫秒 / 微秒 / 纳秒互转、日期文本、雪花 ID、ObjectId"},
-	{ID: "hash", Name: "哈希与生成", Group: "哈希与生成", Summary: "MD5 / SHA 摘要、密码生成与强度、UUID"},
+	{ID: "json", NameKey: "tool.json.name", Group: "group.format", SummaryKey: "tool.json.summary"},
+	{ID: "escape", NameKey: "tool.escape.name", Group: "group.format", SummaryKey: "tool.escape.summary"},
+	{ID: "convert", NameKey: "tool.convert.name", Group: "group.format", SummaryKey: "tool.convert.summary"},
+	{ID: "diff", NameKey: "tool.diff.name", Group: "group.text", SummaryKey: "tool.diff.summary"},
+	{ID: "regex", NameKey: "tool.regex.name", Group: "group.text", SummaryKey: "tool.regex.summary"},
+	{ID: "naming", NameKey: "tool.naming.name", Group: "group.text", SummaryKey: "tool.naming.summary"},
+	{ID: "net", NameKey: "tool.net.name", Group: "group.net", SummaryKey: "tool.net.summary"},
+	{ID: "qr", NameKey: "tool.qr.name", Group: "group.net", SummaryKey: "tool.qr.summary"},
+	{ID: "jwt", NameKey: "tool.jwt.name", Group: "group.net", SummaryKey: "tool.jwt.summary"},
+	{ID: "time", NameKey: "tool.time.name", Group: "group.time", SummaryKey: "tool.time.summary"},
+	{ID: "hash", NameKey: "tool.hash.name", Group: "group.generate", SummaryKey: "tool.hash.summary"},
 }
 
 // All 返回全部工具元信息（副本）。
@@ -42,10 +48,17 @@ func Get(id string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// Groups 返回有序分组名。
+// Groups 返回有序分组 key。
 func Groups() []string {
-	out := make([]string, len(groupOrder))
-	copy(out, groupOrder)
+	out := make([]string, 0, len(groupOrder))
+	for _, g := range groupOrder {
+		for _, e := range entries {
+			if e.Group == g {
+				out = append(out, g)
+				break
+			}
+		}
+	}
 	return out
 }
 
