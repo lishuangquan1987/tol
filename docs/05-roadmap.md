@@ -11,12 +11,14 @@
 
 **目标**：桌面窗口 + wasm 站点都能跑，粘贴即识别可用。
 
-- [ ] 初始化 `go.mod`（Go 1.27.3+、MyGo v1.0.0-beta.13、mygo-antdesign/v2），`cmd/tol` 最小窗口
-- [ ] `internal/registry` 工具元信息 + `internal/tools` 接口约定
-- [ ] 工具：JSON 工作台（格式化 / 校验 / jq）、转义 / 去转义（含多轮）、时间戳、哈希 / 密码、正则、文本 diff
-- [ ] 粘贴即识别（4.0）+ 一个输入多结果并列
-- [ ] `mygo build -platform web` 跑通，Pages 手动部署一次
-- [ ] 单测覆盖：每个工具的脏输入用例（非法输入、超长、多轮转义、多时区）
+- [x] 初始化 `go.mod`（Go 1.27.3+、MyGo v1.0.0-beta.13、mygo-antdesign/v2），`cmd/tol` 最小窗口
+- [x] `internal/registry` 工具元信息 + `internal/tools` 接口约定
+- [x] 工具：JSON 工作台（格式化 / 校验 / jq / Go 结构体 / TS 接口）、转义 / 去转义（含多轮）、时间戳（含雪花 ID / ObjectId）、哈希 / 密码 / UUID、正则、文本 diff
+- [x] 粘贴即识别（4.0）+ 一个输入多结果并列
+- [ ] `mygo build -platform web` 跑通，Pages 手动部署一次（构建与 `tools/pages` 已完成，待首次部署）
+- [x] 单测覆盖：每个工具的脏输入用例（非法输入、超长、多轮转义、多时区）
+
+> 同步落地：`.github/workflows/ci.yml`（gofmt / go vet / mygo vet / go test / 三端交叉编译 / Web 体积门禁）、`.github/workflows/release.yml`（Release 自动打包 6 个桌面目标上传附件 + 部署 Pages）。
 
 **验收**：50 MB JSON 不崩；坏 JSON 报行列；粘贴识别直达结果；Pages 可打开。
 

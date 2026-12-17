@@ -12,7 +12,7 @@
 
 ## 当前状态
 
-**设计阶段**：本仓库目前是调研结论、产品范围、技术选型与工程规范；代码从里程碑 M1 开始落地（见 [docs/05-roadmap.md](docs/05-roadmap.md)）。
+**M1 开发中**：JSON 工作台、转义与编解码、文本对比、正则测试、时间戳、哈希与生成六个核心工具 + 「粘贴即识别」首页已实现，桌面窗口与 Web（WASM）同源构建；在线版部署在 <https://lishuangquan1987.github.io/tol/>，每次 Release 自动更新，桌面安装包作为 Release 附件分发。详见 [docs/05-roadmap.md](docs/05-roadmap.md)。
 
 ## 文档索引
 
@@ -25,13 +25,25 @@
 | [docs/05-roadmap.md](docs/05-roadmap.md) | 里程碑与迭代计划 |
 | [AGENTS.md](AGENTS.md) | 给 AI 编码助手的工程规范：硬规则、命令、提交约定 |
 
-## 快速开始（M1 落地后可用）
+## 快速开始
 
 ```bash
 go run ./cmd/tol                                # 运行桌面窗口
 go build -trimpath -ldflags "-s -w" -o bin/tol ./cmd/tol   # 构建桌面可执行文件
-mygo build -platform web -o dist ./cmd/tol      # 构建 WebAssembly 静态站点（产物 dist/web）
+
+mygo build -platform web -o dist ./cmd/tol      # 构建 WebAssembly 静态站点（产物 cmd/tol/dist/web）
+go run ./tools/pages -dir cmd/tol/dist/web -version dev   # 压缩 wasm、生成加载页并校验 6 MiB 预算
+
+go test ./... && go vet ./... && mygo vet .     # 自测
 ```
+
+`mygo` CLI 需与 go.mod 一致：`go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13`。
+
+## 发布
+
+- 发布 Release（打 tag，如 `v0.1.0`）会触发 `.github/workflows/release.yml`：打包 `linux/darwin/windows × amd64/arm64` 六个桌面包并上传为 Release 附件，同时用同一 tag 重新构建并部署在线 Web。
+- 也可以在 Actions 手动触发：填已存在的 Release tag 可重传附件；留空则只用当前 `main` 刷新在线 Web。
+- macOS 安装包未签名，首次打开需右键 → 打开，或执行 `xattr -dr com.apple.quarantine /path/to/tol`。
 
 ## 协议
 

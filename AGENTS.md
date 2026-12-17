@@ -9,7 +9,7 @@
 
 - 形态：**桌面窗口 + Web（WebAssembly）**，同一份 Go 源码；命令行后续复用 `internal/tools`。
 - 技术：**Go 1.27.3+** + **MyGo v1.x**（`github.com/egoist/mygo v1.0.0-beta.13`）+ **mygo-antdesign v2**（`github.com/lishuangquan1987/mygo-antdesign/v2/ant`）。
-- 当前状态：**设计阶段**，仓库内只有文档；代码从 M1 开始落地（`docs/05-roadmap.md`）。
+- 当前状态：**M1 已实现**（6 个核心工具 + 粘贴即识别 + 桌面/WASM 同源构建），发布流水线见 `.github/workflows/`。
 
 ## 2. 必须遵守的硬规则
 
@@ -84,7 +84,8 @@ internal/platform/    平台差异，build tag 隔离（js && wasm 与 !js）
 go run ./cmd/tol                                       # 运行桌面窗口
 go build -trimpath -ldflags "-s -w" -o bin/tol ./cmd/tol   # 构建桌面可执行文件
 
-mygo build -platform web -o dist ./cmd/tol             # 构建 Web 站点（产物 dist/web）
+mygo build -platform web -o dist ./cmd/tol             # 构建 Web 站点（产物 cmd/tol/dist/web）
+go run ./tools/pages -dir cmd/tol/dist/web -version dev  # 压缩 wasm、生成加载页、校验 6 MiB 预算
 mygo vet .                                             # MyGo 1.x 保留模式静态检查
 
 go test -count=1 ./...                                 # 全部测试

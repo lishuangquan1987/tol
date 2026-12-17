@@ -95,7 +95,7 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 ```bash
 go run ./cmd/tol                                             # 桌面窗口
-mygo build -platform web -o dist ./cmd/tol                   # Web 静态站点，产物在 dist/web
+mygo build -platform web -o dist ./cmd/tol                   # Web 静态站点，产物在 cmd/tol/dist/web
 go test ./... && go vet ./... && mygo vet .                  # 自测
 ```
 
@@ -109,7 +109,8 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 
 **Web 分发（Pages 工作流）**
 
-- 步骤：装 Go → 装 `mygo` CLI → `mygo build -platform web -o dist ./cmd/tol` → gzip 压缩 wasm 并替换加载页（带下载进度）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
+- 步骤：装 Go → 装 `mygo` CLI → `mygo build -platform web -o dist ./cmd/tol` → `go run ./tools/pages`（gzip 压缩 wasm、生成带下载进度的加载页、校验 6 MiB 预算）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
+- 入口：`.github/workflows/release.yml`，与桌面安装包同一个工作流，保证每次 Release 在线 Web 与安装包来自同一 tag。
 - 触发：打 tag 发布时构建，或在 Actions 手动触发；`main` 合并只跑 CI 不发布。
 
 **CI 门禁**
