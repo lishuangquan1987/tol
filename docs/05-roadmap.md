@@ -46,6 +46,7 @@
 - [x] 桌面截图（微信式，桌面专属）：全局热键 → 冻结整屏 → 无边框置顶覆盖层框选 → 标注（矩形/椭圆/箭头/画笔/马赛克/文字/序号）→ 撤销/重做 → 复制/保存；按平台捕获（Windows PowerShell/GDI、macOS `screencapture`、Linux `import`/`scrot`/Wayland `grim` 或降级提示），细节与已知限制见 `docs/04` 4.9
 - [x] 性能打磨：流式 JSON/NDJSON、diff 超时与内存保护（超限回退整段替换并提示）
 - [x] Homebrew tap / Scoop bucket：`tools/packaging` 按 SHA256SUMS 自动渲染 Formula / Manifest，发布流水线自动生成并可选推送
+- [x] 发布 v0.2.0：Release 工作流产出 6 个桌面安装包、`SHA256SUMS`、`tol.rb` 与 `tol.json`，Pages 自动更新为 `0.2.0`（<https://github.com/lishuangquan1987/tol/releases/tag/v0.2.0>）
 
 **验收**：6 条验收标准（docs/04）全部通过；发布 v0.2.0。
 
