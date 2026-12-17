@@ -19,7 +19,7 @@ func (a *App) mockPage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("mock.title"), ant.H3)
 		ant.Paragraph(tr("mock.desc"))

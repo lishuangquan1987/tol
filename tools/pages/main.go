@@ -9,14 +9,14 @@
 package main
 
 import (
-	"compress/gzip"
 	_ "embed"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	zopfli "github.com/ralscha/zopfli-go"
 )
 
 //go:embed index.html.tmpl
@@ -105,33 +105,18 @@ func findWasm(dir string) (string, error) {
 	return found[0], nil
 }
 
+// gzipFile 把 wasm 压缩为 gzip。用 Zopfli（纯 Go，构建期工具依赖，不进产物）
+// 代替标准库 compress/gzip：同一份 wasm 大约再小 5%，移动网络首包加载明显更快。
+// 输出是标准 gzip 流（浏览器 DecompressionStream("gzip") 直接可解），且确定性可复现。
 func gzipFile(src, dst string) (int64, error) {
-	in, err := os.Open(src)
+	data, err := os.ReadFile(src)
 	if err != nil {
 		return 0, err
 	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
+	opts := zopfli.FastOptions()
+	out := zopfli.CompressParallel(&opts, zopfli.FormatGzip, data, 4)
+	if err := os.WriteFile(dst, out, 0o644); err != nil {
 		return 0, err
 	}
-	defer out.Close()
-	zw, err := gzip.NewWriterLevel(out, gzip.BestCompression)
-	if err != nil {
-		return 0, err
-	}
-	if _, err := io.Copy(zw, in); err != nil {
-		return 0, err
-	}
-	if err := zw.Close(); err != nil {
-		return 0, err
-	}
-	if err := out.Close(); err != nil {
-		return 0, err
-	}
-	st, err := os.Stat(dst)
-	if err != nil {
-		return 0, err
-	}
-	return st.Size(), nil
+	return int64(len(out)), nil
 }

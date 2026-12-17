@@ -74,7 +74,7 @@ func (a *App) recipePage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("recipe.title"), ant.H3)
 		ant.Paragraph(tr("recipe.desc"))
@@ -216,9 +216,9 @@ func (a *App) recipeStepCard(i int) {
 			}
 			ant.Paragraph(tr("recipe.output_title"), ant.TextStrong())
 			if recipe.IsBinary(r.Output) {
-				ant.CodeBlock(tr("recipe.binary_output", len(r.Output)))
+				a.codeBlock(tr("recipe.binary_output", len(r.Output)))
 			} else {
-				ant.CodeBlock(a.clip(r.Output))
+				a.codeBlock(a.clip(r.Output))
 			}
 			out := r.Output
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {

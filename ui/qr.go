@@ -21,7 +21,7 @@ func (a *App) qrPage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("qr.title"), ant.H3)
 		ant.Paragraph(tr("qr.desc"))
@@ -38,10 +38,14 @@ func (a *App) qrPage() {
 			mgo.Dynamic(func() {
 				ant.Segmented(a.qrLevel, qrx.Levels)
 			})
-			mgo.Column().Style(s.Width(t.Space(18)), s.Gap(t.Space(1))).Children(func() {
+			colorCol := t.Space(18)
+			if a.isMobile() {
+				colorCol = t.Space(24)
+			}
+			mgo.Column().Style(s.Width(colorCol), s.Gap(t.Space(1))).Children(func() {
 				ant.TextInput(a.qrDark, ant.AriaLabel(tr("qr.dark")), ant.Placeholder(tr("qr.dark")))
 			})
-			mgo.Column().Style(s.Width(t.Space(18)), s.Gap(t.Space(1))).Children(func() {
+			mgo.Column().Style(s.Width(colorCol), s.Gap(t.Space(1))).Children(func() {
 				ant.TextInput(a.qrLight, ant.AriaLabel(tr("qr.light")), ant.Placeholder(tr("qr.light")))
 			})
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.qrIn.Set(tr("qr.sample")) }))

@@ -19,22 +19,33 @@ func (a *App) diffPage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("diff.title"), ant.H3)
 		ant.Paragraph(tr("diff.desc"))
 
-		row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)))
-		row.Children(func() {
+		rows := 12
+		if a.isMobile() {
+			rows = 8
+		}
+		pane := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
 			mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(2))).Children(func() {
-				ant.Paragraph(tr("diff.left_label"), ant.TextStrong())
-				ant.TextArea(a.diffA, ant.Placeholder(tr("diff.left_ph")), ant.TextAreaRows(12), ant.AriaLabel(tr("diff.left_aria")))
+				ant.Paragraph(tr(labelKey), ant.TextStrong())
+				ant.TextArea(sig, ant.Placeholder(tr(phKey)), ant.TextAreaRows(rows), ant.AriaLabel(tr(ariaKey)))
 			})
-			mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(2))).Children(func() {
-				ant.Paragraph(tr("diff.right_label"), ant.TextStrong())
-				ant.TextArea(a.diffB, ant.Placeholder(tr("diff.right_ph")), ant.TextAreaRows(12), ant.AriaLabel(tr("diff.right_aria")))
+		}
+		if a.isMobile() {
+			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
+				pane("diff.left_label", "diff.left_ph", "diff.left_aria", a.diffA)
+				pane("diff.right_label", "diff.right_ph", "diff.right_aria", a.diffB)
 			})
-		})
+		} else {
+			row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)))
+			row.Children(func() {
+				pane("diff.left_label", "diff.left_ph", "diff.left_aria", a.diffA)
+				pane("diff.right_label", "diff.right_ph", "diff.right_aria", a.diffB)
+			})
+		}
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 			ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))

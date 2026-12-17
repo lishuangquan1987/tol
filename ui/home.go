@@ -26,7 +26,7 @@ func (a *App) homePage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("home.title"), ant.H3)
 		ant.Paragraph(tr("home.desc"))
@@ -66,7 +66,7 @@ func (a *App) homePage() {
 			ant.Card(tr("home.views_title"), func() {
 				for _, v := range a.homeViews(text, lang) {
 					ant.Paragraph(v.Name, ant.TextStrong())
-					ant.CodeBlock(a.clip(v.Body))
+					a.codeBlock(a.clip(v.Body))
 				}
 			})
 		})
@@ -94,7 +94,7 @@ func (a *App) historyCard(lang i18n.Lang) {
 				}))
 			})
 			for _, it := range items {
-				row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center))
+				row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true))
 				row.Children(func() {
 					nameKey := ""
 					if e, ok := registry.Get(it.ToolID); ok {

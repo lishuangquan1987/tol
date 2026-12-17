@@ -87,8 +87,11 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 | 桌面截图（微信式：热键 + 覆盖层 + 标注） | ✅ 按平台适配，支持度 Windows 高 / macOS 中 / Linux X11 中 / Wayland 低（见 3.3.1） | ✗ 浏览器无全局热键与覆盖层，入口置灰标“需桌面端” |
 | 发起任意网络请求 | ✅ | ⚠ 受 CORS 限制 |
 | 安装 / 启动速度 | 需下载安装包 | 零安装，首次加载 wasm 需数秒（gzip 分发） |
+| 手机 / 窄屏浏览 | 桌面窗口最小 960 DIP，保持双栏布局 | ✅ 响应式：宽度 < 900 DIP 时为单栏 + 顶部栏（菜单 / 语言 / 主题），导航整屏展开，页面内边距与间距收紧 |
 
 参考数据：mygo-antdesign Gallery 的 wasm 以 gzip 分发、浏览器端解压，首次下载约 5.3 MB。TOL 的工具页面比 Gallery 轻，**首包预算 gzip ≤ 6 MB**，超过就要查依赖。
+
+**Web 响应式（手机适配）**：断点 `ui/responsive.go` 的 `mobileBreakpoint = 900`（CSS 像素 / DIP）。`App.root()` 用 `mgo.DynamicOn` 监听 `Context.Size()` 宽度，跨过断点才重建外壳（拖动窗口不反复销毁页面）；首帧宽度未就绪时用 `internal/platform.ViewportWidth()`（Web 读 `window.innerWidth`，桌面返回 0）推算初始布局，避免闪一下桌面版。`shell()` 渲染桌面双栏（左侧固定侧栏 + 右侧顶栏与内容）或移动单栏（顶部栏 + 可滚动内容）；`sidebar()` / `topbar()` 同时服务两种形态：移动端侧栏即整屏菜单（头部关闭按钮 + 全部工具入口 + 命令面板 / 密度切换），选中工具后自动收起。各页面用 `pageColumn()` 收紧内边距，输入框 + 按钮行用 `inlineFieldRow()` 在窄屏上下堆叠，文本对比左右输入区在窄屏纵向排列，命名风格下拉在窄屏改用 Select。
 
 ### 3.3.1 桌面截图：跨平台可行性评估
 
@@ -138,7 +141,8 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 
 **Web 分发（Pages 工作流）**
 
-- 步骤：装 Go → 装 `mygo` CLI → `mygo build -platform web -o dist ./cmd/tol` → `go run ./tools/pages`（gzip 压缩 wasm、生成带下载进度的加载页、校验 6 MiB 预算）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
+- 步骤：装 Go → 装 `mygo` CLI → `mygo build -platform web -o dist ./cmd/tol` → `go run ./tools/pages`（用纯 Go Zopfli 压缩 wasm 为 gzip、生成带下载进度的加载页、校验 6 MiB 预算）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
+- 压缩：`tools/pages` 用 `github.com/ralscha/zopfli-go`（纯 Go、仅构建期工具依赖，不进 wasm；`FastOptions` + 4 并发，确定性可复现）代替标准库 `compress/gzip`——同一份 wasm 体积约再小 5%（当前压缩后约 5.70 MiB / 5.98 MB，较标准库 gzip 少约 320 KB；加载页与浏览器 `DecompressionStream("gzip")` 无需改动）。
 - 入口：`.github/workflows/release.yml`，与桌面安装包同一个工作流，保证每次 Release 在线 Web 与安装包来自同一 tag。
 - 仓库设置：Pages 的 `github-pages` 环境需允许 `main` 分支与 `v*` tag 部署（默认只允许 `main`，会让 Release 事件里的部署被环境规则直接拒绝）。
 - 触发：打 tag 发布时构建，或在 Actions 手动触发；`main` 合并只跑 CI 不发布。
@@ -155,7 +159,7 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 | 粘贴 → 识别结果 | < 80 ms（小输入） |
 | 1 MB JSON 格式化 | < 300 ms |
 | 10 MB 文本 diff | < 1.5 s（超时保护） |
-| wasm 首包（gzip） | ≤ 6 MB |
+| wasm 首包（gzip，Zopfli 压缩后） | ≤ 6 MB（当前约 5.7 MiB） |
 | 桌面二进制 | ≤ 40 MB（含内嵌资源） |
 
 超出预算的改动不进主分支，先查依赖体积或算法。

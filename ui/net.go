@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
@@ -17,18 +16,17 @@ func (a *App) netPage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("net.title"), ant.H3)
 		ant.Paragraph(tr("net.desc"))
 
 		ant.Card(tr("net.url_card"), func() {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-					ant.TextInput(a.urlIn,
-						ant.Placeholder(tr("net.url_placeholder")),
-						ant.AriaLabel(tr("net.url_aria")))
-				})
+			a.inlineFieldRow(t, func() {
+				ant.TextInput(a.urlIn,
+					ant.Placeholder(tr("net.url_placeholder")),
+					ant.AriaLabel(tr("net.url_aria")))
+			}, func() {
 				ant.Button(tr("net.url_run"), ant.Primary(), ant.OnClick(a.runURL))
 			})
 			a.errorAlert(a.urlErr)
@@ -36,12 +34,11 @@ func (a *App) netPage() {
 		})
 
 		ant.Card(tr("net.cidr_card"), func() {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-					ant.TextInput(a.cidrIn,
-						ant.Placeholder(tr("net.cidr_placeholder")),
-						ant.AriaLabel(tr("net.cidr_aria")))
-				})
+			a.inlineFieldRow(t, func() {
+				ant.TextInput(a.cidrIn,
+					ant.Placeholder(tr("net.cidr_placeholder")),
+					ant.AriaLabel(tr("net.cidr_aria")))
+			}, func() {
 				ant.Button(tr("net.cidr_run"), ant.Primary(), ant.OnClick(a.runCIDR))
 			})
 			a.errorAlert(a.cidrErr)

@@ -21,7 +21,7 @@ func (a *App) timePage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("time.title"), ant.H3)
 		ant.Paragraph(tr("time.desc"))
@@ -42,24 +42,22 @@ func (a *App) timePage() {
 		a.resultCard(tr("time.result_title"), a.timeOut)
 
 		ant.Card(tr("time.snow_card"), func() {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-					ant.TextInput(a.snowIn,
-						ant.Placeholder(tr("time.snow_placeholder")),
-						ant.AriaLabel(tr("time.snow_aria")))
-				})
+			a.inlineFieldRow(t, func() {
+				ant.TextInput(a.snowIn,
+					ant.Placeholder(tr("time.snow_placeholder")),
+					ant.AriaLabel(tr("time.snow_aria")))
+			}, func() {
 				ant.Button(tr("time.snow_btn"), ant.OnClick(a.runSnow))
 			})
 			a.resultCard(tr("time.snow_result_title"), a.snowOut)
 		})
 
 		ant.Card(tr("time.cron_card"), func() {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-					ant.TextInput(a.cronIn,
-						ant.Placeholder(tr("time.cron_placeholder")),
-						ant.AriaLabel(tr("time.cron_aria")))
-				})
+			a.inlineFieldRow(t, func() {
+				ant.TextInput(a.cronIn,
+					ant.Placeholder(tr("time.cron_placeholder")),
+					ant.AriaLabel(tr("time.cron_aria")))
+			}, func() {
 				ant.Button(tr("time.cron_btn"), ant.OnClick(a.runCron))
 			})
 			a.errorAlert(a.cronErr)

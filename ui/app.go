@@ -14,6 +14,7 @@ import (
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/registry"
 	"github.com/lishuangquan1987/tol/internal/tools/recipe"
 )
@@ -40,6 +41,8 @@ type App struct {
 	pal        *command.State
 	historyRev *mgo.Signal[int]
 	history    []historyItem // 只在 UI 线程读写；变更后 bump historyRev
+	mobileNow  bool          // 当前是否单栏布局（由窗口宽度决定，只在布局重建时更新）
+	navOpen    *mgo.Signal[bool]
 
 	homeIn *mgo.Signal[string]
 
@@ -225,8 +228,10 @@ func NewApp(version string) *App {
 	if lang := i18n.Parse(mygo.App.Locale()); lang == i18n.En {
 		ant.SetLocale(antLocaleEn())
 	}
+	vw := platform.ViewportWidth()
 	a := &App{
-		Version: version,
+		Version:   version,
+		mobileNow: vw > 0 && float32(vw) < mobileBreakpoint,
 
 		dark:       mgo.NewSignal(false),
 		compact:    mgo.NewSignal(false),
@@ -235,6 +240,7 @@ func NewApp(version string) *App {
 		selected:   mgo.NewSignal(pageHome),
 		pal:        command.NewState(),
 		historyRev: mgo.NewSignal(0),
+		navOpen:    mgo.NewSignal(false),
 
 		homeIn: mgo.NewSignal(""),
 
@@ -528,110 +534,24 @@ func (a *App) refreshOutputs() {
 	}
 }
 
-// root 构建根布局：左侧固定侧栏 + 右侧顶栏与内容区。
+// root 构建根布局：根据窗口宽度在桌面双栏（侧栏 + 内容）与移动单栏之间切换。
 func (a *App) root() {
 	lang := a.lang.Peek()
-	bg := ant.Light().BgLayout
-	if a.dark.Peek() {
-		bg = ant.Dark().BgLayout
-	}
-	mgo.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg)).Children(func() {
-		a.sidebar(lang)
-		mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Background(bg)).Children(func() {
-			a.topbar(lang)
-			mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-				mgo.DynamicOn(a.selected.Get, func(id string) {
-					a.page(id)
-				})
-			})
-		})
+	c := mgo.Current()
+	width := c.Size()
+	// 阈值切换只在跨过断点时重建布局；拖动窗口过程中不反复销毁页面。
+	// 首帧宽度尚未就绪（0）时沿用启动时由浏览器视口推算出的结果，避免闪一下桌面布局。
+	mgo.DynamicOn(func() bool {
+		w := width.Get().Width
+		if w <= 0 {
+			return a.mobileNow
+		}
+		return w < mobileBreakpoint
+	}, func(mobile bool) {
+		a.mobileNow = mobile
+		a.shell(lang)
 	})
 	a.commandPalette()
-}
-
-func (a *App) topbar(lang i18n.Lang) {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
-	tr := func(key string) string { return i18n.T(lang, key) }
-	row := mgo.Row().Style(
-		s.Width(s.Fill),
-		s.Padding(t.Space(2), t.Space(5)),
-		s.Gap(t.Space(2)),
-		s.Align(s.Center),
-		s.Wrap(true),
-		s.Background(s.Palette.Surface),
-		s.BorderWidth(1),
-		s.BorderWidth(0, 0, 1, 0),
-		s.BorderColor(s.Palette.Border),
-	)
-	row.Children(func() {
-		ant.Paragraph(tr("common.slogan"), ant.TextSecondary())
-		mgo.Box().Style(s.Grow(1))
-		ant.Button(tr("common.cmd_button"), ant.ButtonText(), ant.OnClick(func() {
-			a.pal.Open.Set(true)
-		}))
-		// 语言切换按钮显示目标语言自身的名称
-		other := i18n.En
-		if lang == i18n.En {
-			other = i18n.ZhHans
-		}
-		ant.Button(i18n.Autonym(other), ant.ButtonText(), ant.AriaLabel(tr("common.lang_switch_aria")), ant.OnClick(a.toggleLanguage))
-		densityLabel := tr("common.density_comfortable")
-		if a.compact.Peek() {
-			densityLabel = tr("common.density_compact")
-		}
-		ant.Button(densityLabel, ant.ButtonText(), ant.AriaLabel(tr("common.density_aria")), ant.OnClick(a.toggleDensity))
-		label := tr("common.theme_to_dark")
-		if a.dark.Peek() {
-			label = tr("common.theme_to_light")
-		}
-		ant.Button(label, ant.ButtonText(), ant.AriaLabel(tr("common.theme_aria")), ant.OnClick(a.toggleTheme))
-		ant.Tag("v" + a.Version)
-	})
-}
-
-func (a *App) sidebar(lang i18n.Lang) {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
-	tr := func(key string) string { return i18n.T(lang, key) }
-	side := mgo.Column().Style(
-		s.Width(t.Space(60)),
-		s.Height(s.Fill),
-		s.Background(s.Palette.Surface),
-		s.Padding(t.Space(4), t.Space(3)),
-		s.Gap(t.Space(2)),
-		s.BorderWidth(1),
-		s.BorderWidth(0, 1, 0, 0),
-		s.BorderColor(s.Palette.Border),
-	)
-	side.Children(func() {
-		ant.Title(tr("common.brand"), ant.H4)
-		ant.Paragraph(tr("common.tagline"), ant.TextSecondary())
-		mgo.Divider()
-		mgo.Dynamic(func() {
-			sel := a.selected.Get()
-			a.navItem(sel, pageHome, tr("common.home_nav"))
-			for _, g := range registry.Groups() {
-				ant.Paragraph(tr(g), ant.TextStrong())
-				for _, e := range registry.ByGroup(g) {
-					a.navItem(sel, e.ID, tr(e.NameKey))
-				}
-			}
-		})
-	})
-}
-
-func (a *App) navItem(selected, id, label string) {
-	opts := []ant.ControlOption{
-		ant.Block(),
-		ant.OnClick(func() { a.selected.Set(id) }),
-	}
-	if selected == id {
-		opts = append(opts, ant.Primary())
-	} else {
-		opts = append(opts, ant.ButtonText())
-	}
-	ant.Button(label, opts...)
 }
 
 // toolKeywords 是命令面板的跨语言检索关键词（中文名、英文名、拼音、别名）。
@@ -832,7 +752,7 @@ func (a *App) resultCard(title string, out *mgo.Signal[string]) {
 			return
 		}
 		ant.Card(title, func() {
-			ant.CodeBlock(a.clip(val))
+			a.codeBlock(a.clip(val))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 				ant.Button(i18n.T(lang, "common.copy_result"), ant.ButtonText(), ant.OnClick(func() { copyText(out.Peek()) }))
 			})

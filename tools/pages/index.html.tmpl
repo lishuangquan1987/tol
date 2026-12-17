@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)" />
 <title>TOL · 程序员日常工具箱</title>
 <meta name="description" content="TOL 是面向个人开发者的本地优先工具箱：JSON 工作台、转义、时间戳、哈希与密码、正则、文本对比，粘贴即用。纯 Go + WebAssembly，在浏览器里运行，数据不出本机。" />
 <link rel="canonical" href="{{SITE}}/" />
@@ -13,24 +15,31 @@
 <meta property="og:url" content="{{SITE}}/" />
 <style>
   :root { color-scheme: light dark; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; height: 100%; overscroll-behavior: none; }
+  html { -webkit-text-size-adjust: 100%; }
   body { display: flex; align-items: center; justify-content: center;
     color: #8e8e93; font: 13px system-ui, -apple-system, "Segoe UI", "PingFang SC", sans-serif;
     background: #fff; }
   @media (prefers-color-scheme: dark) { body { background: #141414; color: #a6a6a6; } }
-  .boot { width: 260px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .boot { width: min(260px, 80vw); display: flex; flex-direction: column; gap: 10px; align-items: center; }
   .brand { font-size: 20px; font-weight: 700; letter-spacing: 1px; color: #1677ff; }
   .sub { font-size: 12px; }
   .bar { width: 100%; height: 3px; border-radius: 2px; background: rgba(140,140,140,.22); overflow: hidden; }
   .bar i { display: block; width: 0; height: 100%; border-radius: 2px; background: #1677ff;
     transition: width .12s linear; }
   .stat { font-variant-numeric: tabular-nums; }
-  .error { max-width: 80%; white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; }
+  .error { max-width: min(80%, 640px); padding: 0 16px; box-sizing: border-box;
+    white-space: pre-wrap; overflow-wrap: anywhere; font: 12px ui-monospace, Menlo, monospace; }
   .ver { position: fixed; left: 8px; bottom: 6px; font-size: 11px; opacity: .55; }
   .links { position: fixed; right: 10px; bottom: 8px; font-size: 12px; }
   .links a { color: inherit; margin-left: 10px; }
   .noscript { max-width: 560px; margin: 0 auto; padding: 24px; line-height: 1.7; color: #1f1f1f; }
   @media (prefers-color-scheme: dark) { .noscript { color: #e6e6e6; } }
+  @media (max-width: 480px) {
+    .links { left: 10px; right: 10px; bottom: 24px; text-align: center; font-size: 11px; }
+    .links a { margin: 0 6px; }
+    .noscript { padding: 16px; }
+  }
   noscript { display: block; }
 </style>
 </head>

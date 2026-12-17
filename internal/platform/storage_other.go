@@ -90,3 +90,6 @@ func SaveFile(title, defaultName string, data []byte) (string, error) {
 	}
 	return path, nil
 }
+
+// ViewportWidth 在桌面端没有“视口宽度”概念，返回 0（由窗口内容尺寸决定布局）。
+func ViewportWidth() int { return 0 }

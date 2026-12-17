@@ -1,0 +1,230 @@
+package ui
+
+import (
+	s "github.com/egoist/mygo/style"
+	mgo "github.com/egoist/mygo/ui"
+	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/registry"
+)
+
+// mobileBreakpoint 是单栏布局的宽度阈值（CSS 像素 / DIP）：小于它时隐藏侧栏，
+// 改为顶部栏 + 整屏导航，并收紧页面内边距，保证手机浏览器可用。
+const mobileBreakpoint float32 = 900
+
+// isMobile 报告当前是否使用移动端单栏布局。
+func (a *App) isMobile() bool { return a.mobileNow }
+
+// pageColumn 是页面内容列：移动端收紧内边距与间距，把宽度留给内容。
+func (a *App) pageColumn(t *mgo.Theme) mgo.Element {
+	if a.isMobile() {
+		return mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(3)), s.Gap(t.Space(3)))
+	}
+	return mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+}
+
+// codeBlock 渲染代码块（长文本由文本排版在窄屏自动折行）。
+func (a *App) codeBlock(text string) mgo.Element {
+	return ant.CodeBlock(text)
+}
+
+// inlineFieldRow 是“输入框 + 操作按钮”的通用行：桌面端并排，移动端上下堆叠，
+// 避免窄屏下输入框被按钮挤到只剩几个字符宽。
+func (a *App) inlineFieldRow(t *mgo.Theme, input func(), buttons func()) {
+	if a.isMobile() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			input()
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(buttons)
+		})
+		return
+	}
+	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(input)
+		buttons()
+	})
+}
+
+// shell 渲染整体外壳：桌面端左侧固定侧栏 + 右侧顶栏与内容；
+// 移动端单栏，导航打开时整屏显示侧栏列表。
+func (a *App) shell(lang i18n.Lang) {
+	bg := ant.Light().BgLayout
+	if a.dark.Peek() {
+		bg = ant.Dark().BgLayout
+	}
+	content := func() {
+		mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+			mgo.DynamicOn(a.selected.Get, func(id string) {
+				a.page(id)
+			})
+		})
+	}
+	if a.isMobile() {
+		mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg)).Children(func() {
+			mgo.DynamicOn(a.navOpen.Get, func(open bool) {
+				if open {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+						a.sidebar(lang)
+					})
+					return
+				}
+				a.topbar(lang)
+				content()
+			})
+		})
+		return
+	}
+	mgo.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg)).Children(func() {
+		a.sidebar(lang)
+		mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Background(bg)).Children(func() {
+			a.topbar(lang)
+			content()
+		})
+	})
+}
+
+// sidebar 是工具导航：桌面端为常驻左栏，移动端为整屏菜单。
+func (a *App) sidebar(lang i18n.Lang) {
+	c := mgo.Current()
+	t := mgo.Untrack(c.Theme)
+	tr := func(key string) string { return i18n.T(lang, key) }
+	mobile := a.isMobile()
+	side := mgo.Column().Style(
+		s.Background(s.Palette.Surface),
+		s.Padding(t.Space(3)),
+		s.Gap(t.Space(2)),
+	)
+	if mobile {
+		side.Style(s.Width(s.Fill))
+	} else {
+		side.Style(
+			s.Width(t.Space(60)),
+			s.Height(s.Fill),
+			s.Padding(t.Space(4), t.Space(3)),
+			s.BorderWidth(1),
+			s.BorderWidth(0, 1, 0, 0),
+			s.BorderColor(s.Palette.Border),
+		)
+	}
+	side.Children(func() {
+		if mobile {
+			mgo.Row().Style(s.Width(s.Fill), s.MinHeight(t.Space(12)), s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
+				ant.Button("✕", ant.ButtonText(), ant.Size(ant.Large), ant.AriaLabel(tr("common.close")), ant.OnClick(func() { a.navOpen.Set(false) }))
+				ant.Title(tr("common.menu"), ant.H4)
+				mgo.Box().Style(s.Grow(1))
+				ant.Tag("v" + a.Version)
+			})
+		} else {
+			ant.Title(tr("common.brand"), ant.H4)
+			ant.Paragraph(tr("common.tagline"), ant.TextSecondary())
+		}
+		mgo.Divider()
+		mgo.Dynamic(func() {
+			sel := a.selected.Get()
+			a.navItem(sel, pageHome, tr("common.home_nav"))
+			for _, g := range registry.Groups() {
+				ant.Paragraph(tr(g), ant.TextStrong())
+				for _, e := range registry.ByGroup(g) {
+					a.navItem(sel, e.ID, tr(e.NameKey))
+				}
+			}
+		})
+		if mobile {
+			mgo.Divider()
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("common.cmd_button"), ant.OnClick(func() {
+					a.navOpen.Set(false)
+					a.pal.Open.Set(true)
+				}))
+				densityLabel := tr("common.density_comfortable")
+				if a.compact.Peek() {
+					densityLabel = tr("common.density_compact")
+				}
+				ant.Button(densityLabel, ant.AriaLabel(tr("common.density_aria")), ant.OnClick(a.toggleDensity))
+			})
+		}
+	})
+}
+
+func (a *App) navItem(selected, id, label string) {
+	opts := []ant.ControlOption{
+		ant.Block(),
+		ant.OnClick(func() {
+			a.selected.Set(id)
+			a.navOpen.Set(false)
+		}),
+	}
+	if selected == id {
+		opts = append(opts, ant.Primary())
+	} else {
+		opts = append(opts, ant.ButtonText())
+	}
+	if a.isMobile() {
+		opts = append(opts, ant.Size(ant.Large))
+	}
+	ant.Button(label, opts...)
+}
+
+// topbar 是顶部栏：桌面端显示标语与全部开关，移动端显示菜单、品牌与语言/主题切换。
+func (a *App) topbar(lang i18n.Lang) {
+	c := mgo.Current()
+	t := mgo.Untrack(c.Theme)
+	tr := func(key string) string { return i18n.T(lang, key) }
+	mobile := a.isMobile()
+	row := mgo.Row().Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Wrap(true),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1),
+		s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(s.Palette.Border),
+	)
+	if mobile {
+		row.Style(s.MinHeight(t.Space(12)), s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(1)))
+	} else {
+		row.Style(s.Padding(t.Space(2), t.Space(5)), s.Gap(t.Space(2)))
+	}
+	row.Children(func() {
+		if mobile {
+			ant.Button("☰", ant.ButtonText(), ant.Size(ant.Large), ant.AriaLabel(tr("common.menu")), ant.OnClick(func() { a.navOpen.Set(true) }))
+			ant.Title(tr("common.brand"), ant.H4)
+		} else {
+			ant.Paragraph(tr("common.slogan"), ant.TextSecondary())
+		}
+		mgo.Box().Style(s.Grow(1))
+		if mobile {
+			langLabel := tr("common.lang_short_en")
+			if lang == i18n.En {
+				langLabel = tr("common.lang_short_zh")
+			}
+			ant.Button(langLabel, ant.ButtonText(), ant.Size(ant.Large), ant.AriaLabel(tr("common.lang_switch_aria")), ant.OnClick(a.toggleLanguage))
+			themeLabel := tr("common.theme_short_dark")
+			if a.dark.Peek() {
+				themeLabel = tr("common.theme_short_light")
+			}
+			ant.Button(themeLabel, ant.ButtonText(), ant.Size(ant.Large), ant.AriaLabel(tr("common.theme_aria")), ant.OnClick(a.toggleTheme))
+			return
+		}
+		ant.Button(tr("common.cmd_button"), ant.ButtonText(), ant.OnClick(func() {
+			a.pal.Open.Set(true)
+		}))
+		// 语言切换按钮显示目标语言自身的名称
+		other := i18n.En
+		if lang == i18n.En {
+			other = i18n.ZhHans
+		}
+		ant.Button(i18n.Autonym(other), ant.ButtonText(), ant.AriaLabel(tr("common.lang_switch_aria")), ant.OnClick(a.toggleLanguage))
+		densityLabel := tr("common.density_comfortable")
+		if a.compact.Peek() {
+			densityLabel = tr("common.density_compact")
+		}
+		ant.Button(densityLabel, ant.ButtonText(), ant.AriaLabel(tr("common.density_aria")), ant.OnClick(a.toggleDensity))
+		label := tr("common.theme_to_dark")
+		if a.dark.Peek() {
+			label = tr("common.theme_to_light")
+		}
+		ant.Button(label, ant.ButtonText(), ant.AriaLabel(tr("common.theme_aria")), ant.OnClick(a.toggleTheme))
+		ant.Tag("v" + a.Version)
+	})
+}

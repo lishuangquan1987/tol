@@ -17,7 +17,7 @@ func (a *App) hashPage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("hash.title"), ant.H3)
 		ant.Paragraph(tr("hash.desc"))
@@ -66,7 +66,7 @@ func (a *App) hashPage() {
 				}
 				score := tr(scoreKey)
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-					ant.CodeBlock(pw)
+					a.codeBlock(pw)
 					ant.Tag(tr("hash.strength", score))
 					ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { copyText(a.pwOut.Peek()) }))
 				})

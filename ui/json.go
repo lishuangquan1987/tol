@@ -24,7 +24,7 @@ func (a *App) jsonPage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("json.title"), ant.H3)
 		ant.Paragraph(tr("json.desc"))
@@ -50,12 +50,11 @@ func (a *App) jsonPage() {
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonIn.Set(sampleJSON) }))
 		})
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-			mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-				ant.TextInput(a.jsonJQ,
-					ant.Placeholder(tr("json.jq_placeholder")),
-					ant.AriaLabel(tr("json.jq_aria")))
-			})
+		a.inlineFieldRow(t, func() {
+			ant.TextInput(a.jsonJQ,
+				ant.Placeholder(tr("json.jq_placeholder")),
+				ant.AriaLabel(tr("json.jq_aria")))
+		}, func() {
 			ant.Button(tr("json.jq_run"), ant.OnClick(func() { a.runJSON("jq") }))
 		})
 
@@ -76,7 +75,7 @@ func (a *App) jsonPage() {
 				title = tr("json.ts_interface")
 			}
 			ant.Card(title, func() {
-				ant.CodeBlock(a.clip(out))
+				a.codeBlock(a.clip(out))
 				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { copyText(a.jsonOut.Peek()) }))
 			})
 		})

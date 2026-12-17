@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
@@ -23,7 +22,7 @@ func (a *App) regexPage() {
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("regex.title"), ant.H3)
 		ant.Paragraph(tr("regex.desc"))
@@ -37,12 +36,11 @@ func (a *App) regexPage() {
 			ant.TextAreaRows(6),
 			ant.AriaLabel(tr("regex.input_aria")))
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-			mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-				ant.TextInput(a.reRepl,
-					ant.Placeholder(tr("regex.repl_placeholder")),
-					ant.AriaLabel(tr("regex.repl_aria")))
-			})
+		a.inlineFieldRow(t, func() {
+			ant.TextInput(a.reRepl,
+				ant.Placeholder(tr("regex.repl_placeholder")),
+				ant.AriaLabel(tr("regex.repl_aria")))
+		}, func() {
 			ant.Button(tr("regex.find"), ant.Primary(), ant.OnClick(func() { a.runRegex("find") }))
 			ant.Button(tr("regex.replace"), ant.OnClick(func() { a.runRegex("replace") }))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {

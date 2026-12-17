@@ -14,6 +14,8 @@ github.com/itchyny/timefmt-go v0.1.9 h1:J4j1qMqZbg5jycwT6zIKfRgZ9aqqMxqanaI6Rr9E
 github.com/itchyny/timefmt-go v0.1.9/go.mod h1:5E46Q+zj7vbTgWY8o5YkMeYb4I6GeWLFnetPy5oBrAI=
 github.com/lishuangquan1987/mygo-antdesign/v2 v2.0.0-rc.1.0.20261217120221-530d8e200fc1 h1:FQrS3pzy6bnGgwg/QqLzpkyaJiZ3wQlje5Vs9YXjIbY=
 github.com/lishuangquan1987/mygo-antdesign/v2 v2.0.0-rc.1.0.20261217120221-530d8e200fc1/go.mod h1:mLoaV2Cis7vUQ7+nLKLEO1wC+fU8DJhI7IX1GbqrTNk=
+github.com/ralscha/zopfli-go v1.1.2 h1:wO0PNrEC3fsBUc1seYQLln/dc+VW6DtZ05SewyMnuH0=
+github.com/ralscha/zopfli-go v1.1.2/go.mod h1:Dv1GuqutfnpiFhO6+TeDDq2Pr1f0yTNUz7R1+1+ZDcc=
 golang.org/x/crypto v0.57.0 h1:3ZVCjf8Ggz7zneR/EHRVx68Ctf+2pmIMP2UFhh9cC6M=
 golang.org/x/crypto v0.57.0/go.mod h1:Fdz0i5U6CoizGwLda9DttjSk6qlZo25zYNtR+ycvuZA=
 golang.org/x/image v0.46.0 h1:b1+oYj0Jbp6K5MDT4i4/eZpYlk3V8SJhhDKh6LBHAyQ=
