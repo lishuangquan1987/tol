@@ -12,7 +12,7 @@
 
 ## 当前状态
 
-**v0.1.0（M1 + M2 主体）**：11 个工具已上线——JSON 工作台（格式化 / 校验 / jq / Go 结构体 / TS 接口）、转义与编解码、格式转换（JSON ↔ YAML / CSV / SQL）、文本对比、正则测试、命名风格、URL 解析与 CIDR、二维码生成、JWT 解析与 HS256 验签、时间戳 / 雪花 ID / ObjectId / cron、哈希 / 密码 / UUID；首页「粘贴即识别」直达结果，`Ctrl/Cmd+K` 命令面板跨语言搜索，支持简体中文 / English 切换与偏好记忆、亮暗主题、标准 / 紧凑密度、会话内历史记录。桌面窗口与 Web（WASM）同源构建，在线版 <https://lishuangquan1987.github.io/tol/> 每次 Release 自动更新，六个桌面安装包作为 Release 附件分发。尚未实现、留待后续里程碑的功能见 [docs/05-roadmap.md](docs/05-roadmap.md)（桌面截图、recipe 流水线、CLI、文件拖拽、二维码反向解码、JWT 签发等）。
+**v0.1.0（M1 + M2 主体）**：12 个工具已上线——JSON 工作台（格式化 / 校验 / jq / Go 结构体 / TS 接口）、转义与编解码、格式转换（JSON ↔ YAML / CSV / SQL）、文本对比、正则测试、命名风格、URL 解析与 CIDR、二维码生成、JWT 解析与 HS256 验签、时间戳 / 雪花 ID / ObjectId / cron、哈希 / 密码 / UUID、流水线 Recipe（18 种操作串联、每步中间结果可见、配方可分享）；首页「粘贴即识别」直达结果，`Ctrl/Cmd+K` 命令面板跨语言搜索，支持简体中文 / English 切换与偏好记忆、亮暗主题、标准 / 紧凑密度、会话内历史记录。桌面窗口与 Web（WASM）同源构建，在线版 <https://lishuangquan1987.github.io/tol/> 每次 Release 自动更新，六个桌面安装包作为 Release 附件分发。尚未实现、留待后续里程碑的功能见 [docs/05-roadmap.md](docs/05-roadmap.md)（桌面截图、CLI、文件拖拽、二维码反向解码、JWT 签发、Web 端配方持久化等）。
 
 ## 文档索引
 

@@ -15,7 +15,7 @@ type Entry struct {
 }
 
 // groupOrder 是分组 key 的侧栏展示顺序。
-var groupOrder = []string{"group.format", "group.text", "group.net", "group.time", "group.generate"}
+var groupOrder = []string{"group.format", "group.text", "group.flow", "group.net", "group.time", "group.generate"}
 
 var entries = []Entry{
 	{ID: "json", NameKey: "tool.json.name", Group: "group.format", SummaryKey: "tool.json.summary"},
@@ -24,6 +24,7 @@ var entries = []Entry{
 	{ID: "diff", NameKey: "tool.diff.name", Group: "group.text", SummaryKey: "tool.diff.summary"},
 	{ID: "regex", NameKey: "tool.regex.name", Group: "group.text", SummaryKey: "tool.regex.summary"},
 	{ID: "naming", NameKey: "tool.naming.name", Group: "group.text", SummaryKey: "tool.naming.summary"},
+	{ID: "recipe", NameKey: "tool.recipe.name", Group: "group.flow", SummaryKey: "tool.recipe.summary"},
 	{ID: "net", NameKey: "tool.net.name", Group: "group.net", SummaryKey: "tool.net.summary"},
 	{ID: "qr", NameKey: "tool.qr.name", Group: "group.net", SummaryKey: "tool.qr.summary"},
 	{ID: "jwt", NameKey: "tool.jwt.name", Group: "group.net", SummaryKey: "tool.jwt.summary"},

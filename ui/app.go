@@ -15,6 +15,7 @@ import (
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/registry"
+	"github.com/lishuangquan1987/tol/internal/tools/recipe"
 )
 
 // pageHome 是「总览 · 粘贴即识别」页的 ID；其它页 ID 与 registry 中一致。
@@ -124,6 +125,14 @@ type App struct {
 	diffUni *mgo.Signal[string]
 	diffSum *mgo.Signal[string]
 
+	// 流水线
+	recipeIn      *mgo.Signal[string]
+	recipeRev     *mgo.Signal[int]
+	recipeErr     *mgo.Signal[string] // 仅存 i18n key
+	recipeShare   *mgo.Signal[string]
+	recipeSteps   []recipeStepState
+	recipeResults []recipe.Result
+
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
 	lastJSONOp  string
 	lastEscOp   string
@@ -139,7 +148,7 @@ func NewApp(version string) *App {
 	if lang := i18n.Parse(mygo.App.Locale()); lang == i18n.En {
 		ant.SetLocale(antLocaleEn())
 	}
-	return &App{
+	a := &App{
 		Version: version,
 
 		dark:       mgo.NewSignal(false),
@@ -222,7 +231,14 @@ func NewApp(version string) *App {
 		diffOut: mgo.NewSignal(""),
 		diffUni: mgo.NewSignal(""),
 		diffSum: mgo.NewSignal(""),
+
+		recipeIn:    mgo.NewSignal(""),
+		recipeRev:   mgo.NewSignal(0),
+		recipeErr:   mgo.NewSignal(""),
+		recipeShare: mgo.NewSignal(""),
 	}
+	a.initRecipe()
+	return a
 }
 
 // t 按当前界面语言渲染文案。
@@ -477,6 +493,7 @@ var toolKeywords = map[string]string{
 	"jwt":     "jwt token 令牌 解析 验签 hs256 lingpai",
 	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
 	"hash":    "hash md5 sha 哈希 uuid password 密码 随机 强度 haxi mima",
+	"recipe":  "recipe pipeline 流水线 配方 串联 链 chain workflow liushuixian peifang",
 }
 
 // commandPalette 挂载 Ctrl/Cmd+K 命令面板：工具跳转 + 主题 / 密度 / 语言切换。
@@ -528,6 +545,8 @@ func (a *App) page(id string) {
 		a.convertPage()
 	case "naming":
 		a.namingPage()
+	case "recipe":
+		a.recipePage()
 	case "net":
 		a.netPage()
 	case "qr":
@@ -558,6 +577,8 @@ func (a *App) openWith(toolID, text string) {
 		a.convIn.Set(text)
 	case "naming":
 		a.nameIn.Set(text)
+	case "recipe":
+		a.recipeIn.Set(text)
 	case "net":
 		a.urlIn.Set(text)
 	case "qr":

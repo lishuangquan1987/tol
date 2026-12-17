@@ -37,7 +37,8 @@
 
 ## M3 流水线与深度能力（2–4 周）
 
-- [ ] 流水线 recipe：步骤编排、中间结果、导出分享、本地保存
+- [x] 流水线 recipe：步骤编排（18 种操作：JSON 格式化 / 压缩 / jq、Base64、Gzip、URL、HTML 实体、Hex、文本整理）、每步中间结果可见、失败停在原地、导出 / 导入分享串、桌面端自动记住最近配方
+- [ ] 流水线增强：Web 端浏览器本地存储持久化（当前 Web 通过分享串导出 / 导入）、内置配方模板、URL 参数直达分享
 - [ ] mock 假数据、GBK 乱码修复、`.env` 解析、compose 互转、图片压缩 / favicon
 - [ ] CLI 子命令（复用 `internal/tools`）：`tol json -i a.json`
 - [ ] 历史记录跨会话持久化（桌面写用户配置，Web 可选 `localStorage`）
