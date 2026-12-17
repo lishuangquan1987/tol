@@ -1,0 +1,643 @@
+// Package cli 实现 tol 的命令行子命令，复用 internal/tools 中的纯函数。
+// 仅在桌面构建（非 js）里由 main 调用；Web 构建不会编译入口调用。
+package cli
+
+import (
+	"encoding/base64"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/tools/composex"
+	"github.com/lishuangquan1987/tol/internal/tools/convertx"
+	"github.com/lishuangquan1987/tol/internal/tools/diffx"
+	"github.com/lishuangquan1987/tol/internal/tools/escape"
+	"github.com/lishuangquan1987/tol/internal/tools/hashx"
+	"github.com/lishuangquan1987/tol/internal/tools/imgx"
+	"github.com/lishuangquan1987/tol/internal/tools/jsonx"
+	"github.com/lishuangquan1987/tol/internal/tools/mockx"
+	"github.com/lishuangquan1987/tol/internal/tools/qrx"
+	"github.com/lishuangquan1987/tol/internal/tools/recipe"
+	"github.com/lishuangquan1987/tol/internal/tools/regexx"
+	"github.com/lishuangquan1987/tol/internal/tools/timex"
+)
+
+// Run 执行命令行：args 为 os.Args[1:]，返回进程退出码。
+func Run(args []string, version string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, i18n.T(i18n.ZhHans, "cli.usage"))
+		return 2
+	}
+	if args[0] == "help" || args[0] == "--help" || args[0] == "-help" {
+		fmt.Println(i18n.T(i18n.ZhHans, "cli.usage"))
+		return 0
+	}
+	if args[0] == "version" || args[0] == "--version" {
+		fmt.Println("tol " + version)
+		return 0
+	}
+	var err error
+	rest := args[1:]
+	switch args[0] {
+	case "json":
+		err = cmdJSON(rest)
+	case "escape":
+		err = cmdEscape(rest)
+	case "convert":
+		err = cmdConvert(rest)
+	case "diff":
+		err = cmdDiff(rest)
+	case "regex":
+		err = cmdRegex(rest)
+	case "hash":
+		err = cmdHash(rest)
+	case "time":
+		err = cmdTime(rest)
+	case "recipe":
+		err = cmdRecipe(rest)
+	case "mock":
+		err = cmdMock(rest)
+	case "compose":
+		err = cmdCompose(rest)
+	case "image":
+		err = cmdImage(rest)
+	case "qr":
+		err = cmdQR(rest)
+	default:
+		err = i18n.E("cli.unknown", args[0])
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "tol:", i18n.FormatError(i18n.ZhHans, err))
+		return 1
+	}
+	return 0
+}
+
+type parsed struct {
+	pos   []string
+	flags map[string]string
+	bools map[string]bool
+}
+
+func parseArgs(args []string) parsed {
+	p := parsed{flags: map[string]string{}, bools: map[string]bool{}}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			p.pos = append(p.pos, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && len(a) > 1 && a != "-" {
+			name := strings.TrimLeft(a, "-")
+			if k, v, ok := strings.Cut(name, "="); ok {
+				p.flags[k] = v
+				continue
+			}
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				p.flags[name] = args[i+1]
+				i++
+			} else {
+				p.bools[name] = true
+			}
+			continue
+		}
+		p.pos = append(p.pos, a)
+	}
+	return p
+}
+
+func (p parsed) flag(name, def string) string {
+	if v, ok := p.flags[name]; ok {
+		return v
+	}
+	return def
+}
+
+func readStdin() ([]byte, error) {
+	info, err := os.Stdin.Stat()
+	if err == nil && info.Mode()&os.ModeCharDevice != 0 {
+		return nil, i18n.E("cli.no_input")
+	}
+	return io.ReadAll(os.Stdin)
+}
+
+func readInput(p parsed, positional string) (string, error) {
+	if file := p.flag("i", ""); file != "" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return "", i18n.E("cli.read_fail", err)
+		}
+		return string(data), nil
+	}
+	if positional != "" {
+		return positional, nil
+	}
+	data, err := readStdin()
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+func writeOut(p parsed, data []byte) error {
+	if out := p.flag("o", ""); out != "" {
+		return os.WriteFile(out, data, 0o644)
+	}
+	_, err := os.Stdout.Write(data)
+	return err
+}
+
+func cmdJSON(args []string) error {
+	p := parseArgs(args)
+	op := "format"
+	expr := ""
+	if len(p.pos) > 0 {
+		op = p.pos[0]
+	}
+	if op == "jq" {
+		if len(p.pos) > 1 {
+			expr = p.pos[1]
+		} else {
+			expr = p.flag("expr", "")
+		}
+		if expr == "" {
+			return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.json_usage"))
+		}
+	}
+	src, err := readInput(p, "")
+	if err != nil {
+		return err
+	}
+	indent := "  "
+	switch p.flag("indent", "2") {
+	case "4":
+		indent = "    "
+	case "tab", "t":
+		indent = "\t"
+	case "0", "min":
+		indent = ""
+	}
+	opt := jsonx.Options{Indent: indent, SortKeys: p.bools["sort"]}
+	var out string
+	switch op {
+	case "format":
+		out, err = jsonx.Format(src, opt)
+	case "minify":
+		out, err = jsonx.Minify(src)
+	case "validate":
+		if err = jsonx.Validate(src); err == nil {
+			out = "ok"
+		}
+	case "jq":
+		out, err = jsonx.Query(src, expr)
+	case "stream_format":
+		out, err = jsonx.FormatStream(src, opt)
+	case "stream_minify":
+		out, err = jsonx.MinifyStream(src)
+	case "ndjson":
+		out, err = jsonx.FormatNDJSON(src, opt)
+	default:
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.json_usage"))
+	}
+	if err != nil {
+		return err
+	}
+	return writeOut(p, []byte(out+"\n"))
+}
+
+func cmdEscape(args []string) error {
+	p := parseArgs(args)
+	op := "unescape"
+	if len(p.pos) > 0 {
+		op = p.pos[0]
+	}
+	src, err := readInput(p, "")
+	if err != nil {
+		return err
+	}
+	var out string
+	switch op {
+	case "unescape":
+		layers := escape.UnescapeLayers(src)
+		if len(layers) == 0 {
+			out = src
+		} else {
+			out = layers[len(layers)-1]
+		}
+	case "escape":
+		out = escape.EscapeJSON(src)
+	case "urlenc":
+		out = escape.URLEncode(src)
+	case "urldec":
+		out, err = escape.URLDecode(src)
+	case "b64enc":
+		out = escape.Base64Encode(src, false)
+	case "b64dec":
+		out, err = escape.Base64Decode(src)
+	case "htmlenc":
+		out = escape.HTMLEscape(src)
+	case "htmldec":
+		out = escape.HTMLUnescape(src)
+	case "gbk2utf8":
+		out, err = escape.GBKToUTF8(src)
+	case "utf82gbk":
+		out, err = escape.UTF8ToGBK(src)
+	case "fix", "fixmojibake":
+		fixed, ok := escape.FixMojibake(src)
+		if ok {
+			out = fixed
+		} else {
+			out = src
+		}
+	default:
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.escape_usage"))
+	}
+	if err != nil {
+		return err
+	}
+	return writeOut(p, []byte(out))
+}
+
+func cmdConvert(args []string) error {
+	p := parseArgs(args)
+	op := "to_yaml"
+	if len(p.pos) > 0 {
+		op = p.pos[0]
+	}
+	src, err := readInput(p, "")
+	if err != nil {
+		return err
+	}
+	var out string
+	switch op {
+	case "to_yaml":
+		out, err = convertx.JSONToYAML(src)
+	case "from_yaml", "to_json":
+		out, err = convertx.YAMLToJSON(src)
+	case "to_csv":
+		out, err = convertx.JSONToCSV(src)
+	case "from_csv":
+		out, err = convertx.CSVToJSON(src)
+	case "to_sql":
+		out, err = convertx.JSONToSQL(src)
+	case "to_xml":
+		out, err = convertx.JSONToXML(src)
+	case "from_xml":
+		out, err = convertx.XMLToJSON(src)
+	case "to_ini":
+		out, err = convertx.JSONToINI(src)
+	case "from_ini":
+		out, err = convertx.INIToJSON(src)
+	case "to_env":
+		out, err = convertx.JSONToENV(src)
+	case "from_env":
+		out, err = convertx.ENVToJSON(src)
+	default:
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.convert_usage"))
+	}
+	if err != nil {
+		return err
+	}
+	return writeOut(p, []byte(out+"\n"))
+}
+
+func cmdDiff(args []string) error {
+	p := parseArgs(args)
+	fa, fb := p.flag("a", ""), p.flag("b", "")
+	if fa == "" || fb == "" {
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.diff_usage"))
+	}
+	a, err := os.ReadFile(fa)
+	if err != nil {
+		return i18n.E("cli.read_fail", err)
+	}
+	b, err := os.ReadFile(fb)
+	if err != nil {
+		return i18n.E("cli.read_fail", err)
+	}
+	out := diffx.Unified(string(a), string(b), fa, fb)
+	return writeOut(p, []byte(out+"\n"))
+}
+
+func cmdRegex(args []string) error {
+	p := parseArgs(args)
+	if len(p.pos) == 0 {
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.regex_usage"))
+	}
+	pattern := p.pos[0]
+	src, err := readInput(p, p.flag("text", ""))
+	if err != nil {
+		return err
+	}
+	if len(p.pos) > 1 {
+		out, err := regexx.Replace(pattern, src, p.pos[1])
+		if err != nil {
+			return err
+		}
+		return writeOut(p, []byte(out))
+	}
+	res, err := regexx.Find(pattern, src)
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, m := range res.Matches {
+		fmt.Fprintf(&b, "%s\n", m.Text)
+	}
+	return writeOut(p, []byte(b.String()))
+}
+
+func cmdHash(args []string) error {
+	p := parseArgs(args)
+	src, err := readInput(p, "")
+	if err != nil {
+		return err
+	}
+	want := strings.ToUpper(p.flag("a", p.flag("s", "")))
+	items := hashx.Hashes(src)
+	if want == "" {
+		for _, it := range items {
+			fmt.Printf("%s: %s\n", it.Name, it.Value)
+		}
+		return nil
+	}
+	want = strings.ReplaceAll(want, "SHA", "SHA-")
+	if want == "SHA--1" || want == "SHA1" || want == "SHA-1" {
+		want = "SHA-1"
+	}
+	for _, it := range items {
+		if strings.EqualFold(it.Name, want) || strings.EqualFold(strings.ReplaceAll(it.Name, "-", ""), strings.ReplaceAll(want, "-", "")) {
+			fmt.Println(it.Value)
+			return nil
+		}
+	}
+	return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.hash_usage"))
+}
+
+func cmdTime(args []string) error {
+	p := parseArgs(args)
+	if len(p.pos) == 0 {
+		now := time.Now()
+		fmt.Printf("%d\n%s\n", now.Unix(), now.Format(time.RFC3339))
+		return nil
+	}
+	switch p.pos[0] {
+	case "now":
+		now := time.Now()
+		fmt.Printf("unix: %d\n%s\n", now.Unix(), timex.Describe(now, time.Local))
+	case "unix", "parse":
+		val := p.flag("value", "")
+		if val == "" && len(p.pos) > 1 {
+			val = p.pos[1]
+		}
+		if val == "" {
+			data, err := readStdin()
+			if err != nil {
+				return err
+			}
+			val = string(data)
+		}
+		for _, line := range timex.ConvertLines(val, time.Local, i18n.ZhHans) {
+			fmt.Println(line)
+		}
+	case "snow":
+		if len(p.pos) < 2 {
+			return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.time_usage"))
+		}
+		id, err := strconv.ParseUint(p.pos[1], 10, 64)
+		if err != nil {
+			return i18n.E("cli.bad_args", err)
+		}
+		info := timex.DecodeSnowflake(id, timex.DefaultSnowflake())
+		fmt.Printf("%s\n", timex.Describe(info.Time, time.Local))
+	case "cron":
+		if len(p.pos) < 2 {
+			return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.time_usage"))
+		}
+		s, err := timex.ParseCron(p.pos[1])
+		if err != nil {
+			return err
+		}
+		from := time.Now()
+		if len(p.pos) > 2 {
+			if t, _, err := timex.ParseLoose(p.pos[2]); err == nil {
+				from = t
+			}
+		}
+		for _, t := range s.Next(from, 5) {
+			fmt.Println(t.Format("2006-01-02 15:04:05 MST"))
+		}
+	default:
+		// 直接把参数当作时间值解析
+		val := strings.Join(p.pos, " ")
+		for _, line := range timex.ConvertLines(val, time.Local, i18n.ZhHans) {
+			fmt.Println(line)
+		}
+	}
+	return nil
+}
+
+func cmdRecipe(args []string) error {
+	p := parseArgs(args)
+	share := ""
+	if len(p.pos) > 0 {
+		share = p.pos[0]
+	} else {
+		share = p.flag("recipe", "")
+	}
+	if share == "" {
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.recipe_usage"))
+	}
+	steps, err := recipe.Decode(share)
+	if err != nil {
+		return err
+	}
+	src, err := readInput(p, "")
+	if err != nil {
+		return err
+	}
+	res := recipe.Run(src, steps)
+	for _, r := range res {
+		if r.Err != nil {
+			return r.Err
+		}
+	}
+	return writeOut(p, []byte(res[len(res)-1].Output))
+}
+
+func cmdMock(args []string) error {
+	p := parseArgs(args)
+	opt := mockx.DefaultOptions()
+	if v, err := strconv.Atoi(p.flag("n", "10")); err == nil {
+		opt.Count = v
+	}
+	if v, err := strconv.ParseInt(p.flag("seed", "42"), 10, 64); err == nil {
+		opt.Seed = v
+	}
+	opt.Locale = p.flag("locale", "zh")
+	opt.Format = p.flag("format", "json")
+	out, err := mockx.Generate(opt)
+	if err != nil {
+		return err
+	}
+	return writeOut(p, []byte(out+"\n"))
+}
+
+func cmdCompose(args []string) error {
+	p := parseArgs(args)
+	op := "to_run"
+	if len(p.pos) > 0 {
+		op = p.pos[0]
+	}
+	src, err := readInput(p, "")
+	if err != nil {
+		return err
+	}
+	var out string
+	switch op {
+	case "to_run", "to-run", "run":
+		out, err = composex.ComposeToRun(src)
+	case "to_compose", "to-compose", "compose":
+		out, err = composex.RunToCompose(src)
+	default:
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.compose_usage"))
+	}
+	if err != nil {
+		return err
+	}
+	return writeOut(p, []byte(out+"\n"))
+}
+
+func cmdImage(args []string) error {
+	p := parseArgs(args)
+	in := p.flag("i", "")
+	if in == "" && len(p.pos) > 0 {
+		in = p.pos[0]
+	}
+	if in == "" {
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.image_usage"))
+	}
+	data, err := os.ReadFile(in)
+	if err != nil {
+		return i18n.E("cli.read_fail", err)
+	}
+	out := p.flag("o", "")
+	if p.bools["favicon"] {
+		ico, err := imgx.Favicon(data)
+		if err != nil {
+			return err
+		}
+		if out == "" {
+			out = "favicon.ico"
+		}
+		return writeOut(parsed{flags: map[string]string{"o": out}}, ico)
+	}
+	opt := imgx.Options{Format: p.flag("format", ""), Quality: 82}
+	if v, err := strconv.Atoi(p.flag("q", "82")); err == nil {
+		opt.Quality = v
+	}
+	if v, err := strconv.Atoi(p.flag("w", "0")); err == nil {
+		opt.MaxWidth = v
+	}
+	if v, err := strconv.Atoi(p.flag("h", "0")); err == nil {
+		opt.MaxHeight = v
+	}
+	res, err := imgx.Resize(data, opt)
+	if err != nil {
+		return err
+	}
+	if out == "" {
+		if opt.Format == "jpeg" {
+			out = "output.jpg"
+		} else {
+			out = "output.png"
+		}
+	}
+	return os.WriteFile(out, res, 0o644)
+}
+
+func cmdQR(args []string) error {
+	p := parseArgs(args)
+	if len(p.pos) == 0 {
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
+	}
+	level := p.flag("level", "M")
+	size, _ := strconv.Atoi(p.flag("size", "480"))
+	switch p.pos[0] {
+	case "encode":
+		if len(p.pos) < 2 {
+			return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
+		}
+		content := p.pos[1]
+		if out := p.flag("o", ""); out != "" {
+			data, err := qrx.EncodePNG(content, level, size, nil)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(out, data, 0o644)
+		}
+		svg, err := qrx.SVGColor(content, level, p.flag("dark", "#000000"), p.flag("light", "#ffffff"))
+		if err != nil {
+			return err
+		}
+		return writeOut(p, []byte(svg))
+	case "decode":
+		if len(p.pos) < 2 {
+			return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
+		}
+		data, err := os.ReadFile(p.pos[1])
+		if err != nil {
+			return i18n.E("cli.read_fail", err)
+		}
+		out, err := qrx.Decode(data)
+		if err != nil {
+			return err
+		}
+		return writeOut(p, []byte(strings.Join(out, "\n")+"\n"))
+	case "template":
+		if len(p.pos) < 2 {
+			return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
+		}
+		kind := p.pos[1]
+		f := qrx.TemplateFields{
+			SSID: p.flag("ssid", ""), Password: p.flag("pass", ""), Auth: p.flag("auth", "WPA"), Hidden: p.bools["hidden"],
+			Name: p.flag("name", ""), Org: p.flag("org", ""), Title: p.flag("title", ""), Phone: p.flag("phone", ""),
+			Email: p.flag("email", ""), Address: p.flag("address", ""), URL: p.flag("url", ""), Note: p.flag("note", ""),
+			Number: p.flag("number", ""), Message: p.flag("message", ""), Lat: p.flag("lat", ""), Lng: p.flag("lng", ""),
+		}
+		content, err := qrx.Template(kind, f)
+		if err != nil {
+			return err
+		}
+		if len(p.pos) > 2 {
+			content = p.pos[2]
+		}
+		if out := p.flag("o", ""); out != "" {
+			data, err := qrx.EncodePNG(content, level, size, nil)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(out, data, 0o644)
+		}
+		return writeOut(p, []byte(content+"\n"))
+	case "b64":
+		if len(p.pos) < 3 {
+			return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
+		}
+		data, err := base64.StdEncoding.DecodeString(p.pos[2])
+		if err != nil {
+			return err
+		}
+		out, err := qrx.Decode(data)
+		if err != nil {
+			return err
+		}
+		return writeOut(p, []byte(strings.Join(out, "\n")+"\n"))
+	default:
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
+	}
+}

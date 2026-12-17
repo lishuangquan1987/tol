@@ -15,7 +15,7 @@ type Entry struct {
 }
 
 // groupOrder 是分组 key 的侧栏展示顺序。
-var groupOrder = []string{"group.format", "group.text", "group.flow", "group.net", "group.time", "group.generate"}
+var groupOrder = []string{"group.format", "group.text", "group.flow", "group.net", "group.dev", "group.time", "group.generate", "group.media"}
 
 var entries = []Entry{
 	{ID: "json", NameKey: "tool.json.name", Group: "group.format", SummaryKey: "tool.json.summary"},
@@ -30,6 +30,10 @@ var entries = []Entry{
 	{ID: "jwt", NameKey: "tool.jwt.name", Group: "group.net", SummaryKey: "tool.jwt.summary"},
 	{ID: "time", NameKey: "tool.time.name", Group: "group.time", SummaryKey: "tool.time.summary"},
 	{ID: "hash", NameKey: "tool.hash.name", Group: "group.generate", SummaryKey: "tool.hash.summary"},
+	{ID: "mock", NameKey: "tool.mock.name", Group: "group.generate", SummaryKey: "tool.mock.summary"},
+	{ID: "compose", NameKey: "tool.compose.name", Group: "group.dev", SummaryKey: "tool.compose.summary"},
+	{ID: "image", NameKey: "tool.image.name", Group: "group.media", SummaryKey: "tool.image.summary"},
+	{ID: "shot", NameKey: "tool.shot.name", Group: "group.media", SummaryKey: "tool.shot.summary", DesktopOnly: true},
 }
 
 // All 返回全部工具元信息（副本）。

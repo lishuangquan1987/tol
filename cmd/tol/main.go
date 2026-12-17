@@ -15,6 +15,9 @@ import (
 var version = "dev"
 
 func main() {
+	if tryCLI(version) {
+		return
+	}
 	log.Printf("TOL %s", version)
 
 	// 应用支持的语言（第一个为源语言 / 回退语言）。MyGo 会按系统首选语言
@@ -31,6 +34,7 @@ func main() {
 			MinHeight: 640,
 			Content:   mgo.View(app.View),
 		})
+		app.AttachWindow(win)
 		mygo.App.OnLocaleChanged(func(lang string) {
 			win.SetTitle(ui.WindowTitle(version))
 			app.ApplyLocale(lang)

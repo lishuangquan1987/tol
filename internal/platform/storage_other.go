@@ -1,0 +1,92 @@
+//go:build !js
+
+package platform
+
+import (
+	"errors"
+	"os"
+
+	mygo "github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/preferences"
+)
+
+// IsDesktop 报告当前是否为桌面端构建。
+func IsDesktop() bool { return true }
+
+// ReadFile 读取用户选择的本地文件（单文件上限 64 MiB）。
+func ReadFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, errors.New("platform: not a file")
+	}
+	if info.Size() > 64<<20 {
+		return nil, errors.New("platform: file too large (max 64 MiB)")
+	}
+	return os.ReadFile(path)
+}
+
+// WriteClipboardImage 把 PNG 图片写入系统剪贴板。
+func WriteClipboardImage(data []byte) error {
+	defer func() { _ = recover() }()
+	return mygo.Clipboard.WriteImage(data)
+}
+
+// StoreGet 读取桌面端偏好文件里的字符串值。
+func StoreGet(key string) (string, bool) {
+	var v string
+	if !preferences.Get("store."+key, &v) {
+		return "", false
+	}
+	return v, true
+}
+
+// StoreSet 写入桌面端偏好文件（用户数据目录下的 preferences.json）。
+func StoreSet(key, value string) error {
+	return preferences.Set("store."+key, value)
+}
+
+// StoreDelete 删除桌面端偏好文件里的值。
+func StoreDelete(key string) {
+	_ = preferences.Delete("store." + key)
+}
+
+// URLParam 在桌面端没有页面 URL 参数。
+func URLParam(string) string { return "" }
+
+// PageURL 在桌面端没有页面地址。
+func PageURL() string { return "" }
+
+// PickFile 打开系统文件选择对话框；用户取消时返回空字符串。
+func PickFile(title string, filters []FileFilter) (string, error) {
+	opts := mygo.OpenDialogOptions{Title: title}
+	for _, f := range filters {
+		opts.Filters = append(opts.Filters, mygo.FileFilter{Name: f.Name, Extensions: f.Exts})
+	}
+	paths, err := mygo.Dialog.Open(opts)
+	if err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "", nil
+	}
+	return paths[0], nil
+}
+
+// SaveFile 弹出系统保存对话框并写入文件；用户取消时返回空字符串。
+func SaveFile(title, defaultName string, data []byte) (string, error) {
+	opts := mygo.SaveDialogOptions{Title: title, DefaultPath: defaultName}
+	path, err := mygo.Dialog.Save(opts)
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", nil
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
