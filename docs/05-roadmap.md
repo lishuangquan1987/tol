@@ -24,13 +24,14 @@
 
 ## M2 UI 完整化 + 首批安装包（2–3 周）
 
-- [ ] 侧栏分类 + 命令面板搜索 + 历史记录（可清空）
-- [ ] 主题：亮 / 暗切换、密度切换（用 `ant.Apply`）
-- [ ] 多语言（i18n）：`internal/i18n` 接入，简体中文 + English，默认跟随系统语言、顶栏切换并记住偏好；全部用户可见文案与报错走 catalog，命令面板跨语言关键词（见 `docs/02` §2.8、`docs/03` §3.7、`docs/04` §4.11）
-- [ ] 工具补充：二维码（生成 + 反向解码）、JWT、URL 解析、CIDR、JSON ↔ YAML / CSV / SQL 互转、命名风格
-- [ ] 桌面专属：文件拖拽、系统剪贴板、全局快捷键（按平台能力逐步加）
+- [x] 侧栏分类 + 命令面板搜索（`Ctrl/Cmd+K`，跨语言关键词）+ 历史记录（会话内最近 100 条，可清空；跨会话持久化留在 M3）
+- [x] 主题：亮 / 暗切换、密度切换（用 `ant.Apply`）
+- [x] 多语言（i18n）：`internal/i18n` 接入，简体中文 + English，默认跟随系统语言、顶栏切换并记住偏好；全部用户可见文案与报错走 catalog，命令面板跨语言关键词（见 `docs/02` §2.8、`docs/03` §3.7、`docs/04` §4.11）
+- [x] 工具补充（v0.1.0 已落地）：二维码生成（实时预览 + SVG 源码）、JWT 解析与 HS256 验签、URL 解析、CIDR 子网计算、JSON ↔ YAML / CSV / SQL 互转、命名风格转换
+- [ ] 工具补充（后续）：二维码反向解码 / 嵌入 Logo、JWT 签发与 RS256 / ES256 验签、JSON ↔ XML / INI 互转、流式 JSON 大文件处理
+- [ ] 桌面专属：文件拖拽、系统剪贴板（当前仅在桌面可用）、全局快捷键（按平台能力逐步加）
 - [ ] 发布 v0.1.0：Release 工作流（Windows / macOS / Linux 安装包）+ Pages 自动部署
-- [ ] CI 门禁：gofmt / go vet / mygo vet / go test / web 产物大小检查
+- [x] CI 门禁：gofmt / go vet / mygo vet / go test / web 产物大小检查（M1 已随 `.github/workflows/ci.yml` 落地）
 
 **验收**：首包 gzip ≤ 6 MB；启动 < 1 s；三段平台包都能下载运行。
 
@@ -39,6 +40,7 @@
 - [ ] 流水线 recipe：步骤编排、中间结果、导出分享、本地保存
 - [ ] mock 假数据、GBK 乱码修复、`.env` 解析、compose 互转、图片压缩 / favicon
 - [ ] CLI 子命令（复用 `internal/tools`）：`tol json -i a.json`
+- [ ] 历史记录跨会话持久化（桌面写用户配置，Web 可选 `localStorage`）
 - [ ] 桌面截图（微信式，桌面专属）：全局热键 → 冻结整屏 → 覆盖层框选 → 标注（矩形/箭头/画笔/马赛克/文字）→ 复制/保存；分平台推进 Windows → macOS → Linux X11 → Wayland 降级（规格见 `docs/04` 4.9，可行性见 `docs/03` 3.3.1）
 - [ ] 性能打磨：流式 JSON、diff 超时保护、大输入分片
 - [ ] Homebrew tap / Scoop bucket（沿用 mygo-antdesign 的 packaging 做法）

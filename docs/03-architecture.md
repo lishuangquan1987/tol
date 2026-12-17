@@ -171,7 +171,7 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 
 ## 3.7 多语言（i18n）方案
 
-> 对应产品要求见 `docs/02` §2.8，验收检查表见 `docs/04` §4.11。**当前状态**：M1 仅提供简体中文，界面文案仍为内联中文；M2 完成 `internal/i18n` 接入与中英双语切换。
+> 对应产品要求见 `docs/02` §2.8，验收检查表见 `docs/04` §4.11。**当前状态（v0.1.0）**：已落地。`internal/i18n` 提供 `zh-Hans` / `en` 两份 catalog、`T(lang, key, args...)` 与占位符 / key 对齐测试；工具层错误改为 key / 结构化类型；全部页面与命令面板支持中英双语；偏好经 `mygo.App.SetLocale` 持久化（Web 存在 `localStorage["mygo:locale"]`）。
 
 **目标**：同一份 Go 源码同时服务桌面与 Web，语言切换即时生效、UI 状态不丢、包体积增量可控（≤ ~50 KB）。
 
@@ -184,10 +184,10 @@ internal/tools/        返回结构化结果 / 错误 key，不拼自然语言�
 ui/                    持有语言信号；所有文案经 i18n.T 渲染；切换时重建视图根
 ```
 
-1. **文案 key 约定**：按区域前缀命名，如 `nav.json`、`tool.json.name`、`home.hint.json`、`err.json.syntax`、`time.ago.minutes`；一份 key 对应一份完整句子，不拼接。
+1. **文案 key 约定**：按区域前缀命名，如 `common.cmd_button`、`group.format`、`tool.json.name`、`tool.json.summary`、`home.hint.json`、`err.json.syntax`、`time.ago.minutes`、`detect.jwt.label`；一份 key 对应一份完整句子，不拼接。
 2. **catalog 与校验**：`zh-Hans` 与 `en` 各一份 Go map（编译进二进制，避免额外文件 IO）；单测校验两份 key 集合完全一致、占位符参数个数一致；CI 强制。运行期缺 key 回退到默认语言，再缺才显示 key，但正常构建不应发生。
-3. **语言信号与切换**：`App` 持有 `lang *mgo.Signal[i18n.Lang]` 与 `langRev`；切换时写信号、持久化偏好、同步 `mygo.App.SetLocale` 与 `ant.Locale`，并通过与主题相同的 `mgo.DynamicOn` 重建根视图（主题 + 语言共用一次重建）。用户已输入的内容存在信号里，重建后保留。
-4. **默认语言与持久化**：Web 读浏览器 `navigator.language`，桌面读系统 Locale（`LC_ALL` / `LANG` 或平台 API，放 `internal/platform`）；识别到的语言不在支持列表时回退 `zh-Hans`。偏好持久化：Web 用本地存储，桌面写用户配置目录（`internal/platform` 隔离差异），key 为 `tol.lang`。
+3. **语言信号与切换**：`App` 持有 `lang *mgo.Signal[i18n.Lang]`，与主题 / 密度共用 `themeRev` 计数器触发 `mgo.DynamicOn` 重建根视图；切换时先 `mygo.App.SetLocale`（持久化偏好并触发 `OnLocaleChanged`），再同步 `ant.Locale`，重算带自然语言的结果与错误，最后 bump `themeRev`。用户已输入的内容存在信号里，重建后保留。
+4. **默认语言与持久化**：`cmd/tol` 启动时用 `mygo.App.SetLanguages("zh-Hans", "en")` 声明支持语言，由框架按系统 / 浏览器语言取 `mygo.App.Locale()`，经 `i18n.Parse` 归一化（前缀匹配 `en` / `zh`，未命中回退 `zh-Hans`）；偏好持久化由 `mygo.App.SetLocale` 完成（Web 存 `localStorage["mygo:locale"]`），桌面由框架写入用户配置。
 5. **工具层不产出文案**：`detect` 的标签 / 动作、`timex` 的单位与相对时间、`hashx` 的强度标签、各包的 `error` 都改为结构化值（枚举 / 错误类型含 key + 参数）；`internal/tools` 可 import `internal/i18n` 构造带 key 的错误，但输出字符串由调用方按当前语言渲染。标准库返回的英文细节（如 `encoding/json` 的语法细节）原样拼在已翻译的“第 N 行第 M 列：”之后，不二次翻译。
 6. **命令面板关键词**：每个工具维护多语言关键词表（中文名、英文名、拼音、别名），检索时合并所有语言的关键词，与当前界面语言无关。
 7. **新增语言流程**：新增 catalog 文件并注册语言元信息（code、显示名）→ 跑 key 一致性测试 → 亮 / 暗 × 各语言页面实测布局与溢出 → 体积检查。
