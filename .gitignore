@@ -1,0 +1,12 @@
+# 构建产物
+/bin/
+/dist/
+*.exe
+*.wasm
+*.test
+
+# 本地
+.DS_Store
+.idea/
+.vscode/
+*.log

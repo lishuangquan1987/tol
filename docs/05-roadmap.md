@@ -1,0 +1,50 @@
+# 05 里程碑
+
+> 顺序原则：先把“数据通路”打通（core + 一个工具 + 两端能跑），再堆工具数量。每完成一个里程碑都要有可下载的产物和可打开的 Pages。
+
+## M0 设计定稿（当前）
+
+- [x] 调研结论、产品范围、技术选型、功能规格、工程规范落到本仓库
+- [x] GitHub 仓库创建（`lishuangquan1987/tol`）
+
+## M1 骨架 + 6 个核心工具（1–2 周）
+
+**目标**：桌面窗口 + wasm 站点都能跑，粘贴即识别可用。
+
+- [ ] 初始化 `go.mod`（Go 1.27.3+、MyGo v1.0.0-beta.13、mygo-antdesign/v2），`cmd/tol` 最小窗口
+- [ ] `internal/registry` 工具元信息 + `internal/tools` 接口约定
+- [ ] 工具：JSON 工作台（格式化 / 校验 / jq）、转义 / 去转义（含多轮）、时间戳、哈希 / 密码、正则、文本 diff
+- [ ] 粘贴即识别（4.0）+ 一个输入多结果并列
+- [ ] `mygo build -platform web` 跑通，Pages 手动部署一次
+- [ ] 单测覆盖：每个工具的脏输入用例（非法输入、超长、多轮转义、多时区）
+
+**验收**：50 MB JSON 不崩；坏 JSON 报行列；粘贴识别直达结果；Pages 可打开。
+
+## M2 UI 完整化 + 首批安装包（2–3 周）
+
+- [ ] 侧栏分类 + 命令面板搜索 + 历史记录（可清空）
+- [ ] 主题：亮 / 暗切换、密度切换（用 `ant.Apply`）
+- [ ] 工具补充：二维码（生成 + 反向解码）、JWT、URL 解析、CIDR、JSON ↔ YAML / CSV / SQL 互转、命名风格
+- [ ] 桌面专属：文件拖拽、系统剪贴板、全局快捷键（按平台能力逐步加）
+- [ ] 发布 v0.1.0：Release 工作流（Windows / macOS / Linux 安装包）+ Pages 自动部署
+- [ ] CI 门禁：gofmt / go vet / mygo vet / go test / web 产物大小检查
+
+**验收**：首包 gzip ≤ 6 MB；启动 < 1 s；三段平台包都能下载运行。
+
+## M3 流水线与深度能力（2–4 周）
+
+- [ ] 流水线 recipe：步骤编排、中间结果、导出分享、本地保存
+- [ ] mock 假数据、GBK 乱码修复、`.env` 解析、compose 互转、图片压缩 / favicon
+- [ ] CLI 子命令（复用 `internal/tools`）：`tol json -i a.json`
+- [ ] 性能打磨：流式 JSON、diff 超时保护、大输入分片
+- [ ] Homebrew tap / Scoop bucket（沿用 mygo-antdesign 的 packaging 做法）
+
+**验收**：6 条验收标准（docs/04）全部通过；发布 v0.2.0。
+
+## 每个里程碑的 DoD（完成定义）
+
+1. `gofmt -l .` 为空，`go vet ./...`、`mygo vet .` 零告警
+2. `go test ./...` 全绿；新工具必须有脏输入单测
+3. 桌面端与 Web 端都实际点过一遍（Web 上受限能力有降级提示）
+4. 文档同步：改了什么，docs/ 对应段落跟到最新，不写“已完成”实际没做的
+5. 产物可复现：CI 全绿、Pages / Release 工作流跑通

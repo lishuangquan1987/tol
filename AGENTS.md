@@ -1,0 +1,135 @@
+# AGENTS.md
+
+> 面向 AI 编码助手（CodeBuddy / Copilot / Claude Code 等）的项目指南。
+> 改本仓库代码或文档前，先读完本文件、`docs/03-architecture.md` 与 `docs/04-feature-specs.md`。
+
+## 1. 项目是什么
+
+**TOL**（tool 的谐音）是面向个人开发者的本地优先工具箱：JSON / YAML / 文本格式化、转义与编解码、时间、哈希与密码、正则、二维码、文本 diff 等，粘贴即用、默认离线。
+
+- 形态：**桌面窗口 + Web（WebAssembly）**，同一份 Go 源码；命令行后续复用 `internal/tools`。
+- 技术：**Go 1.27.3+** + **MyGo v1.x**（`github.com/egoist/mygo v1.0.0-beta.13`）+ **mygo-antdesign v2**（`github.com/lishuangquan1987/mygo-antdesign/v2/ant`）。
+- 当前状态：**设计阶段**，仓库内只有文档；代码从 M1 开始落地（`docs/05-roadmap.md`）。
+
+## 2. 必须遵守的硬规则
+
+### 2.1 技术栈固定（不要替换）
+
+1. **版本线不能混**：只用 `github.com/lishuangquan1987/mygo-antdesign/v2/ant`（依赖 MyGo **v1.x**）。v1 线（`.../mygo-antdesign/ant`，依赖 MyGo v0.11.1）是 legacy，**禁止引入**，两条线不能进同一个二进制。
+2. **不要引入** Wails / Electron / 前端框架 / `syscall/js` 手写桥 / cgo。UI 用 MyGo 的 `ui` 包 + `ant` 控件库；Web 端只通过 `mygo build -platform web` 产出。
+3. **保持无 cgo**：所有依赖必须纯 Go，保证交叉编译出 Windows / macOS / Linux。
+4. 不要 Fork 或修改 MyGo、mygo-antdesign 源码；它们是 go.mod 里的依赖。
+
+### 2.2 MyGo v2 模型铁律（写错会静默失效）
+
+v2 是**保留模式 + 信号**，不是 v1 的立即模式：
+
+1. **视图只运行一次**。状态用 `ui.NewSignal(初值)` 创建，读 `sig.Peek()`、写 `sig.Set(v)`。
+2. **主题只设一次**：启动时 `ant.Apply(ant.Light())`（或 `ant.Dark()`、`ant.WithDensity(ant.Compact)`）；运行时切换在事件回调里再调 `ant.Apply`。
+3. **事件是回调**：`ant.OnClick(func() { ... })`、`ant.OnChange(...)`，不放位置参数。
+4. **动态区域**：依赖信号变化的内容用 `ui.Show(func() bool, func() {...})`、`ui.For(...)`、`ui.Dynamic(func() {...})` 包住。
+5. **禁止 v1 写法**：不要写 `func view(c *ui.Context)`、不要用 `&value` 指针绑定。控件签名是 `ant.TextInput(sig, ...)`、`ant.Button("文本", ant.Primary(), ant.OnClick(...))`。
+6. 需要窗口服务时在视图或事件回调里调用 `ui.Current()`。
+
+```go
+func view() {
+    input := ui.NewSignal("")
+    ant.Apply(ant.Light())
+    ui.Column().Style(s.Padding(16), s.Gap(8)).Children(func() {
+        ant.TextInput(input, ant.Placeholder("粘贴要处理的内容"))
+        ant.Button("格式化", ant.Primary(), ant.OnClick(func() {
+            format(input.Peek())
+        }))
+    })
+}
+```
+
+### 2.3 样式铁律（违反会导致主题切换失效）
+
+1. **颜色只能来自主题**：用 `ui.Current().Theme()` 的字段或 `ant` 的 Token，禁止在业务/控件代码里写裸 `ui.Hex("#...")`。
+2. **间距只能走主题度量**：`t.Space(n)` / `t.Rem(n)`，禁止裸像素字面量（1px 描边、焦点环例外）。
+3. 控件默认文案走 `ant.Locale`；应用自身文案统一放一处管理，不要散落。
+4. 主题 / 密度切换必须同时检查亮暗两种状态下的对比度。
+
+### 2.4 分层边界
+
+```
+cmd/tol/              入口：注册工具、开窗口
+ui/                   视图层：只做展示与交互，不写解析逻辑
+internal/registry/    工具元信息：ID / 名称 / 分类 / 参数 / 是否仅桌面
+internal/tools/<id>/  纯函数实现：Run(in []byte, opts Opts) (out []byte, err error)
+internal/platform/    平台差异，build tag 隔离（js && wasm 与 !js）
+```
+
+1. **`internal/tools` 不得 import `ui` / `ant` / `mygo`**，也不要用 `os/exec` 等平台 API；只吃 `[]byte` 吐 `[]byte` / 结构体，这样才能单测、被 CLI 复用、被 Web 端编译。
+2. **解析逻辑只能在 `internal/tools`**；`ui/` 里不允许出现正则解析、编码转换之类的业务代码。
+3. **新增工具 = 写一个包 + 注册一行**：不要在前端手写工具清单，界面由 `registry` 元信息生成。
+4. **Web 端降级**：桌面专属能力（系统对话框、托盘、全局快捷键、本地文件路径）用 `//go:build js && wasm` / `//go:build !js` 分开，Web 上必须置灰并写明“需桌面端”，不允许出现点了没反应的按钮。
+
+### 2.5 依赖与体积
+
+- 标准库优先；新增第三方依赖前先确认：纯 Go、无 cgo、活跃维护、对 wasm 体积的影响可接受。
+- 体积红线：wasm 首包（gzip）≤ 6 MB。不要引入全量时区表、大词表、重 ORM 类库。
+- 二维码生成直接用 `ant.QRCode`（ant 已内化实现），不要再引第三方二维码库。
+
+### 2.6 文档一致性
+
+- 文档里写的功能状态必须与代码一致，**不要把没做的写成已完成**。
+- 改功能范围 / 技术选型，同步更新 `docs/02`、`docs/03`、`docs/04` 对应段落。
+- 不用占位图片 URL（如 example.com）；没有真实资源就用文字说明。
+
+## 3. 常用命令
+
+```bash
+go run ./cmd/tol                                       # 运行桌面窗口
+go build -trimpath -ldflags "-s -w" -o bin/tol ./cmd/tol   # 构建桌面可执行文件
+
+mygo build -platform web -o dist ./cmd/tol             # 构建 Web 站点（产物 dist/web）
+mygo vet .                                             # MyGo 1.x 保留模式静态检查
+
+go test -count=1 ./...                                 # 全部测试
+go vet ./...                                           # 静态检查
+gofmt -l .                                             # 输出必须为空
+```
+
+前置：Go 1.27.3+；`mygo` CLI 版本与 go.mod 一致：`go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13`。
+
+## 4. 开发工作流
+
+1. 在 `docs/04-feature-specs.md` 找到该工具的**验收标准**，按它写用例（脏输入优先：非法 JSON、多轮转义、超长文本、多时区）。
+2. 先在 `internal/tools/<id>/` 实现纯函数 + 单测，`go test ./internal/tools/...` 通过。
+3. 在 `internal/registry` 注册元信息（ID、名称、分类、参数、是否仅桌面）。
+4. 接视图：在 `ui/` 下写工具页，只调用 `tools`，遵守 2.2 / 2.3。
+5. 桌面端与 Web 端各点一遍（Web 上受限能力确认有降级提示）；大输入确认不卡死。
+6. 自测 → 提交 → 推送（见第 5 节）。
+
+**阶段内不做的事**：不要为“以后可能用到”提前加抽象层或接口；一个工具一个包，简单函数就够了。
+
+## 5. 提交与推送（强制）
+
+- 一个任务一个提交，不要把无关改动堆进一次提交；提交前 `git status` 确认没有临时文件、大产物（`dist/`、`bin/` 不入库）。
+- 提交信息：`<type>: <中文描述>`，type 取 `feat` / `fix` / `docs` / `test` / `refactor` / `chore`。
+  - 示例：`docs: 初始化设计文档与 AGENTS.md`、`feat(tools): 实现 JSON 格式化与行列级报错`
+- 提交前必须通过：`gofmt -l .` 为空、`go vet ./...`、`go test ./...`；涉及 UI 时加跑 `mygo vet .`。
+- 提交后立即 `git push origin main`；推送失败先重试一次，仍失败就如实报告，**不要声称已推送成功**。
+
+## 6. 不要做的事
+
+- 不要引入 cgo、Wails、Electron、前端框架、`syscall/js` 桥。
+- 不要用 v1 立即模式写法（`func(c *ui.Context)`、`&value` 绑定）或引入 v1 模块。
+- 不要写死颜色 / 间距；不要在 `ui/` 里写解析逻辑。
+- 不要在 `internal/tools` 里 import UI 包或用平台 API。
+- 不要在 Web 上留着“点了没反应”的桌面专属按钮。
+- 不要为了凑功能数量而降低单个工具的深度：达不到 `docs/04` 验收的功能不上首屏。
+- 不要未自测就提交，提交后不要忘记推送。
+
+## 7. 关键文档索引
+
+| 文件 | 用途 |
+| --- | --- |
+| `docs/01-background.md` | 背景与痛点：为什么做这个工具 |
+| `docs/02-product.md` | 定位、取舍原则（四象限 + 三问）、功能地图、首批 10 个工具、体验原则 |
+| `docs/03-architecture.md` | 技术选型、v2 心智模型、分层架构、平台差异、构建分发、体积预算 |
+| `docs/04-feature-specs.md` | 每个核心工具的深度规格与验收标准 |
+| `docs/05-roadmap.md` | M1–M3 里程碑与 DoD |
+| `README.md` | 项目介绍与文档入口 |
