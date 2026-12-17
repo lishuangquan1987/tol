@@ -12,7 +12,7 @@
 
 ## 当前状态
 
-**M1 开发中**：JSON 工作台、转义与编解码、文本对比、正则测试、时间戳、哈希与生成六个核心工具 + 「粘贴即识别」首页已实现，桌面窗口与 Web（WASM）同源构建；在线版部署在 <https://lishuangquan1987.github.io/tol/>，每次 Release 自动更新，桌面安装包作为 Release 附件分发。详见 [docs/05-roadmap.md](docs/05-roadmap.md)。
+**M1 开发中**：JSON 工作台、转义与编解码、文本对比、正则测试、时间戳、哈希与生成六个核心工具 + 「粘贴即识别」首页已实现，桌面窗口与 Web（WASM）同源构建；在线版部署在 <https://lishuangquan1987.github.io/tol/>，每次 Release 自动更新，桌面安装包作为 Release 附件分发。当前界面为简体中文，多语言（简体中文 / English）规划在 M2（要求见 [docs/02-product.md](docs/02-product.md) §2.8）。详见 [docs/05-roadmap.md](docs/05-roadmap.md)。
 
 ## 文档索引
 
