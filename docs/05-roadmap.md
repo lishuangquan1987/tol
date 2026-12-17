@@ -28,7 +28,8 @@
 - [x] 主题：亮 / 暗切换、密度切换（用 `ant.Apply`）
 - [x] 多语言（i18n）：`internal/i18n` 接入，简体中文 + English，默认跟随系统语言、顶栏切换并记住偏好；全部用户可见文案与报错走 catalog，命令面板跨语言关键词（见 `docs/02` §2.8、`docs/03` §3.7、`docs/04` §4.11）
 - [x] 工具补充（v0.1.0 已落地）：二维码生成（实时预览 + SVG 源码）、JWT 解析与 HS256 验签、URL 解析、CIDR 子网计算、JSON ↔ YAML / CSV / SQL 互转、命名风格转换
-- [ ] 工具补充（后续）：二维码反向解码 / 嵌入 Logo、JWT 签发与 RS256 / ES256 验签、JSON ↔ XML / INI 互转、流式 JSON 大文件处理
+- [ ] 工具补充（后续）：二维码反向解码 / 嵌入 Logo、JSON ↔ XML / INI 互转、流式 JSON 大文件处理
+- [x] 工具补充（v0.1.0 后）：JWT 签发与 HS256 / RS256 / ES256 验签、一键生成密钥对（HS256 共享密钥 / RSA 2048 / EC P-256 PEM）
 - [ ] 桌面专属：文件拖拽、系统剪贴板（当前仅在桌面可用）、全局快捷键（按平台能力逐步加）
 - [x] 发布 v0.1.0：Release 工作流（Windows / macOS / Linux 安装包）+ Pages 自动部署（<https://github.com/lishuangquan1987/tol/releases/tag/v0.1.0>，在线 Web 自动更新为 `0.1.0`）
 - [x] CI 门禁：gofmt / go vet / mygo vet / go test / web 产物大小检查（M1 已随 `.github/workflows/ci.yml` 落地）
