@@ -9,6 +9,38 @@
 <meta name="description" content="TOL 是面向个人开发者的本地优先工具箱：JSON 工作台、转义、时间戳、哈希与密码、正则、文本对比，粘贴即用。纯 Go + WebAssembly，在浏览器里运行，数据不出本机。" />
 <link rel="canonical" href="{{SITE}}/" />
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<script>
+// 尽早开始获取 wasm：不用等下面的样式解析和 wasm_exec.js 下载，少一个 RTT。
+// 网络请求立刻发出，同时并行查 Cache Storage（按 hash 文件名缓存，重复访问
+// 不再重新下载 6 MB）；命中缓存时中止网络请求，未命中则把响应副本写入缓存。
+window.__tolWasm = (async () => {
+  const url = "{{WASM_GZ}}";
+  const abs = new URL(url, location.href).href;
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const net = fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+  net.catch(() => {});
+  let cache = null;
+  try {
+    if (window.caches && location.protocol !== "file:") {
+      cache = await caches.open("tol-wasm");
+      const hit = await cache.match(abs);
+      if (hit) {
+        if (ctrl) ctrl.abort();
+        return hit;
+      }
+      for (const req of await cache.keys()) {
+        if (req.url !== abs) cache.delete(req);
+      }
+    }
+  } catch (e) {}
+  const resp = await net;
+  if (cache && resp.ok) {
+    try { cache.put(abs, resp.clone()).catch(() => {}); } catch (e) {}
+  }
+  return resp;
+})();
+window.__tolWasm.catch(() => {});
+</script>
 <meta property="og:type" content="website" />
 <meta property="og:title" content="TOL · 程序员日常工具箱" />
 <meta property="og:description" content="JSON 工作台、转义、时间戳、哈希与密码、正则、文本对比。粘贴即用，在浏览器里运行，数据不出本机。" />
@@ -64,12 +96,14 @@ async function boot() {
   const tick = (got, total) => {
     if (total > 0) {
       bar.style.width = Math.min(100, got / total * 100) + "%";
-      stat.textContent = "正在下载 " + mb(got) + " / " + mb(total) + " MB";
+      stat.textContent = got >= total
+        ? "正在解压并启动…"
+        : "正在下载 " + mb(got) + " / " + mb(total) + " MB";
     } else {
       stat.textContent = "已下载 " + mb(got) + " MB";
     }
   };
-  const resp = await fetch("{{WASM_GZ}}");
+  const resp = await window.__tolWasm;
   if (!resp.ok) throw new Error("fetch " + resp.status);
   const total = Number(resp.headers.get("content-length")) || 0;
   let got = 0;
@@ -81,12 +115,31 @@ async function boot() {
       ctrl.enqueue(chunk);
     }
   });
-  // 浏览器端流式解压：不依赖服务器的 Content-Encoding 头
-  const ds = resp.body.pipeThrough(counter).pipeThrough(new DecompressionStream("gzip"));
-  const bytes = await new Response(ds).arrayBuffer();
-  stat.textContent = "正在启动…";
+  // 浏览器端流式解压 + 流式编译：下载、解压、编译三个阶段重叠进行，
+  // 不再等整个 25 MB 的 wasm 缓冲完再开始编译；不依赖服务器的 Content-Encoding 头。
   const go = new Go();
-  const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
+  const ds = resp.body.pipeThrough(counter).pipeThrough(new DecompressionStream("gzip"));
+  let instance;
+  if (WebAssembly.instantiateStreaming) {
+    try {
+      ({ instance } = await WebAssembly.instantiateStreaming(
+        new Response(ds, { headers: { "Content-Type": "application/wasm" } }),
+        go.importObject
+      ));
+    } catch (err) {
+      // 极少数环境不支持对构造的 Response 做流式编译：重新取一份后缓冲实例化。
+      const resp2 = await fetch("{{WASM_GZ}}");
+      if (!resp2.ok) throw new Error("fetch " + resp2.status);
+      const bytes = await new Response(
+        resp2.body.pipeThrough(new DecompressionStream("gzip"))
+      ).arrayBuffer();
+      ({ instance } = await WebAssembly.instantiate(bytes, go.importObject));
+    }
+  } else {
+    const bytes = await new Response(ds).arrayBuffer();
+    ({ instance } = await WebAssembly.instantiate(bytes, go.importObject));
+  }
+  stat.textContent = "正在启动…";
   go.run(instance);
   document.querySelector(".boot").remove();
 }

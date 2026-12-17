@@ -143,6 +143,7 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 
 - 步骤：装 Go → 装 `mygo` CLI → `mygo build -platform web -o dist ./cmd/tol` → `go run ./tools/pages`（用纯 Go Zopfli 压缩 wasm 为 gzip、生成带下载进度的加载页、校验 6 MiB 预算）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
 - 压缩：`tools/pages` 用 `github.com/ralscha/zopfli-go`（纯 Go、仅构建期工具依赖，不进 wasm；`FastOptions` + 4 并发，确定性可复现）代替标准库 `compress/gzip`——同一份 wasm 体积约再小 5%（当前压缩后约 5.70 MiB / 5.98 MB，较标准库 gzip 少约 320 KB；加载页与浏览器 `DecompressionStream("gzip")` 无需改动）。
+- 加载：模板内联脚本在 `<head>` 里立刻发起 wasm.gz 请求（不等 `wasm_exec.js` 下载，省一个 RTT），同时并行查 Cache Storage（按 hash 文件名缓存当前版本、清理旧版本）；首次访问用 `DecompressionStream("gzip")` + `WebAssembly.instantiateStreaming` 让下载 / 解压 / 编译重叠进行，缓存命中后不再走网络（模拟 4G + 4x CPU 节流：首次约 5.6 s，重复访问约 1.2 s）。流式编译失败时自动退回缓冲后 `instantiate`。
 - 入口：`.github/workflows/release.yml`，与桌面安装包同一个工作流，保证每次 Release 在线 Web 与安装包来自同一 tag。
 - 仓库设置：Pages 的 `github-pages` 环境需允许 `main` 分支与 `v*` tag 部署（默认只允许 `main`，会让 Release 事件里的部署被环境规则直接拒绝）。
 - 触发：打 tag 发布时构建，或在 Actions 手动触发；`main` 合并只跑 CI 不发布。
