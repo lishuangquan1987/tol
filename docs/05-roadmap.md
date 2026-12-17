@@ -38,6 +38,7 @@
 - [ ] 流水线 recipe：步骤编排、中间结果、导出分享、本地保存
 - [ ] mock 假数据、GBK 乱码修复、`.env` 解析、compose 互转、图片压缩 / favicon
 - [ ] CLI 子命令（复用 `internal/tools`）：`tol json -i a.json`
+- [ ] 桌面截图（微信式，桌面专属）：全局热键 → 冻结整屏 → 覆盖层框选 → 标注（矩形/箭头/画笔/马赛克/文字）→ 复制/保存；分平台推进 Windows → macOS → Linux X11 → Wayland 降级（规格见 `docs/04` 4.9，可行性见 `docs/03` 3.3.1）
 - [ ] 性能打磨：流式 JSON、diff 超时保护、大输入分片
 - [ ] Homebrew tap / Scoop bucket（沿用 mygo-antdesign 的 packaging 做法）
 

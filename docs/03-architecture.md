@@ -84,10 +84,38 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 | 读本地文件 / 拖拽 | ✅ 系统对话框 | ⚠ 只能用浏览器文件选择 |
 | 系统剪贴板监听 | ✅ | ⚠ 需用户手势 / 权限 |
 | 全局快捷键、托盘、系统通知 | ✅ | ✗ |
+| 桌面截图（微信式：热键 + 覆盖层 + 标注） | ✅ 按平台适配，支持度 Windows 高 / macOS 中 / Linux X11 中 / Wayland 低（见 3.3.1） | ✗ 浏览器无全局热键与覆盖层，入口置灰标“需桌面端” |
 | 发起任意网络请求 | ✅ | ⚠ 受 CORS 限制 |
 | 安装 / 启动速度 | 需下载安装包 | 零安装，首次加载 wasm 需数秒（gzip 分发） |
 
 参考数据：mygo-antdesign Gallery 的 wasm 以 gzip 分发、浏览器端解压，首次下载约 5.3 MB。TOL 的工具页面比 Gallery 轻，**首包预算 gzip ≤ 6 MB**，超过就要查依赖。
+
+### 3.3.1 桌面截图：跨平台可行性评估
+
+> 对应功能规格见 `docs/04-feature-specs.md` §4.9。结论：**桌面端可以实现“够用的微信式截图”，但三个系统没有统一的纯 Go 截屏 API，必须按平台写薄适配层；Web 端不可行。**
+
+**交互架构：先冻结、后覆盖**。热键触发瞬间先把目标屏幕整屏捕获成 `image.RGBA` 冻结图，再在每块屏幕上弹无边框透明置顶窗显示冻结图并叠加选区 / 标注。这样覆盖层不会被截进结果，拖动与标注都发生在静态图上，不需要实时抓屏，也避免了“覆盖层遮挡导致黑屏”的时序问题。标注编辑器直接用 MyGo 的 `ui.Image`（显示冻结图）+ `Element.Draw` / `ui.Painter`（画矩形、箭头、画笔、马赛克）实现。
+
+**能力矩阵**（✅ 可行 / ⚠ 受限或需额外工作 / ✗ 不可行）：
+
+| 能力 | Windows | macOS | Linux X11 | Linux Wayland | Web (WASM) |
+| --- | --- | --- | --- | --- | --- |
+| 整屏捕获 | ✅ GDI `BitBlt` + `GetDIBits`（`x/sys/windows`，纯 Go）；HDR / 独占全屏需再评估 Windows Graphics Capture | ⚠ 无 cgo 约束下用 `purego` 调 CoreGraphics / ScreenCaptureKit，或调用系统 `/usr/sbin/screencapture`；需“屏幕录制”权限（TCC） | ✅ `xgb` / Xlib `XGetImage`（纯 Go） | ⚠ 无通用抓屏协议：只能走 `xdg-desktop-portal` 的 Screenshot（用户授权、返回整屏 PNG，区域事后裁剪）或 wlroots 专用的 `wlr-screencopy` | ✗ 只有 `getDisplayMedia`（用户手势 + 浏览器共享选择器） |
+| 全局热键 | ✅ MyGo `GlobalShortcut.RegisterWith` | ✅ 系统热键，无需辅助功能权限 | ✅ XGrabKey | ⚠ 仅 `xdg-desktop-portal` GlobalShortcuts（KDE Plasma 6 / GNOME 48+），需已安装桌面条目，用户确认且可改键 | ✗ |
+| 覆盖层：置顶 / 透明 / 任意定位 | ✅ MyGo `WindowOptions{Frameless, Transparent, AlwaysOnTop}` | ✅ 每屏一个覆盖窗；全屏独立 Space 与 Dock 行为需实机调 | ✅ 依赖合成器（无合成器时透明失效） | ⚠ Wayland 不允许应用设置绝对坐标或跨输出摆放，MyGo 也没有 layer-shell，最多当前输出全屏 | ✗ |
+| 图片剪贴板 | ✅ MyGo `Clipboard.Write`（PNG） | ✅ | ✅ | ⚠ 依赖合成器实现 | ⚠ 需用户手势 |
+| 标注绘制 | ✅ MyGo `Element.Draw` + `ui.Painter` + `ui.Image` | ✅ | ✅ | ➖ 用不上 | ➖ |
+| 整体可行性 | **高**（建议首发） | **中** | **中** | **低**（明确降级） | **不可行** |
+
+**关键约束与对策**
+
+- **不直接引入现成截屏库**：`kbinani/screenshot` 在 Windows / Linux（X11 与 portal）是纯 Go，但 `darwin.go` 使用 cgo（`#cgo ... -framework ScreenCaptureKit`），违反 2.2.3；因此自写 `internal/platform/capture_*.go`（build tag 隔离），只允许这一层用系统调用 / `purego` / `os/exec` 兜底，`internal/tools` 仍保持纯函数可单测（裁剪、缩放、马赛克、合成、PNG 编码）。
+- **macOS 权限与分发**：截屏需“屏幕录制”权限（TCC），可用 MyGo 自带的 `plugins/permissionflow`（`ScreenRecording`）检测并引导到系统设置；未签名 / 临时签名包每次更新二进制都可能需重新授权，正式分发前要评估稳定签名。
+- **多屏与 HiDPI**：要分清物理像素、逻辑像素与虚拟桌面坐标（Windows 允许负坐标、macOS 主屏左下原点、Retina 2x）；MyGo `Screen.Displays()` 提供逻辑坐标与 `ScaleFactor`，截图按物理像素抓取、选区按逻辑坐标换算，验收以 1:1 像素对齐为准。
+- **Wayland 的现实边界**：全局坐标、任意定位、静默抓屏都被协议禁止。降级策略：检测 `XDG_SESSION_TYPE=wayland` 时隐藏或置灰截图入口，或仅提供“系统门户整屏截图 + 裁剪标注”的简化版并写明限制；不承诺与 Windows / macOS 同等体验。
+- **性能与内存**：4K 屏单帧 RGBA 约 33 MB；冻结原图只保留一份（标注画在显示层，确认时一次合成），PNG 编码放后台协程。
+
+**建议节奏**：Windows MVP（热键 → 冻结 → 框选 → 矩形/箭头/画笔/马赛克/文字 → 复制/保存）→ macOS → Linux X11 → 钉在桌面 / 窗口自动识别 / 跨屏框选；Wayland 仅做门户降级，OCR 与长截图单独立项。
 
 ## 3.4 构建、打包与发布
 

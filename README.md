@@ -2,7 +2,7 @@
 
 > 程序员日常工具箱。名字取 **tool** 的谐音：三个字母，好敲、好记。
 
-把每天要用的零碎小工具收进一个入口：JSON / YAML / INI / XML 格式化与互转、转义与编解码、时间戳与 cron、哈希与密码、正则、二维码、文本 diff…… 默认离线、免登录、数据不出本机。
+把每天要用的零碎小工具收进一个入口：JSON / YAML / INI / XML 格式化与互转、转义与编解码、时间戳与 cron、哈希与密码、正则、二维码、文本 diff，以及桌面专属的微信式截图（规划中，跨平台评估见 [docs/03-architecture.md](docs/03-architecture.md) §3.3.1）…… 默认离线、免登录、数据不出本机。
 
 - **桌面端**：Windows / macOS / Linux，纯 Go、无 cgo，单文件可跑
 - **Web 端**：WebAssembly，部署在 GitHub Pages，打开即用、无需安装
