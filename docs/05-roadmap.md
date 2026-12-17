@@ -30,7 +30,7 @@
 - [x] 工具补充（v0.1.0 已落地）：二维码生成（实时预览 + SVG 源码）、JWT 解析与 HS256 验签、URL 解析、CIDR 子网计算、JSON ↔ YAML / CSV / SQL 互转、命名风格转换
 - [ ] 工具补充（后续）：二维码反向解码 / 嵌入 Logo、JWT 签发与 RS256 / ES256 验签、JSON ↔ XML / INI 互转、流式 JSON 大文件处理
 - [ ] 桌面专属：文件拖拽、系统剪贴板（当前仅在桌面可用）、全局快捷键（按平台能力逐步加）
-- [ ] 发布 v0.1.0：Release 工作流（Windows / macOS / Linux 安装包）+ Pages 自动部署
+- [x] 发布 v0.1.0：Release 工作流（Windows / macOS / Linux 安装包）+ Pages 自动部署（<https://github.com/lishuangquan1987/tol/releases/tag/v0.1.0>，在线 Web 自动更新为 `0.1.0`）
 - [x] CI 门禁：gofmt / go vet / mygo vet / go test / web 产物大小检查（M1 已随 `.github/workflows/ci.yml` 落地）
 
 **验收**：首包 gzip ≤ 6 MB；启动 < 1 s；三段平台包都能下载运行。
