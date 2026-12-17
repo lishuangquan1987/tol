@@ -111,6 +111,7 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 
 - 步骤：装 Go → 装 `mygo` CLI → `mygo build -platform web -o dist ./cmd/tol` → `go run ./tools/pages`（gzip 压缩 wasm、生成带下载进度的加载页、校验 6 MiB 预算）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
 - 入口：`.github/workflows/release.yml`，与桌面安装包同一个工作流，保证每次 Release 在线 Web 与安装包来自同一 tag。
+- 仓库设置：Pages 的 `github-pages` 环境需允许 `main` 分支与 `v*` tag 部署（默认只允许 `main`，会让 Release 事件里的部署被环境规则直接拒绝）。
 - 触发：打 tag 发布时构建，或在 Actions 手动触发；`main` 合并只跑 CI 不发布。
 
 **CI 门禁**
