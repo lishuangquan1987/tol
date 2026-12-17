@@ -49,6 +49,7 @@ func (a *App) diffPage() {
 				ant.Paragraph(st, ant.TextStrong())
 			}
 		})
+		a.errorAlert(a.diffNote)
 
 		a.resultCard(tr("diff.lines_title"), a.diffOut)
 		a.resultCard(tr("diff.unified_title"), a.diffUni)
@@ -58,7 +59,12 @@ func (a *App) diffPage() {
 func (a *App) runDiff() {
 	left := a.diffA.Peek()
 	right := a.diffB.Peek()
-	lines := diffx.Lines(left, right)
+	lines, limited := diffx.LinesGuard(left, right, diffx.DefaultLimit())
+	if limited {
+		a.diffNote.Set(a.t("diff.guard_note"))
+	} else {
+		a.diffNote.Set("")
+	}
 	st := diffx.Count(lines)
 	a.diffSum.Set(a.t("diff.sum", st.Added, st.Removed, st.Same))
 	if len(lines) > 20000 {

@@ -8,8 +8,22 @@ import (
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/recipe"
 )
+
+// recipeTemplate 是内置配方模板。
+type recipeTemplate struct {
+	NameKey string
+	Steps   []recipe.Step
+}
+
+var recipeTemplates = []recipeTemplate{
+	{"recipe.tpl.decode_json", []recipe.Step{{Op: "base64_decode"}, {Op: "gzip_decompress"}, {Op: "json_format"}}},
+	{"recipe.tpl.escape_chain", []recipe.Step{{Op: "html_unescape"}, {Op: "text_trim"}, {Op: "json_format"}}},
+	{"recipe.tpl.url_clean", []recipe.Step{{Op: "url_decode"}, {Op: "html_unescape"}, {Op: "text_trim"}}},
+	{"recipe.tpl.hex_clean", []recipe.Step{{Op: "hex_decode"}, {Op: "text_lower"}, {Op: "text_unique"}, {Op: "text_sort"}}},
+}
 
 // recipeStepState 是一步的界面状态：操作 ID 与参数各一个信号，便于控件绑定。
 type recipeStepState struct {
@@ -17,8 +31,15 @@ type recipeStepState struct {
 	arg *mgo.Signal[string]
 }
 
-// initRecipe 载入已保存的步骤；没有时给一条默认示例流水线。
+// initRecipe 载入已保存的步骤；URL 参数 ?recipe= 优先，没有时给一条默认示例流水线。
 func (a *App) initRecipe() {
+	if raw := platform.URLParam("recipe"); raw != "" {
+		if steps, err := recipe.Decode(raw); err == nil {
+			a.resetRecipeSteps(steps)
+			a.saveRecipeNow()
+			return
+		}
+	}
 	steps, ok := loadSavedRecipe()
 	if !ok || len(steps) == 0 {
 		steps = []recipe.Step{
@@ -92,6 +113,21 @@ func (a *App) recipePage() {
 			}
 		})
 
+		ant.Card(tr("recipe.templates_title"), func() {
+			ant.Paragraph(tr("recipe.templates_desc"), ant.TextSecondary())
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				for _, tpl := range recipeTemplates {
+					tpl := tpl
+					ant.Button(tr(tpl.NameKey), ant.OnClick(func() {
+						a.resetRecipeSteps(tpl.Steps)
+						a.saveRecipeNow()
+						a.recipeRev.Set(a.recipeRev.Peek() + 1)
+						a.runRecipe(false)
+					}))
+				}
+			})
+		})
+
 		ant.Card(tr("recipe.share_title"), func() {
 			ant.Paragraph(tr("recipe.share_desc"), ant.TextSecondary())
 			ant.TextArea(a.recipeShare,
@@ -118,6 +154,14 @@ func (a *App) recipePage() {
 					a.runRecipe(false)
 				}))
 				ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { copyText(a.recipeShare.Peek()) }))
+				ant.Button(tr("recipe.copy_link"), ant.OnClick(func() {
+					link := recipe.Encode(a.recipeStepsNow())
+					if base := platform.PageURL(); base != "" {
+						link = base + "?recipe=" + link
+					}
+					a.recipeShare.Set(link)
+					copyText(link)
+				}))
 			})
 		})
 	})

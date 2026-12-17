@@ -11,7 +11,7 @@ import (
 // loadSavedRecipe 读取桌面端保存在用户数据目录里的最近一次配方。
 func loadSavedRecipe() ([]recipe.Step, bool) {
 	var steps []recipe.Step
-	if !preferences.Get("recipe.steps", &steps) || len(steps) == 0 {
+	if !preferences.Get("recipeSteps", &steps) || len(steps) == 0 {
 		return nil, false
 	}
 	for _, st := range steps {
@@ -27,5 +27,5 @@ func saveRecipe(steps []recipe.Step) {
 	if len(steps) == 0 {
 		return
 	}
-	_ = preferences.Set("recipe.steps", steps)
+	_ = preferences.Set("recipeSteps", steps)
 }

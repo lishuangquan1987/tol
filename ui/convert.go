@@ -30,6 +30,12 @@ func (a *App) convertPage() {
 			ant.Button(tr("convert.to_csv"), ant.OnClick(func() { a.runConvert("to_csv") }))
 			ant.Button(tr("convert.from_csv"), ant.OnClick(func() { a.runConvert("from_csv") }))
 			ant.Button(tr("convert.to_sql"), ant.OnClick(func() { a.runConvert("to_sql") }))
+			ant.Button(tr("convert.to_xml"), ant.OnClick(func() { a.runConvert("to_xml") }))
+			ant.Button(tr("convert.from_xml"), ant.OnClick(func() { a.runConvert("from_xml") }))
+			ant.Button(tr("convert.to_ini"), ant.OnClick(func() { a.runConvert("to_ini") }))
+			ant.Button(tr("convert.from_ini"), ant.OnClick(func() { a.runConvert("from_ini") }))
+			ant.Button(tr("convert.to_env"), ant.OnClick(func() { a.runConvert("to_env") }))
+			ant.Button(tr("convert.from_env"), ant.OnClick(func() { a.runConvert("from_env") }))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.convIn.Set(tr("convert.sample")) }))
 		})
 
@@ -55,6 +61,18 @@ func (a *App) runConvert(op string) {
 		out, err = convertx.CSVToJSON(src)
 	case "to_sql":
 		out, err = convertx.JSONToSQL(src)
+	case "to_xml":
+		out, err = convertx.JSONToXML(src)
+	case "from_xml":
+		out, err = convertx.XMLToJSON(src)
+	case "to_ini":
+		out, err = convertx.JSONToINI(src)
+	case "from_ini":
+		out, err = convertx.INIToJSON(src)
+	case "to_env":
+		out, err = convertx.JSONToENV(src)
+	case "from_env":
+		out, err = convertx.ENVToJSON(src)
 	}
 	if err != nil {
 		a.convErr.Set(a.errText(err))

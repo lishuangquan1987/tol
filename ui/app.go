@@ -77,10 +77,38 @@ type App struct {
 	cidrErr *mgo.Signal[string]
 
 	// 二维码
-	qrIn    *mgo.Signal[string]
-	qrOut   *mgo.Signal[string]
-	qrErr   *mgo.Signal[string]
-	qrLevel *mgo.Signal[int]
+	qrIn      *mgo.Signal[string]
+	qrOut     *mgo.Signal[string]
+	qrErr     *mgo.Signal[string]
+	qrLevel   *mgo.Signal[int]
+	qrDark    *mgo.Signal[string]
+	qrLight   *mgo.Signal[string]
+	qrTplName *mgo.Signal[string]
+	qrHidden  *mgo.Signal[bool]
+	qrSSID    *mgo.Signal[string]
+	qrPass    *mgo.Signal[string]
+	qrAuth    *mgo.Signal[string]
+	qrName    *mgo.Signal[string]
+	qrOrg     *mgo.Signal[string]
+	qrTitle   *mgo.Signal[string]
+	qrPhone   *mgo.Signal[string]
+	qrEmail   *mgo.Signal[string]
+	qrAddr    *mgo.Signal[string]
+	qrURL     *mgo.Signal[string]
+	qrNote    *mgo.Signal[string]
+	qrNumber  *mgo.Signal[string]
+	qrMsg     *mgo.Signal[string]
+	qrLat     *mgo.Signal[string]
+	qrLng     *mgo.Signal[string]
+	qrLogo    []byte // 仅 UI 线程读写
+	qrLogoN   int
+	qrPNG     []byte
+	qrPNGN    int
+	qrPNGErr  *mgo.Signal[string]
+	qrPNGSig  *mgo.Signal[int]
+	qrDecB64  *mgo.Signal[string]
+	qrDecOut  *mgo.Signal[string]
+	qrDecErr  *mgo.Signal[string]
 
 	// JWT
 	jwtIn         *mgo.Signal[string]
@@ -94,6 +122,13 @@ type App struct {
 	jwtSignErr    *mgo.Signal[string]
 	jwtKeyOut     *mgo.Signal[string]
 	jwtSignErrRaw error // 仅 UI 线程读写，语言切换后据此重译本条错误
+	jwtSub        *mgo.Signal[string]
+	jwtIss        *mgo.Signal[string]
+	jwtAud        *mgo.Signal[string]
+	jwtJti        *mgo.Signal[string]
+	jwtTTL        *mgo.Signal[string]
+	jwtExtra      *mgo.Signal[string]
+	jwtStatus     *mgo.Signal[string]
 
 	// 时间
 	timeIn  *mgo.Signal[string]
@@ -139,6 +174,41 @@ type App struct {
 	recipeShare   *mgo.Signal[string]
 	recipeSteps   []recipeStepState
 	recipeResults []recipe.Result
+
+	// Mock 假数据
+	mockCount  *mgo.Signal[string]
+	mockSeed   *mgo.Signal[string]
+	mockLocale *mgo.Signal[int]
+	mockFormat *mgo.Signal[int]
+	mockOut    *mgo.Signal[string]
+	mockErr    *mgo.Signal[string]
+	mockRan    bool
+
+	// Compose ↔ docker run
+	compIn     *mgo.Signal[string]
+	compOut    *mgo.Signal[string]
+	compErr    *mgo.Signal[string]
+	lastCompOp string
+
+	// 图片处理
+	imgInfo    *mgo.Signal[string]
+	imgErr     *mgo.Signal[string]
+	imgFmt     *mgo.Signal[int]
+	imgQuality *mgo.Signal[string]
+	imgMaxW    *mgo.Signal[string]
+	imgMaxH    *mgo.Signal[string]
+	imgRev     *mgo.Signal[int]
+	imgBytes   []byte
+	imgName    string
+	imgResult  []byte
+	imgResName string
+
+	// diff 保护提示
+	diffNote *mgo.Signal[string]
+
+	// 桌面截图
+	shotErr *mgo.Signal[string]
+	shotMsg *mgo.Signal[string]
 
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
 	lastJSONOp  string
@@ -196,10 +266,34 @@ func NewApp(version string) *App {
 		cidrOut: mgo.NewSignal(""),
 		cidrErr: mgo.NewSignal(""),
 
-		qrIn:    mgo.NewSignal(""),
-		qrOut:   mgo.NewSignal(""),
-		qrErr:   mgo.NewSignal(""),
-		qrLevel: mgo.NewSignal(1),
+		qrIn:      mgo.NewSignal(""),
+		qrOut:     mgo.NewSignal(""),
+		qrErr:     mgo.NewSignal(""),
+		qrLevel:   mgo.NewSignal(1),
+		qrDark:    mgo.NewSignal("#000000"),
+		qrLight:   mgo.NewSignal("#ffffff"),
+		qrTplName: mgo.NewSignal("text"),
+		qrHidden:  mgo.NewSignal(false),
+		qrSSID:    mgo.NewSignal(""),
+		qrPass:    mgo.NewSignal(""),
+		qrAuth:    mgo.NewSignal("WPA"),
+		qrName:    mgo.NewSignal(""),
+		qrOrg:     mgo.NewSignal(""),
+		qrTitle:   mgo.NewSignal(""),
+		qrPhone:   mgo.NewSignal(""),
+		qrEmail:   mgo.NewSignal(""),
+		qrAddr:    mgo.NewSignal(""),
+		qrURL:     mgo.NewSignal(""),
+		qrNote:    mgo.NewSignal(""),
+		qrNumber:  mgo.NewSignal(""),
+		qrMsg:     mgo.NewSignal(""),
+		qrLat:     mgo.NewSignal(""),
+		qrLng:     mgo.NewSignal(""),
+		qrPNGErr:  mgo.NewSignal(""),
+		qrPNGSig:  mgo.NewSignal(0),
+		qrDecB64:  mgo.NewSignal(""),
+		qrDecOut:  mgo.NewSignal(""),
+		qrDecErr:  mgo.NewSignal(""),
 
 		jwtIn:      mgo.NewSignal(""),
 		jwtSecret:  mgo.NewSignal(""),
@@ -211,6 +305,13 @@ func NewApp(version string) *App {
 		jwtSignOut: mgo.NewSignal(""),
 		jwtSignErr: mgo.NewSignal(""),
 		jwtKeyOut:  mgo.NewSignal(""),
+		jwtSub:     mgo.NewSignal(""),
+		jwtIss:     mgo.NewSignal(""),
+		jwtAud:     mgo.NewSignal(""),
+		jwtJti:     mgo.NewSignal(""),
+		jwtTTL:     mgo.NewSignal("3600"),
+		jwtExtra:   mgo.NewSignal(""),
+		jwtStatus:  mgo.NewSignal(""),
 
 		timeIn:  mgo.NewSignal(""),
 		timeOut: mgo.NewSignal(""),
@@ -249,7 +350,32 @@ func NewApp(version string) *App {
 		recipeRev:   mgo.NewSignal(0),
 		recipeErr:   mgo.NewSignal(""),
 		recipeShare: mgo.NewSignal(""),
+
+		mockCount:  mgo.NewSignal("10"),
+		mockSeed:   mgo.NewSignal("42"),
+		mockLocale: mgo.NewSignal(0),
+		mockFormat: mgo.NewSignal(0),
+		mockOut:    mgo.NewSignal(""),
+		mockErr:    mgo.NewSignal(""),
+
+		compIn:  mgo.NewSignal(""),
+		compOut: mgo.NewSignal(""),
+		compErr: mgo.NewSignal(""),
+
+		imgInfo:    mgo.NewSignal(""),
+		imgErr:     mgo.NewSignal(""),
+		imgFmt:     mgo.NewSignal(0),
+		imgQuality: mgo.NewSignal("82"),
+		imgMaxW:    mgo.NewSignal("0"),
+		imgMaxH:    mgo.NewSignal("0"),
+		imgRev:     mgo.NewSignal(0),
+
+		diffNote: mgo.NewSignal(""),
+		shotErr:  mgo.NewSignal(""),
+		shotMsg:  mgo.NewSignal(""),
 	}
+	a.history = loadHistory()
+	a.historyRev.Set(1)
 	a.initRecipe()
 	return a
 }
@@ -356,6 +482,19 @@ func (a *App) refreshOutputs() {
 	}
 	if a.qrOut.Peek() != "" || a.qrErr.Peek() != "" {
 		a.runQR()
+	}
+	if v := a.qrPNGErr.Peek(); v != "" {
+		a.qrPNGErr.Set(a.t("common.error_title"))
+	}
+	if a.mockOut.Peek() != "" || a.mockErr.Peek() != "" {
+		if a.mockRan {
+			a.runMock()
+		}
+	}
+	if a.compOut.Peek() != "" || a.compErr.Peek() != "" {
+		if a.lastCompOp != "" {
+			a.runCompose(a.lastCompOp)
+		}
 	}
 	if (a.jwtOut.Peek() != "" || a.jwtErr.Peek() != "") && a.lastJWT != "" {
 		a.runJWT(a.lastJWT)
@@ -510,6 +649,10 @@ var toolKeywords = map[string]string{
 	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
 	"hash":    "hash md5 sha 哈希 uuid password 密码 随机 强度 haxi mima",
 	"recipe":  "recipe pipeline 流水线 配方 串联 链 chain workflow liushuixian peifang",
+	"mock":    "mock fake data 假数据 测试数据 姓名 手机号 身份证 邮箱 random faker jiashuju ceshi",
+	"compose": "docker compose dockerfile docker run 容器 container yaml rongqi",
+	"image":   "image 图片 压缩 缩放 favicon ico jpeg png resize compress tupian yasuo",
+	"shot":    "screenshot 截图 截屏 标注 抓屏 微信式 jietu jieping",
 }
 
 // commandPalette 挂载 Ctrl/Cmd+K 命令面板：工具跳转 + 主题 / 密度 / 语言切换。
@@ -577,6 +720,14 @@ func (a *App) page(id string) {
 		a.regexPage()
 	case "diff":
 		a.diffPage()
+	case "mock":
+		a.mockPage()
+	case "compose":
+		a.composePage()
+	case "image":
+		a.imagePage()
+	case "shot":
+		a.shotPage()
 	default:
 		a.homePage()
 	}
@@ -609,6 +760,14 @@ func (a *App) openWith(toolID, text string) {
 		a.reInput.Set(text)
 	case "diff":
 		a.diffA.Set(text)
+	case "mock":
+		a.mockOut.Set(text)
+	case "compose":
+		a.compIn.Set(text)
+	case "image":
+		a.imgErr.Set(text)
+	case "shot":
+		a.homeIn.Set(text)
 	}
 	a.selected.Set(toolID)
 }
@@ -636,6 +795,7 @@ func (a *App) pushHistory(toolID, input string) {
 	}
 	next = append(next, cur...)
 	a.history = next
+	saveHistory(next)
 	a.historyRev.Set(a.historyRev.Peek() + 1)
 }
 

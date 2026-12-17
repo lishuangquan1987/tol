@@ -30,6 +30,7 @@ func (a *App) homePage() {
 	col.Children(func() {
 		ant.Title(tr("home.title"), ant.H3)
 		ant.Paragraph(tr("home.desc"))
+		ant.Paragraph(tr("home.drop_hint"), ant.TextSecondary())
 
 		ant.TextArea(a.homeIn,
 			ant.Placeholder(tr("home.placeholder")),
@@ -88,6 +89,7 @@ func (a *App) historyCard(lang i18n.Lang) {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 				ant.Button(tr("home.history_clear"), ant.ButtonText(), ant.OnClick(func() {
 					a.history = nil
+					clearHistory()
 					a.historyRev.Set(a.historyRev.Peek() + 1)
 				}))
 			})

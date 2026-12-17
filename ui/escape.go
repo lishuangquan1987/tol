@@ -38,6 +38,9 @@ func (a *App) escapePage() {
 			ant.Button(tr("escape.b64_dec"), ant.OnClick(func() { a.runEscape("b64dec") }))
 			ant.Button(tr("escape.html_enc"), ant.OnClick(func() { a.runEscape("htmlenc") }))
 			ant.Button(tr("escape.html_dec"), ant.OnClick(func() { a.runEscape("htmldec") }))
+			ant.Button(tr("escape.gbk_to_utf8"), ant.OnClick(func() { a.runEscape("gbk2utf8") }))
+			ant.Button(tr("escape.utf8_to_gbk"), ant.OnClick(func() { a.runEscape("utf82gbk") }))
+			ant.Button(tr("escape.fix_mojibake"), ant.OnClick(func() { a.runEscape("fix") }))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.escIn.Set(sampleEscaped) }))
 		})
 
@@ -78,6 +81,17 @@ func (a *App) runEscape(op string) {
 		out = escape.HTMLEscape(src)
 	case "htmldec":
 		out = escape.HTMLUnescape(src)
+	case "gbk2utf8":
+		out, err = escape.GBKToUTF8(src)
+	case "utf82gbk":
+		out, err = escape.UTF8ToGBK(src)
+	case "fix":
+		fixed, ok := escape.FixMojibake(src)
+		if !ok {
+			out = a.t("escape.mojibake_none")
+		} else {
+			out = fixed
+		}
 	}
 	if err != nil {
 		a.escErr.Set(a.errText(err))

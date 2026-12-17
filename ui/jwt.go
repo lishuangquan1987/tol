@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +50,14 @@ func (a *App) jwtPage() {
 		})
 
 		a.errorAlert(a.jwtErr)
+		mgo.Dynamic(func() {
+			switch a.jwtStatus.Get() {
+			case "expired":
+				ant.Alert(tr("jwt.status_expired"), ant.AlertType(ant.StatusError))
+			case "valid":
+				ant.Paragraph(tr("jwt.status_valid"), ant.TextStrong())
+			}
+		})
 		a.resultCard(tr("jwt.result_title"), a.jwtOut)
 
 		ant.Card(tr("jwt.sign_title"), func() {
@@ -59,7 +68,11 @@ func (a *App) jwtPage() {
 				ant.AriaLabel(tr("jwt.claims_aria")))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				mgo.Dynamic(func() {
-					ant.Segmented(a.jwtAlg, jwtx.Algs, ant.AriaLabel(tr("jwt.alg_aria")))
+					items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
+					for i, alg := range jwtx.Algs {
+						items = append(items, ant.SelectItem[int]{Label: alg, Value: i})
+					}
+					ant.SelectOf[int](a.jwtAlg, items, ant.AriaLabel(tr("jwt.alg_aria")))
 				})
 				ant.Button(tr("jwt.sign"), ant.Primary(), ant.OnClick(a.runJWTSign))
 				ant.Button(tr("jwt.keygen"), ant.OnClick(a.runJWTKeygen))
@@ -74,13 +87,65 @@ func (a *App) jwtPage() {
 			ant.Paragraph(tr("jwt.keygen_note"))
 			a.resultCard(tr("jwt.keygen_result_title"), a.jwtKeyOut)
 		})
+
+		// 表单化编辑 Payload
+		ant.Card(tr("jwt.form_title"), func() {
+			ant.Paragraph(tr("jwt.form_desc"), ant.TextSecondary())
+			row := func(fn func()) {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(fn)
+			}
+			field := func(label string, sig *mgo.Signal[string]) {
+				mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(1))).Children(func() {
+					ant.Paragraph(label, ant.TextStrong())
+					ant.TextInput(sig, ant.AriaLabel(label))
+				})
+			}
+			row(func() {
+				field(tr("jwt.f_sub"), a.jwtSub)
+				field(tr("jwt.f_iss"), a.jwtIss)
+				field(tr("jwt.f_aud"), a.jwtAud)
+			})
+			row(func() {
+				field(tr("jwt.f_jti"), a.jwtJti)
+				field(tr("jwt.f_ttl"), a.jwtTTL)
+			})
+			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+				ant.Paragraph(tr("jwt.f_extra"), ant.TextStrong())
+				ant.TextArea(a.jwtExtra,
+					ant.Placeholder(`{"role":"admin","scope":["read","write"]}`),
+					ant.TextAreaRows(2),
+					ant.AriaLabel(tr("jwt.f_extra")))
+			})
+			ant.Button(tr("jwt.form_apply"), ant.OnClick(a.runJWTForm))
+		})
 	})
+}
+
+func (a *App) runJWTForm() {
+	ttl, _ := strconv.ParseInt(strings.TrimSpace(a.jwtTTL.Peek()), 10, 64)
+	raw, err := jwtx.BuildClaims(jwtx.ClaimForm{
+		Sub:        a.jwtSub.Peek(),
+		Iss:        a.jwtIss.Peek(),
+		Aud:        a.jwtAud.Peek(),
+		Jti:        a.jwtJti.Peek(),
+		Extra:      a.jwtExtra.Peek(),
+		TTLSeconds: ttl,
+	}, time.Now())
+	if err != nil {
+		a.jwtSignErr.Set(a.errText(err))
+		a.jwtSignErrRaw = err
+		return
+	}
+	a.jwtSignErr.Set("")
+	a.jwtSignErrRaw = nil
+	a.jwtClaims.Set(raw)
 }
 
 func (a *App) runJWT(mode string) {
 	token := strings.TrimSpace(a.jwtIn.Peek())
 	a.lastJWT = mode
 	a.jwtErr.Set("")
+	a.jwtStatus.Set("")
 	tok, err := jwtx.Decode(token)
 	if err != nil {
 		a.jwtErr.Set(a.errText(err))
@@ -106,6 +171,14 @@ func (a *App) runJWT(mode string) {
 	appendTime("exp", tok.Exp)
 	appendTime("iat", tok.Iat)
 	appendTime("nbf", tok.Nbf)
+
+	switch tok.Status(time.Now()) {
+	case jwtx.ExpiryExpired:
+		a.jwtStatus.Set(tr("jwt.status_expired"))
+		b.WriteString("\n" + tr("jwt.expired_banner", timex.TimeAgo(time.Unix(*tok.Exp, 0), lang)) + "\n")
+	case jwtx.ExpiryValid:
+		b.WriteString("\n" + tr("jwt.valid_banner", timex.TimeAgo(time.Unix(*tok.Exp, 0), lang)) + "\n")
+	}
 
 	if mode == "verify" {
 		ok, err := jwtx.Verify(token, a.jwtSecret.Peek())

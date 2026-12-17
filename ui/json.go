@@ -44,6 +44,9 @@ func (a *App) jsonPage() {
 			ant.Button(tr("json.validate"), ant.OnClick(func() { a.runJSON("validate") }))
 			ant.Button(tr("json.gen_go"), ant.OnClick(func() { a.runJSON("go") }))
 			ant.Button(tr("json.gen_ts"), ant.OnClick(func() { a.runJSON("ts") }))
+			ant.Button(tr("json.stream_format"), ant.OnClick(func() { a.runJSON("stream_format") }))
+			ant.Button(tr("json.stream_minify"), ant.OnClick(func() { a.runJSON("stream_minify") }))
+			ant.Button(tr("json.ndjson"), ant.OnClick(func() { a.runJSON("ndjson") }))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonIn.Set(sampleJSON) }))
 		})
 
@@ -57,6 +60,8 @@ func (a *App) jsonPage() {
 		})
 
 		a.errorAlert(a.jsonErr)
+
+		ant.Paragraph(tr("json.stream_note"), ant.TextSecondary())
 
 		mgo.Dynamic(func() {
 			out := a.jsonOut.Get()
@@ -136,6 +141,27 @@ func (a *App) runJSON(op string) {
 			return
 		}
 		a.jsonGen.Set(1)
+		a.jsonOut.Set(out)
+	case "stream_format":
+		out, err := jsonx.FormatStream(src, jsonx.Options{Indent: a.jsonIndentStr(), SortKeys: a.jsonSort.Peek()})
+		if err != nil {
+			fail(err)
+			return
+		}
+		a.jsonOut.Set(out)
+	case "stream_minify":
+		out, err := jsonx.MinifyStream(src)
+		if err != nil {
+			fail(err)
+			return
+		}
+		a.jsonOut.Set(out)
+	case "ndjson":
+		out, err := jsonx.FormatNDJSON(src, jsonx.Options{Indent: a.jsonIndentStr()})
+		if err != nil {
+			fail(err)
+			return
+		}
 		a.jsonOut.Set(out)
 	case "ts":
 		out, err := jsonx.ToTSInterface(src, "Root")
