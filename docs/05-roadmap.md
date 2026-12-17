@@ -15,7 +15,7 @@
 - [x] `internal/registry` 工具元信息 + `internal/tools` 接口约定
 - [x] 工具：JSON 工作台（格式化 / 校验 / jq / Go 结构体 / TS 接口）、转义 / 去转义（含多轮）、时间戳（含雪花 ID / ObjectId）、哈希 / 密码 / UUID、正则、文本 diff
 - [x] 粘贴即识别（4.0）+ 一个输入多结果并列
-- [ ] `mygo build -platform web` 跑通，Pages 手动部署一次（构建与 `tools/pages` 已完成，待首次部署）
+- [x] `mygo build -platform web` 跑通，Pages 部署一次（已上线 <https://lishuangquan1987.github.io/tol/>）
 - [x] 单测覆盖：每个工具的脏输入用例（非法输入、超长、多轮转义、多时区）
 
 > 同步落地：`.github/workflows/ci.yml`（gofmt / go vet / mygo vet / go test / 三端交叉编译 / Web 体积门禁）、`.github/workflows/release.yml`（Release 自动打包 6 个桌面目标上传附件 + 部署 Pages）。
