@@ -1,0 +1,88 @@
+name: CI
+
+# 每次 push 到 main 与 PR 都跑：格式 / 静态检查 / 单测 / Web 产物与体积门禁 / 三端交叉编译。
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MYGO_VERSION: v1.0.0-beta.13
+
+jobs:
+  check:
+    name: 检查与测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 下载依赖
+        run: go mod download
+
+      - name: gofmt 检查
+        run: |
+          set -euo pipefail
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "以下文件未格式化，请运行 gofmt -w："
+            echo "$out"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      # MyGo 1.x 保留模式静态检查：视图体直接读主题、嵌套 Children 里读信号等会静默失效。
+      - name: mygo vet（MyGo 1.x 模型检查）
+        run: go run github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION} vet .
+
+      - name: 单元测试
+        run: go test -count=1 ./...
+
+      - name: 构建全部包
+        run: go build ./...
+
+      # 三端纯 Go 交叉编译（桌面安装包在 release.yml 里正式打包，这里只保证能编过）。
+      - name: 桌面端交叉编译检查
+        run: |
+          set -euo pipefail
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              ext=""
+              if [ "$os" = "windows" ]; then ext=".exe"; fi
+              echo "== ${os}/${arch}"
+              GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
+                -ldflags "-s -w -X main.version=ci" \
+                -o "/tmp/tol-${os}-${arch}${ext}" ./cmd/tol
+            done
+          done
+
+      - name: 安装 mygo CLI
+        run: go install github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}
+
+      - name: 构建 Web（WASM）并检查产物体积
+        env:
+          MYGO_LDFLAGS: "-X main.version=ci"
+        run: |
+          set -euo pipefail
+          mygo build -platform web -o dist ./cmd/tol
+          go run ./tools/pages \
+            -dir cmd/tol/dist/web \
+            -version ci \
+            -site "https://lishuangquan1987.github.io/tol" \
+            -max-bytes 6291456
+          ls -lh cmd/tol/dist/web

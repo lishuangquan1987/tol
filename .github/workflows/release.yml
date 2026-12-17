@@ -1,0 +1,315 @@
+# 发布流水线：
+#   1. 发布 Release（published）自动运行：为 6 个桌面目标打包安装包上传为 Release 附件，
+#      同时把 Web（WASM）站点构建并部署到 GitHub Pages（在线 Web 随每次 Release 自动更新）。
+#   2. 手动触发（workflow_dispatch）：可填已存在的 Release tag 重传安装包 / 重新部署；
+#      tag 留空则只用当前 main 刷新在线 Web（首次初始化 Pages 用这条路径）。
+#
+# 产物：
+#   - tol-<版本>-<系统>-<架构>.tar.gz / .zip（Release 附件）
+#   - SHA256SUMS（Release 附件）
+#   - https://lishuangquan1987.github.io/tol/
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "已存在的 Release tag（如 v0.1.0）；留空则只用当前代码刷新在线 Web，不构建安装包"
+        required: false
+        type: string
+        default: ""
+      version:
+        description: "tag 留空时写入站点的版本号"
+        required: false
+        type: string
+        default: "dev"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+# 同一个 tag / 站点只允许一次发布在跑；不取消进行中的那次，避免留下半套附件。
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag || 'web' }}
+  cancel-in-progress: false
+
+env:
+  APP_NAME: tol
+  SITE_URL: https://lishuangquan1987.github.io/tol
+  MAX_WASM_BYTES: "6291456"
+  MYGO_VERSION: v1.0.0-beta.13
+
+jobs:
+  meta:
+    name: 解析发布信息
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.m.outputs.tag }}
+      version: ${{ steps.m.outputs.version }}
+      ref: ${{ steps.m.outputs.ref }}
+    steps:
+      - name: 解析 tag / 版本 / 检出引用
+        id: m
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_VERSION: ${{ inputs.version }}
+          DEFAULT_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_TAG:-}"
+          if [ -z "$tag" ]; then tag="${INPUT_TAG:-}"; fi
+          if [ -n "$tag" ]; then
+            # 校验 Release 确实存在（上传附件需要它）
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::error::Release $tag 不存在。请先在 GitHub 上创建该 tag 的 Release。"
+              exit 1
+            fi
+            version="${tag#v}"
+            ref="$tag"
+          else
+            # 手动触发且不填 tag：只刷新在线 Web
+            version="${INPUT_VERSION:-dev}"
+            ref="${DEFAULT_REF}"
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "ref=$ref"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Release 构建 $tag（版本 $version）" >> "$GITHUB_STEP_SUMMARY"
+
+  desktop:
+    name: 安装包 ${{ matrix.goos }}-${{ matrix.goarch }}
+    needs: meta
+    if: needs.meta.outputs.tag != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            archive: zip
+          - goos: windows
+            goarch: arm64
+            archive: zip
+          - goos: darwin
+            goarch: amd64
+            archive: tar.gz
+          - goos: darwin
+            goarch: arm64
+            archive: tar.gz
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 构建
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/pkg
+          exe=""
+          if [ "$GOOS" = "windows" ]; then exe=".exe"; fi
+          out="dist/pkg/tol${exe}"
+          go build -trimpath -buildvcs=false \
+            -ldflags "-s -w -X main.version=${VERSION}" \
+            -o "$out" ./cmd/tol
+          cp README.md LICENSE dist/pkg/
+          if [ "$GOOS" != "windows" ]; then chmod +x "$out"; fi
+          ls -lh dist/pkg
+
+      - name: 打包
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARCHIVE: ${{ matrix.archive }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="${APP_NAME}-${VERSION}-${GOOS}-${GOARCH}"
+          mv dist/pkg "dist/${name}"
+          if [ "$ARCHIVE" = "zip" ]; then
+            (cd dist && zip -qr "${name}.zip" "${name}")
+          else
+            tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+          fi
+          path="dist/${name}.${ARCHIVE}"
+          echo "ARCHIVE_PATH=${path}" >> "$GITHUB_ENV"
+          ls -lh "$path"
+          echo "- 已上传 \`$(basename "$path")\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传构建产物（Actions artifact）
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.APP_NAME }}-${{ needs.meta.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ env.ARCHIVE_PATH }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 上传到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" "$ARCHIVE_PATH" \
+            --repo "${{ github.repository }}" --clobber
+
+  checksums:
+    name: SHA256SUMS
+    needs: [meta, desktop]
+    if: needs.meta.outputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: 生成并上传 SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          gh release download "$TAG" --repo "${{ github.repository }}" --dir "$tmp" --pattern 'tol-*'
+          (
+            cd "$tmp"
+            shopt -s nullglob
+            files=(tol-*.tar.gz tol-*.zip)
+            if [ ${#files[@]} -eq 0 ]; then
+              echo "::error::Release 上没有找到安装包附件"
+              exit 1
+            fi
+            sha256sum "${files[@]}" > SHA256SUMS
+          )
+          cat "$tmp/SHA256SUMS"
+          gh release upload "$TAG" "$tmp/SHA256SUMS" --repo "${{ github.repository }}" --clobber
+          echo "已生成 SHA256SUMS（$(wc -l < "$tmp/SHA256SUMS") 个归档）" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo ""
+            echo "> macOS 安装包未签名，首次打开需右键 → 打开，或执行："
+            echo "> \`xattr -dr com.apple.quarantine /path/to/tol\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  web:
+    name: 在线 Web（GitHub Pages）
+    needs: meta
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry_1.outputs.page_url || steps.deployment_retry_2.outputs.page_url || steps.deployment_retry_3.outputs.page_url }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # 版本需与 go.mod 中 github.com/egoist/mygo 保持一致
+      - name: 安装 mygo CLI
+        run: go install github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}
+
+      - name: 构建 Web（WASM）
+        env:
+          MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
+        run: mygo build -platform web -o dist ./cmd/tol
+
+      # 压缩 wasm、生成加载页与版本标记、校验 gzip 体积预算（≤ 6 MiB）
+      - name: 生成加载页并做体积检查
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          go run ./tools/pages \
+            -dir cmd/tol/dist/web \
+            -version "$VERSION" \
+            -site "$SITE_URL" \
+            -max-bytes "$MAX_WASM_BYTES"
+          ls -lh cmd/tol/dist/web
+          cat cmd/tol/dist/web/BUILD_VERSION.txt
+
+      - name: 上传 Pages 产物
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: cmd/tol/dist/web
+          # 单独重跑该 job 时 artifact 仍在保留期内
+          retention-days: 7
+
+      # deploy-pages 通过 artifacts API 查找 github-pages artifact，与上传侧存在同步延迟
+      #（actions/deploy-pages#451）：用带退避的重试规避，5 / 20 / 60 秒。
+      - name: 部署到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+        with:
+          artifact_name: github-pages
+
+      - name: 等待后重试部署
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 5
+
+      - name: 部署到 GitHub Pages（重试 1）
+        id: deployment_retry_1
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+        with:
+          artifact_name: github-pages
+
+      - name: 等待后重试部署（第 2 次）
+        if: steps.deployment_retry_1.outcome == 'failure'
+        run: sleep 20
+
+      - name: 部署到 GitHub Pages（重试 2）
+        id: deployment_retry_2
+        if: steps.deployment_retry_1.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+        with:
+          artifact_name: github-pages
+
+      - name: 等待后重试部署（第 3 次）
+        if: steps.deployment_retry_2.outcome == 'failure'
+        run: sleep 60
+
+      - name: 部署到 GitHub Pages（重试 3）
+        id: deployment_retry_3
+        if: steps.deployment_retry_2.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages
+
+      - name: 确认部署结果
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "部署地址：${{ steps.deployment.outputs.page_url || steps.deployment_retry_1.outputs.page_url || steps.deployment_retry_2.outputs.page_url || steps.deployment_retry_3.outputs.page_url }}"
+          gh api "repos/${{ github.repository }}/pages/deployments?per_page=1" \
+            --jq '.[0] | "最近一次部署：\(.status) \(.environment) \(.created_at)"' || true
