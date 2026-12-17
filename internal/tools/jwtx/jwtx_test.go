@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDecode(t *testing.T) {
@@ -70,7 +71,7 @@ func TestVerifyAndSignHS256(t *testing.T) {
 	if _, err := Sign(`{"a":1}`, AlgHS256, ""); err == nil {
 		t.Fatal("empty secret should error")
 	}
-	if _, err := Sign(`{"a":1}`, "HS512", "k"); err == nil {
+	if _, err := Sign(`{"a":1}`, "XX999", "k"); err == nil {
 		t.Fatal("unsupported alg should error")
 	}
 }
@@ -132,5 +133,55 @@ func TestSignVerifyES256(t *testing.T) {
 	bad := parts[0] + "." + parts[1] + "." + parts[2][:10]
 	if ok, err := Verify(bad, kp.Public); err != nil || ok {
 		t.Fatalf("bad sig: %v %v", ok, err)
+	}
+}
+
+func TestExtraAlgorithms(t *testing.T) {
+	for _, alg := range []string{AlgHS384, AlgHS512, AlgRS384, AlgRS512, AlgES384, AlgES512, AlgPS256, AlgPS384, AlgPS512} {
+		kp, err := GenerateKey(alg)
+		if err != nil {
+			t.Fatalf("%s keygen: %v", alg, err)
+		}
+		tok, err := Sign(`{"sub":"1"}`, alg, kp.Private)
+		if err != nil {
+			t.Fatalf("%s sign: %v", alg, err)
+		}
+		ok, err := Verify(tok, kp.Public)
+		if err != nil || !ok {
+			t.Fatalf("%s verify: ok=%v err=%v", alg, ok, err)
+		}
+	}
+}
+
+func TestBuildClaimsAndStatus(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	raw, err := BuildClaims(ClaimForm{Sub: "u1", Iss: "tol", Extra: `{"role":"admin"}`, TTLSeconds: 60}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := Decode("a." + raw + ".b")
+	if err == nil {
+		t.Fatalf("bad token should not decode: %+v", tok)
+	}
+	// 用签发流程验证生成的声明
+	token, err := Sign(raw, AlgHS256, "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec, err := Decode(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec.PayloadClaims["sub"] != "u1" || dec.PayloadClaims["iss"] != "tol" || dec.PayloadClaims["role"] != "admin" {
+		t.Fatalf("claims: %+v", dec.PayloadClaims)
+	}
+	if dec.Iat == nil || *dec.Iat != now.Unix() || dec.Exp == nil || *dec.Exp != now.Unix()+60 {
+		t.Fatalf("iat/exp: %v %v", dec.Iat, dec.Exp)
+	}
+	if dec.Status(now.Add(30*time.Second)) != ExpiryValid || dec.Status(now.Add(61*time.Second)) != ExpiryExpired {
+		t.Fatal("status mismatch")
+	}
+	if _, err := BuildClaims(ClaimForm{Extra: "[]"}, now); err == nil {
+		t.Fatal("non-object extra should error")
 	}
 }

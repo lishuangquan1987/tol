@@ -2,8 +2,10 @@ package diffx
 
 import (
 	"math/rand"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLinesBasic(t *testing.T) {
@@ -130,5 +132,39 @@ func TestUnified(t *testing.T) {
 	// 完全相同时没有 hunk
 	if out := Unified("same", "same", "", ""); strings.Contains(out, "@@") {
 		t.Fatalf("相同文本不应有 hunk：%s", out)
+	}
+}
+
+func TestLinesGuard(t *testing.T) {
+	a := "a\nb\nc\nd\n"
+	b := "a\nx\nc\ny\n"
+	lines, limited := LinesGuard(a, b, DefaultLimit())
+	if limited {
+		t.Fatal("small diff should not be limited")
+	}
+	if s := Count(lines); s.Added != 2 || s.Removed != 2 {
+		t.Fatalf("stats: %+v", s)
+	}
+	// 极小的预算强制触发保底分支
+	var bigA, bigB strings.Builder
+	for i := 0; i < 2000; i++ {
+		bigA.WriteString("line-a-" + strconv.Itoa(i) + "\n")
+		bigB.WriteString("line-b-" + strconv.Itoa(i) + "\n")
+	}
+	lines2, limited2 := LinesGuard(bigA.String(), bigB.String(), Limit{MaxCells: 100, Timeout: time.Second})
+	if !limited2 {
+		t.Fatal("tiny budget should be limited")
+	}
+	s := Count(lines2)
+	if s.Removed != 2000 || s.Added != 2000 {
+		t.Fatalf("fallback must keep all content: %+v", s)
+	}
+	// 短暂超时也会停下
+	lines3, limited3 := CharsGuard(bigA.String(), bigB.String(), Limit{MaxCells: 1 << 60, Timeout: time.Millisecond})
+	if !limited3 {
+		// 机器很快时可能已完成；只验证结果完整即可
+		if Count(lines3).Removed+Count(lines3).Added == 0 {
+			t.Fatal("unexpected empty result")
+		}
 	}
 }

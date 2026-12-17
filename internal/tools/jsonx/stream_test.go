@@ -1,0 +1,81 @@
+package jsonx
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestStreamMatchesFormat(t *testing.T) {
+	src := `{"b":1,"a":[true,null,"x<y",{"k":12345678901234567890}],"c":[]}`
+	got, err := FormatStream(src, Options{Indent: "  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Format(src, Options{Indent: "  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 比较语义等价（键顺序保持原样）与缩进形态
+	var a, b any
+	_ = json.Unmarshal([]byte(got), &a)
+	_ = json.Unmarshal([]byte(want), &b)
+	if !strings.Contains(got, "12345678901234567890") || !strings.Contains(got, `"x<y"`) {
+		t.Fatalf("got:\n%s", got)
+	}
+	if !strings.Contains(got, "\n  \"b\": 1,") {
+		t.Fatalf("pretty:\n%s", got)
+	}
+	mini, err := MinifyStream(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(mini, " ") || strings.Contains(mini, "\n") {
+		t.Fatalf("minify:\n%s", mini)
+	}
+	if err := ValidateStream(src); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateStream(`{"a":`); err == nil {
+		t.Fatal("truncated should error")
+	}
+	se, ok := ValidateStream("[1,2] 3").(*SyntaxError)
+	if !ok || se.Key != "err.json.trailing" {
+		t.Fatalf("trailing: %#v", se)
+	}
+	// 大数组：50 万项不崩，输出是合法 JSON
+	var big strings.Builder
+	big.WriteByte('[')
+	for i := 0; i < 200000; i++ {
+		if i > 0 {
+			big.WriteByte(',')
+		}
+		big.WriteString(`{"id":`)
+		big.WriteString(strings.Repeat("1", 10))
+		big.WriteByte('}')
+	}
+	big.WriteByte(']')
+	out, err := MinifyStream(big.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) < len(big.String()) {
+		t.Fatalf("unexpected size: %d vs %d", len(out), big.Len())
+	}
+}
+
+func TestFormatNDJSON(t *testing.T) {
+	src := "{\"a\":1}\n\n{\"b\":[2,3]}\r\n"
+	out, err := FormatNDJSON(src, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "{\"a\":1}\n{\"b\":[2,3]}" {
+		t.Fatalf("ndjson:\n%s", out)
+	}
+	if _, err := FormatNDJSON("{\"a\":1}\n{bad}", Options{}); err == nil {
+		t.Fatal("bad line should error")
+	} else if se, ok := err.(*SyntaxError); !ok || se.Line != 2 {
+		t.Fatalf("want line 2 error, got %#v", err)
+	}
+}

@@ -1,6 +1,9 @@
 package escape
 
-import "testing"
+import (
+	"testing"
+	"unicode/utf8"
+)
 
 func TestUnescapeLayers(t *testing.T) {
 	// 三层：JSON 字符串 → 带转义的内容
@@ -82,5 +85,46 @@ func TestURLAndHTML(t *testing.T) {
 	}
 	if HTMLUnescape(HTMLEscape(`<a href="x">&`)) != `<a href="x">&` {
 		t.Fatal("HTML 转义还原失败")
+	}
+}
+
+func TestGBKAndMojibake(t *testing.T) {
+	orig := "你好，世界！tol"
+	gbk, err := UTF8ToGBK(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if utf8.ValidString(gbk) && gbk != orig {
+		t.Logf("note: gbk bytes happen to be valid utf8: %q", gbk)
+	}
+	back, err := GBKToUTF8(gbk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back != orig {
+		t.Fatalf("gbk roundtrip: got %q want %q", back, orig)
+	}
+	// UTF-8 字节被当作 GBK 解码得到的乱码
+	mojibake, err := GBKToUTF8(orig) // 把 UTF-8 字节按 GBK 解码 → 典型乱码
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fixed, changed := FixMojibake(mojibake); !changed || fixed != orig {
+		t.Fatalf("fix gbk mojibake: got %q changed=%v (input %q)", fixed, changed, mojibake)
+	}
+	// Latin-1 乱码
+	lat := []rune{}
+	for _, b := range []byte(orig) {
+		lat = append(lat, rune(b))
+	}
+	if fixed, changed := FixMojibake(string(lat)); !changed || fixed != orig {
+		t.Fatalf("fix latin1 mojibake: got %q changed=%v", fixed, changed)
+	}
+	// 正常中文不应被误改
+	if fixed, changed := FixMojibake(orig); changed || fixed != orig {
+		t.Fatalf("normal chinese changed to %q", fixed)
+	}
+	if _, err := GBKToUTF8(""); err == nil {
+		t.Fatal("empty gbk should error")
 	}
 }

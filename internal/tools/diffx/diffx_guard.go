@@ -1,0 +1,202 @@
+package diffx
+
+import (
+	"time"
+)
+
+// Limit 控制对比的资源上限：避免超大文件或差异极多的输入把界面卡死。
+type Limit struct {
+	// MaxCells 是 Myers 算法允许访问的编辑图格子数（约等于最大编辑距离的平方）。
+	MaxCells int
+	// Timeout 是本次对比的时间预算；超时后返回「全部删除 + 全部新增」的保底结果。
+	Timeout time.Duration
+}
+
+// DefaultLimit 返回默认上限：约 8000 万格（编辑距离约 9000）、800ms。
+func DefaultLimit() Limit {
+	return Limit{MaxCells: 80_000_000, Timeout: 800 * time.Millisecond}
+}
+
+type limiter struct {
+	deadline time.Time
+	cells    int
+	maxCells int
+	limited  bool
+}
+
+func newLimiter(lim Limit) *limiter {
+	if lim.MaxCells <= 0 {
+		lim.MaxCells = DefaultLimit().MaxCells
+	}
+	if lim.Timeout <= 0 {
+		lim.Timeout = DefaultLimit().Timeout
+	}
+	return &limiter{deadline: time.Now().Add(lim.Timeout), maxCells: lim.MaxCells}
+}
+
+func (l *limiter) over() bool {
+	if l.limited {
+		return true
+	}
+	if l.cells > l.maxCells || time.Now().After(l.deadline) {
+		l.limited = true
+	}
+	return l.limited
+}
+
+// LinesGuard 是带资源上限的行级对比：超过 MaxCells 或 Timeout 时提前停下，
+// 返回保底差异（剩余部分全部标为删除 + 新增）并把 limited 置 true。
+func LinesGuard(a, b string, lim Limit) (lines []Line, limited bool) {
+	al := splitLines(a)
+	bl := splitLines(b)
+	return diffSlicesGuard(al, bl, lim)
+}
+
+// CharsGuard 是带资源上限的字符级对比。
+func CharsGuard(a, b string, lim Limit) (lines []Line, limited bool) {
+	ar := make([]string, 0, len(a))
+	for _, r := range a {
+		ar = append(ar, string(r))
+	}
+	br := make([]string, 0, len(b))
+	for _, r := range b {
+		br = append(br, string(r))
+	}
+	return diffSlicesGuard(ar, br, lim)
+}
+
+func diffSlicesGuard(a, b []string, lim Limit) ([]Line, bool) {
+	n, m := len(a), len(b)
+	pre := 0
+	for pre < n && pre < m && a[pre] == b[pre] {
+		pre++
+	}
+	suf := 0
+	for suf < n-pre && suf < m-pre && a[n-1-suf] == b[m-1-suf] {
+		suf++
+	}
+	out := make([]Line, 0, n+m)
+	for i := 0; i < pre; i++ {
+		out = append(out, Line{Equal, a[i]})
+	}
+	l := newLimiter(lim)
+	mid, limited := myersLimited(a[pre:n-suf], b[pre:m-suf], l)
+	out = append(out, mid...)
+	for i := n - suf; i < n; i++ {
+		out = append(out, Line{Equal, a[i]})
+	}
+	return out, limited
+}
+
+// myersLimited 与 myers 相同，但带资源上限；超限时返回删除全部 + 新增全部的保底序列。
+func myersLimited(a, b []string, l *limiter) ([]Line, bool) {
+	n, m := len(a), len(b)
+	if n == 0 {
+		out := make([]Line, 0, m)
+		for _, s := range b {
+			out = append(out, Line{Add, s})
+		}
+		return out, false
+	}
+	if m == 0 {
+		out := make([]Line, 0, n)
+		for _, s := range a {
+			out = append(out, Line{Del, s})
+		}
+		return out, false
+	}
+	fallback := func() ([]Line, bool) {
+		out := make([]Line, 0, n+m)
+		for _, s := range a {
+			out = append(out, Line{Del, s})
+		}
+		for _, s := range b {
+			out = append(out, Line{Add, s})
+		}
+		return out, true
+	}
+	max := n + m
+	// 编辑距离上限内，trace 需要 O(max^2) 内存；先按 MaxCells 估算实际可承受的 D。
+	maxD := max
+	if l.maxCells > 0 {
+		// sum_{d=0..D}(2d+1) = (D+1)^2
+		est := 1
+		for est*est <= l.maxCells {
+			est++
+		}
+		if d := est - 1; d < maxD {
+			maxD = d
+		}
+	}
+	offset := maxD
+	v := make([]int, 2*maxD+3)
+	trace := make([][]int, 0, maxD+1)
+	dFound := 0
+	found := false
+	for d := 0; d <= maxD && !found; d++ {
+		if l.over() {
+			return fallback()
+		}
+		l.cells += 2*d + 1
+		snap := make([]int, len(v))
+		copy(snap, v)
+		trace = append(trace, snap)
+		for k := -d; k <= d; k += 2 {
+			var x int
+			if k == -d || (k != d && v[offset+k-1] < v[offset+k+1]) {
+				x = v[offset+k+1]
+			} else {
+				x = v[offset+k-1] + 1
+			}
+			y := x - k
+			for x < n && y < m && a[x] == b[y] {
+				x++
+				y++
+			}
+			v[offset+k] = x
+			if x >= n && y >= m {
+				dFound = d
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		return fallback()
+	}
+	x, y := n, m
+	rev := make([]Line, 0, n+m)
+	for d := dFound; d > 0; d-- {
+		vPrev := trace[d]
+		k := x - y
+		var prevK int
+		if k == -d || (k != d && vPrev[offset+k-1] < vPrev[offset+k+1]) {
+			prevK = k + 1
+		} else {
+			prevK = k - 1
+		}
+		prevX := vPrev[offset+prevK]
+		prevY := prevX - prevK
+		for x > prevX && y > prevY {
+			x--
+			y--
+			rev = append(rev, Line{Equal, a[x]})
+		}
+		if x == prevX {
+			y--
+			rev = append(rev, Line{Add, b[y]})
+		} else {
+			x--
+			rev = append(rev, Line{Del, a[x]})
+		}
+	}
+	for x > 0 && y > 0 {
+		x--
+		y--
+		rev = append(rev, Line{Equal, a[x]})
+	}
+	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+		rev[i], rev[j] = rev[j], rev[i]
+	}
+	return rev, false
+}

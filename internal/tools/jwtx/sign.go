@@ -9,11 +9,13 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"hash"
 	"math/big"
 	"strings"
 
@@ -23,15 +25,24 @@ import (
 // 支持的签名算法。
 const (
 	AlgHS256 = "HS256"
+	AlgHS384 = "HS384"
+	AlgHS512 = "HS512"
 	AlgRS256 = "RS256"
+	AlgRS384 = "RS384"
+	AlgRS512 = "RS512"
 	AlgES256 = "ES256"
+	AlgES384 = "ES384"
+	AlgES512 = "ES512"
+	AlgPS256 = "PS256"
+	AlgPS384 = "PS384"
+	AlgPS512 = "PS512"
 )
 
 // Algs 列出支持验签与签发的算法，界面按此顺序展示。
-var Algs = []string{AlgHS256, AlgRS256, AlgES256}
+var Algs = []string{AlgHS256, AlgHS384, AlgHS512, AlgRS256, AlgRS384, AlgRS512, AlgES256, AlgES384, AlgES512, AlgPS256, AlgPS384, AlgPS512}
 
-// KeyPair 是生成的密钥：HS256 时 Private 与 Public 为同一个共享密钥；
-// RS256 / ES256 时为 PEM 编码的私钥与公钥。
+// KeyPair 是生成的密钥：HMAC 系列 Private 与 Public 为同一个共享密钥；
+// 其它算法为 PEM 编码的私钥与公钥。
 type KeyPair struct {
 	Algorithm string
 	Private   string
@@ -77,8 +88,52 @@ func parsePrivateKey(pemText string) (any, error) {
 	return x509.ParseECPrivateKey(block.Bytes)
 }
 
-// Verify 按 header 中的 alg 校验签名：HS256 使用 secret；
-// RS256 / ES256 使用 PEM 公钥或证书。签名不匹配返回 (false, nil)。
+type algSpec struct {
+	family string // HS / RS / ES / PS
+	hash   crypto.Hash
+	newH   func() hash.Hash
+	curve  elliptic.Curve
+	keyLen int // ES 签名分量字节数
+}
+
+func lookupAlg(alg string) (algSpec, bool) {
+	switch strings.ToUpper(strings.TrimSpace(alg)) {
+	case AlgHS256:
+		return algSpec{family: "HS", hash: crypto.SHA256, newH: sha256.New}, true
+	case AlgHS384:
+		return algSpec{family: "HS", hash: crypto.SHA384, newH: sha512.New384}, true
+	case AlgHS512:
+		return algSpec{family: "HS", hash: crypto.SHA512, newH: sha512.New}, true
+	case AlgRS256:
+		return algSpec{family: "RS", hash: crypto.SHA256, newH: sha256.New}, true
+	case AlgRS384:
+		return algSpec{family: "RS", hash: crypto.SHA384, newH: sha512.New384}, true
+	case AlgRS512:
+		return algSpec{family: "RS", hash: crypto.SHA512, newH: sha512.New}, true
+	case AlgPS256:
+		return algSpec{family: "PS", hash: crypto.SHA256, newH: sha256.New}, true
+	case AlgPS384:
+		return algSpec{family: "PS", hash: crypto.SHA384, newH: sha512.New384}, true
+	case AlgPS512:
+		return algSpec{family: "PS", hash: crypto.SHA512, newH: sha512.New}, true
+	case AlgES256:
+		return algSpec{family: "ES", hash: crypto.SHA256, newH: sha256.New, curve: elliptic.P256(), keyLen: 32}, true
+	case AlgES384:
+		return algSpec{family: "ES", hash: crypto.SHA384, newH: sha512.New384, curve: elliptic.P384(), keyLen: 48}, true
+	case AlgES512:
+		return algSpec{family: "ES", hash: crypto.SHA512, newH: sha512.New, curve: elliptic.P521(), keyLen: 66}, true
+	}
+	return algSpec{}, false
+}
+
+func hashBytes(spec algSpec, data []byte) []byte {
+	h := spec.newH()
+	h.Write(data)
+	return h.Sum(nil)
+}
+
+// Verify 按 header 中的 alg 校验签名：HMAC 系列使用 secret；
+// 非对称算法使用 PEM 公钥或证书。签名不匹配返回 (false, nil)。
 func Verify(token, key string) (bool, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -92,71 +147,69 @@ func Verify(token, key string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	switch tok.Algorithm {
-	case AlgHS256:
+	spec, ok := lookupAlg(tok.Algorithm)
+	if !ok {
+		return false, i18n.E("err.jwt.alg_unsupported", tok.Algorithm)
+	}
+	if spec.family == "HS" {
 		if strings.TrimSpace(key) == "" {
 			return false, i18n.E("err.jwt.secret_empty")
 		}
-		mac := hmac.New(sha256.New, []byte(key))
+		mac := hmac.New(spec.newH, []byte(key))
 		mac.Write([]byte(signedInput(parts)))
 		sig, err := decodeSegment(parts[2])
 		if err != nil {
 			return false, nil
 		}
 		return hmac.Equal(mac.Sum(nil), sig), nil
-	case AlgRS256:
-		if strings.TrimSpace(key) == "" {
-			return false, i18n.E("err.jwt.key_empty")
-		}
-		pub, err := parsePublicKey(key)
-		if err != nil {
-			return false, i18n.E("err.jwt.key_parse", err)
-		}
+	}
+	if strings.TrimSpace(key) == "" {
+		return false, i18n.E("err.jwt.key_empty")
+	}
+	pub, err := parsePublicKey(key)
+	if err != nil {
+		return false, i18n.E("err.jwt.key_parse", err)
+	}
+	sig, err := decodeSegment(parts[2])
+	if err != nil {
+		return false, nil
+	}
+	switch spec.family {
+	case "RS", "PS":
 		rsaPub, ok := pub.(*rsa.PublicKey)
 		if !ok {
-			return false, i18n.E("err.jwt.key_type", AlgRS256)
+			return false, i18n.E("err.jwt.key_type", tok.Algorithm)
 		}
-		sig, err := decodeSegment(parts[2])
-		if err != nil {
-			return false, nil
+		sum := hashBytes(spec, []byte(signedInput(parts)))
+		if spec.family == "RS" {
+			return rsa.VerifyPKCS1v15(rsaPub, spec.hash, sum, sig) == nil, nil
 		}
-		sum := sha256.Sum256([]byte(signedInput(parts)))
-		return rsa.VerifyPKCS1v15(rsaPub, crypto.SHA256, sum[:], sig) == nil, nil
-	case AlgES256:
-		if strings.TrimSpace(key) == "" {
-			return false, i18n.E("err.jwt.key_empty")
-		}
-		pub, err := parsePublicKey(key)
-		if err != nil {
-			return false, i18n.E("err.jwt.key_parse", err)
-		}
+		return rsa.VerifyPSS(rsaPub, spec.hash, sum, sig, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash}) == nil, nil
+	case "ES":
 		ecPub, ok := pub.(*ecdsa.PublicKey)
 		if !ok {
-			return false, i18n.E("err.jwt.key_type", AlgES256)
+			return false, i18n.E("err.jwt.key_type", tok.Algorithm)
 		}
-		if ecPub.Curve != elliptic.P256() {
-			return false, i18n.E("err.jwt.curve")
+		if ecPub.Curve != spec.curve {
+			return false, i18n.E("err.jwt.curve", tok.Algorithm)
 		}
-		sig, err := decodeSegment(parts[2])
-		if err != nil || len(sig) != 64 {
+		if len(sig) != spec.keyLen*2 {
 			return false, nil
 		}
-		r := new(big.Int).SetBytes(sig[:32])
-		s := new(big.Int).SetBytes(sig[32:])
-		sum := sha256.Sum256([]byte(signedInput(parts)))
-		return ecdsa.Verify(ecPub, sum[:], r, s), nil
-	default:
-		return false, i18n.E("err.jwt.alg_unsupported", tok.Algorithm)
+		r := new(big.Int).SetBytes(sig[:spec.keyLen])
+		s := new(big.Int).SetBytes(sig[spec.keyLen:])
+		sum := hashBytes(spec, []byte(signedInput(parts)))
+		return ecdsa.Verify(ecPub, sum, r, s), nil
 	}
+	return false, i18n.E("err.jwt.alg_unsupported", tok.Algorithm)
 }
 
 // Sign 签发 JWT。claims 必须是 JSON 对象（保留原始键顺序与数字写法）；
-// alg 支持 HS256 / RS256 / ES256，key 为共享密钥或 PEM 私钥。
+// alg 支持 HS/RS/ES/PS 系列（256/384/512），key 为共享密钥或 PEM 私钥。
 func Sign(claims, alg, key string) (string, error) {
-	alg = strings.TrimSpace(alg)
-	switch alg {
-	case AlgHS256, AlgRS256, AlgES256:
-	default:
+	alg = strings.ToUpper(strings.TrimSpace(alg))
+	spec, ok := lookupAlg(alg)
+	if !ok {
 		return "", i18n.E("err.jwt.alg_unsupported", alg)
 	}
 	raw := strings.TrimSpace(claims)
@@ -176,15 +229,14 @@ func Sign(claims, alg, key string) (string, error) {
 		base64.RawURLEncoding.EncodeToString(compact.Bytes())
 
 	var sig []byte
-	switch alg {
-	case AlgHS256:
+	if spec.family == "HS" {
 		if strings.TrimSpace(key) == "" {
 			return "", i18n.E("err.jwt.secret_empty")
 		}
-		mac := hmac.New(sha256.New, []byte(key))
+		mac := hmac.New(spec.newH, []byte(key))
 		mac.Write([]byte(input))
 		sig = mac.Sum(nil)
-	case AlgRS256:
+	} else {
 		if strings.TrimSpace(key) == "" {
 			return "", i18n.E("err.jwt.private_empty")
 		}
@@ -192,39 +244,44 @@ func Sign(claims, alg, key string) (string, error) {
 		if err != nil {
 			return "", i18n.E("err.jwt.key_parse", err)
 		}
-		rsaKey, ok := pk.(*rsa.PrivateKey)
-		if !ok {
-			return "", i18n.E("err.jwt.key_type_sign", AlgRS256)
+		sum := hashBytes(spec, []byte(input))
+		switch spec.family {
+		case "RS":
+			rsaKey, ok := pk.(*rsa.PrivateKey)
+			if !ok {
+				return "", i18n.E("err.jwt.key_type_sign", alg)
+			}
+			s, err := rsa.SignPKCS1v15(rand.Reader, rsaKey, spec.hash, sum)
+			if err != nil {
+				return "", i18n.E("err.jwt.sign_failed", err)
+			}
+			sig = s
+		case "PS":
+			rsaKey, ok := pk.(*rsa.PrivateKey)
+			if !ok {
+				return "", i18n.E("err.jwt.key_type_sign", alg)
+			}
+			s, err := rsa.SignPSS(rand.Reader, rsaKey, spec.hash, sum, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash})
+			if err != nil {
+				return "", i18n.E("err.jwt.sign_failed", err)
+			}
+			sig = s
+		case "ES":
+			ecKey, ok := pk.(*ecdsa.PrivateKey)
+			if !ok {
+				return "", i18n.E("err.jwt.key_type_sign", alg)
+			}
+			if ecKey.Curve != spec.curve {
+				return "", i18n.E("err.jwt.curve", alg)
+			}
+			r, s, err := ecdsa.Sign(rand.Reader, ecKey, sum)
+			if err != nil {
+				return "", i18n.E("err.jwt.sign_failed", err)
+			}
+			sig = make([]byte, spec.keyLen*2)
+			r.FillBytes(sig[:spec.keyLen])
+			s.FillBytes(sig[spec.keyLen:])
 		}
-		sum := sha256.Sum256([]byte(input))
-		s, err := rsa.SignPKCS1v15(rand.Reader, rsaKey, crypto.SHA256, sum[:])
-		if err != nil {
-			return "", i18n.E("err.jwt.sign_failed", err)
-		}
-		sig = s
-	case AlgES256:
-		if strings.TrimSpace(key) == "" {
-			return "", i18n.E("err.jwt.private_empty")
-		}
-		pk, err := parsePrivateKey(key)
-		if err != nil {
-			return "", i18n.E("err.jwt.key_parse", err)
-		}
-		ecKey, ok := pk.(*ecdsa.PrivateKey)
-		if !ok {
-			return "", i18n.E("err.jwt.key_type_sign", AlgES256)
-		}
-		if ecKey.Curve != elliptic.P256() {
-			return "", i18n.E("err.jwt.curve")
-		}
-		sum := sha256.Sum256([]byte(input))
-		r, s, err := ecdsa.Sign(rand.Reader, ecKey, sum[:])
-		if err != nil {
-			return "", i18n.E("err.jwt.sign_failed", err)
-		}
-		sig = make([]byte, 64)
-		r.FillBytes(sig[:32])
-		s.FillBytes(sig[32:])
 	}
 	return input + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
@@ -233,18 +290,30 @@ func pemBlock(typ string, der []byte) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der}))
 }
 
-// GenerateKey 生成算法对应的密钥：HS256 为 32 字节随机共享密钥（Base64URL），
-// RS256 为 2048 位 RSA 密钥对，ES256 为 P-256 密钥对，均输出 PEM。
+// GenerateKey 生成算法对应的密钥：HMAC 系列为 32/48/64 字节随机共享密钥
+// （Base64URL），RS/PS 系列为 2048 位 RSA 密钥对，ES 系列为对应曲线密钥对。
 func GenerateKey(alg string) (KeyPair, error) {
-	switch strings.TrimSpace(alg) {
-	case AlgHS256:
-		buf := make([]byte, 32)
+	alg = strings.ToUpper(strings.TrimSpace(alg))
+	spec, ok := lookupAlg(alg)
+	if !ok {
+		return KeyPair{}, i18n.E("err.jwt.alg_unsupported", alg)
+	}
+	if spec.family == "HS" {
+		size := 32
+		switch alg {
+		case AlgHS384:
+			size = 48
+		case AlgHS512:
+			size = 64
+		}
+		buf := make([]byte, size)
 		if _, err := rand.Read(buf); err != nil {
 			return KeyPair{}, i18n.E("err.jwt.keygen_failed", err)
 		}
 		secret := base64.RawURLEncoding.EncodeToString(buf)
-		return KeyPair{Algorithm: AlgHS256, Private: secret, Public: secret}, nil
-	case AlgRS256:
+		return KeyPair{Algorithm: alg, Private: secret, Public: secret}, nil
+	}
+	if spec.family == "RS" || spec.family == "PS" {
 		k, err := rsa.GenerateKey(rand.Reader, 2048)
 		if err != nil {
 			return KeyPair{}, i18n.E("err.jwt.keygen_failed", err)
@@ -257,22 +326,19 @@ func GenerateKey(alg string) (KeyPair, error) {
 		if err != nil {
 			return KeyPair{}, i18n.E("err.jwt.keygen_failed", err)
 		}
-		return KeyPair{Algorithm: AlgRS256, Private: pemBlock("PRIVATE KEY", privDER), Public: pemBlock("PUBLIC KEY", pubDER)}, nil
-	case AlgES256:
-		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		if err != nil {
-			return KeyPair{}, i18n.E("err.jwt.keygen_failed", err)
-		}
-		privDER, err := x509.MarshalPKCS8PrivateKey(k)
-		if err != nil {
-			return KeyPair{}, i18n.E("err.jwt.keygen_failed", err)
-		}
-		pubDER, err := x509.MarshalPKIXPublicKey(&k.PublicKey)
-		if err != nil {
-			return KeyPair{}, i18n.E("err.jwt.keygen_failed", err)
-		}
-		return KeyPair{Algorithm: AlgES256, Private: pemBlock("PRIVATE KEY", privDER), Public: pemBlock("PUBLIC KEY", pubDER)}, nil
-	default:
-		return KeyPair{}, i18n.E("err.jwt.alg_unsupported", alg)
+		return KeyPair{Algorithm: alg, Private: pemBlock("PRIVATE KEY", privDER), Public: pemBlock("PUBLIC KEY", pubDER)}, nil
 	}
+	k, err := ecdsa.GenerateKey(spec.curve, rand.Reader)
+	if err != nil {
+		return KeyPair{}, i18n.E("err.jwt.keygen_failed", err)
+	}
+	privDER, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		return KeyPair{}, i18n.E("err.jwt.keygen_failed", err)
+	}
+	pubDER, err := x509.MarshalPKIXPublicKey(&k.PublicKey)
+	if err != nil {
+		return KeyPair{}, i18n.E("err.jwt.keygen_failed", err)
+	}
+	return KeyPair{Algorithm: alg, Private: pemBlock("PRIVATE KEY", privDER), Public: pemBlock("PUBLIC KEY", pubDER)}, nil
 }
