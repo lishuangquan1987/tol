@@ -1,0 +1,134 @@
+package diffx
+
+import (
+	"math/rand"
+	"strings"
+	"testing"
+)
+
+func TestLinesBasic(t *testing.T) {
+	a := "a\nb\nc\nd"
+	b := "a\nx\nc\nd\ne"
+	lines := Lines(a, b)
+	var ra, rb []string
+	for _, l := range lines {
+		switch l.Kind {
+		case Equal:
+			ra = append(ra, l.Text)
+			rb = append(rb, l.Text)
+		case Del:
+			ra = append(ra, l.Text)
+		case Add:
+			rb = append(rb, l.Text)
+		}
+	}
+	if strings.Join(ra, "\n") != a {
+		t.Fatalf("A 重建失败：%q", strings.Join(ra, "\n"))
+	}
+	if strings.Join(rb, "\n") != b {
+		t.Fatalf("B 重建失败：%q", strings.Join(rb, "\n"))
+	}
+	st := Count(lines)
+	if st.Added != 2 || st.Removed != 1 {
+		t.Fatalf("stats=%+v", st)
+	}
+}
+
+func TestLinesEmpty(t *testing.T) {
+	if l := Lines("", ""); len(l) != 0 {
+		t.Fatalf("both empty: %v", l)
+	}
+	l := Lines("", "a\nb")
+	if len(l) != 2 || l[0].Kind != Add {
+		t.Fatalf("empty a: %v", l)
+	}
+}
+
+func TestChars(t *testing.T) {
+	l := Chars("abc", "axc")
+	if len(l) != 4 || l[1].Kind != Del || l[2].Kind != Add {
+		t.Fatalf("chars: %v", l)
+	}
+}
+
+// lcsLen 用 DP 计算最长公共子序列长度，给 Myers 结果做最小编辑距离校验。
+func lcsLen(a, b []string) int {
+	n, m := len(a), len(b)
+	dp := make([][]int, n+1)
+	for i := range dp {
+		dp[i] = make([]int, m+1)
+	}
+	for i := 1; i <= n; i++ {
+		for j := 1; j <= m; j++ {
+			if a[i-1] == b[j-1] {
+				dp[i][j] = dp[i-1][j-1] + 1
+			} else if dp[i-1][j] > dp[i][j-1] {
+				dp[i][j] = dp[i-1][j]
+			} else {
+				dp[i][j] = dp[i][j-1]
+			}
+		}
+	}
+	return dp[n][m]
+}
+
+func TestMyersRandomMinimal(t *testing.T) {
+	r := rand.New(rand.NewSource(42))
+	alpha := []string{"a", "b", "c", "d"}
+	gen := func() []string {
+		n := r.Intn(9)
+		out := make([]string, n)
+		for i := range out {
+			out[i] = alpha[r.Intn(len(alpha))]
+		}
+		return out
+	}
+	for iter := 0; iter < 300; iter++ {
+		a, b := gen(), gen()
+		lines := diffSlices(a, b)
+		var ra, rb []string
+		edits := 0
+		for _, l := range lines {
+			switch l.Kind {
+			case Equal:
+				ra = append(ra, l.Text)
+				rb = append(rb, l.Text)
+			case Del:
+				ra = append(ra, l.Text)
+				edits++
+			case Add:
+				rb = append(rb, l.Text)
+				edits++
+			}
+		}
+		if strings.Join(ra, ",") != strings.Join(a, ",") {
+			t.Fatalf("iter %d: A 重建失败\na=%v\nb=%v\nlines=%v", iter, a, b, lines)
+		}
+		if strings.Join(rb, ",") != strings.Join(b, ",") {
+			t.Fatalf("iter %d: B 重建失败\na=%v\nb=%v\nlines=%v", iter, a, b, lines)
+		}
+		want := len(a) + len(b) - 2*lcsLen(a, b)
+		if edits != want {
+			t.Fatalf("iter %d: 编辑数 %d，最小应为 %d\na=%v b=%v", iter, edits, want, a, b)
+		}
+	}
+}
+
+func TestUnified(t *testing.T) {
+	a := "1\n2\n3\n4\n5\n6\n7\n8\n9\n10"
+	b := "1\n2\n3\n4\n5\n6\n7\n8\n9\nTEN"
+	out := Unified(a, b, "a.txt", "b.txt")
+	if !strings.Contains(out, "--- a.txt") || !strings.Contains(out, "+++ b.txt") {
+		t.Fatalf("缺头部：\n%s", out)
+	}
+	if !strings.Contains(out, "@@ -7,4 +7,4 @@") {
+		t.Fatalf("hunk 头不对：\n%s", out)
+	}
+	if !strings.Contains(out, "-10") || !strings.Contains(out, "+TEN") {
+		t.Fatalf("缺变更行：\n%s", out)
+	}
+	// 完全相同时没有 hunk
+	if out := Unified("same", "same", "", ""); strings.Contains(out, "@@") {
+		t.Fatalf("相同文本不应有 hunk：%s", out)
+	}
+}
