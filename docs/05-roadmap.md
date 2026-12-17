@@ -24,13 +24,13 @@
 
 ## M2 UI 完整化 + 首批安装包（2–3 周）
 
-- [x] 侧栏分类 + 命令面板搜索（`Ctrl/Cmd+K`，跨语言关键词）+ 历史记录（会话内最近 100 条，可清空；跨会话持久化留在 M3）
+- [x] 侧栏分类 + 命令面板搜索（`Ctrl/Cmd+K`，跨语言关键词）+ 历史记录（最近 100 条，可清空；桌面端写用户偏好、Web 端写 localStorage，跨会话保留）
 - [x] 主题：亮 / 暗切换、密度切换（用 `ant.Apply`）
 - [x] 多语言（i18n）：`internal/i18n` 接入，简体中文 + English，默认跟随系统语言、顶栏切换并记住偏好；全部用户可见文案与报错走 catalog，命令面板跨语言关键词（见 `docs/02` §2.8、`docs/03` §3.7、`docs/04` §4.11）
 - [x] 工具补充（v0.1.0 已落地）：二维码生成（实时预览 + SVG 源码）、JWT 解析与 HS256 验签、URL 解析、CIDR 子网计算、JSON ↔ YAML / CSV / SQL 互转、命名风格转换
-- [ ] 工具补充（后续）：二维码反向解码 / 嵌入 Logo、JSON ↔ XML / INI 互转、流式 JSON 大文件处理
+- [x] 工具补充：二维码反向解码 / 嵌入 Logo / 模板 / 批量 ZIP、JSON ↔ XML / INI / `.env` 互转、流式 JSON 与 NDJSON 处理
 - [x] 工具补充（v0.1.0 后）：JWT 签发与 HS256 / RS256 / ES256 验签、一键生成密钥对（HS256 共享密钥 / RSA 2048 / EC P-256 PEM）
-- [ ] 桌面专属：文件拖拽、系统剪贴板（当前仅在桌面可用）、全局快捷键（按平台能力逐步加）
+- [x] 桌面专属：文件拖拽（窗口拖入文本/图片）、系统剪贴板（文本与图片）、全局快捷键（截图热键 `CmdOrCtrl+Shift+A`）
 - [x] 发布 v0.1.0：Release 工作流（Windows / macOS / Linux 安装包）+ Pages 自动部署（<https://github.com/lishuangquan1987/tol/releases/tag/v0.1.0>，在线 Web 自动更新为 `0.1.0`）
 - [x] CI 门禁：gofmt / go vet / mygo vet / go test / web 产物大小检查（M1 已随 `.github/workflows/ci.yml` 落地）
 
@@ -39,13 +39,13 @@
 ## M3 流水线与深度能力（2–4 周）
 
 - [x] 流水线 recipe：步骤编排（18 种操作：JSON 格式化 / 压缩 / jq、Base64、Gzip、URL、HTML 实体、Hex、文本整理）、每步中间结果可见、失败停在原地、导出 / 导入分享串、桌面端自动记住最近配方
-- [ ] 流水线增强：Web 端浏览器本地存储持久化（当前 Web 通过分享串导出 / 导入）、内置配方模板、URL 参数直达分享
-- [ ] mock 假数据、GBK 乱码修复、`.env` 解析、compose 互转、图片压缩 / favicon
-- [ ] CLI 子命令（复用 `internal/tools`）：`tol json -i a.json`
-- [ ] 历史记录跨会话持久化（桌面写用户配置，Web 可选 `localStorage`）
-- [ ] 桌面截图（微信式，桌面专属）：全局热键 → 冻结整屏 → 覆盖层框选 → 标注（矩形/箭头/画笔/马赛克/文字）→ 复制/保存；分平台推进 Windows → macOS → Linux X11 → Wayland 降级（规格见 `docs/04` 4.9，可行性见 `docs/03` 3.3.1）
-- [ ] 性能打磨：流式 JSON、diff 超时保护、大输入分片
-- [ ] Homebrew tap / Scoop bucket（沿用 mygo-antdesign 的 packaging 做法）
+- [x] 流水线增强：Web 端浏览器本地存储持久化（localStorage）、内置配方模板、URL 参数 `?recipe=` 直达分享
+- [x] mock 假数据、GBK 乱码修复、`.env` 解析、compose 互转、图片压缩 / favicon
+- [x] CLI 子命令（复用 `internal/tools`）：`tol json -i a.json`
+- [x] 历史记录跨会话持久化（桌面写用户配置，Web 写 `localStorage`）
+- [x] 桌面截图（微信式，桌面专属）：全局热键 → 冻结整屏 → 无边框置顶覆盖层框选 → 标注（矩形/椭圆/箭头/画笔/马赛克/文字/序号）→ 撤销/重做 → 复制/保存；按平台捕获（Windows PowerShell/GDI、macOS `screencapture`、Linux `import`/`scrot`/Wayland `grim` 或降级提示），细节与已知限制见 `docs/04` 4.9
+- [x] 性能打磨：流式 JSON/NDJSON、diff 超时与内存保护（超限回退整段替换并提示）
+- [x] Homebrew tap / Scoop bucket：`tools/packaging` 按 SHA256SUMS 自动渲染 Formula / Manifest，发布流水线自动生成并可选推送
 
 **验收**：6 条验收标准（docs/04）全部通过；发布 v0.2.0。
 

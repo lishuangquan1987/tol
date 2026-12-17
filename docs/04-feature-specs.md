@@ -27,6 +27,8 @@
 
 依赖候选：`encoding/json`、`tidwall/gjson` + `sjson`、`itchyny/gojq`、`santhosh-tekuri/jsonschema`、`tailscale/hujson`（JSONC）。
 
+**当前状态（v0.2.0）**：格式化 / 压缩 / 校验 / JSONC / jq / Go 结构体 / TS 接口已上线；新增流式格式化、流式压缩与 NDJSON 逐行格式化（基于 `json.Decoder` token 流，不构建完整对象树，保留数字原文与键顺序）。
+
 ## 4.2 转义 / 编码链
 
 | 深度规格 | 验收标准 |
@@ -36,7 +38,7 @@
 | Base64：自动嗅探标准 / URL-safe / 无填充 / 带 data URI；图片转 data URI；hex / base32 互转 | 不知道编码变体也能直接用 |
 | 字符集：UTF-8 ↔ GBK 乱码双向修复；HTML 实体、`\u4e2d`、Hex 转义 | “锟斤拷”这类直接还原 |
 
-依赖候选：`net/url`、`encoding/base64`、`html`、`unicode/utf8`、`golang.org/x/text/encoding`（按需引入，注意体积）。
+**当前状态（v0.2.0）**：多轮去转义、JSON / URL / HTML 实体 / Base64 编解码已上线；新增 UTF-8 ↔ GBK 转换与乱码修复（`escape_gbk.go`，使用 `internal/gbk` 自包含映射表，不引入 x/text 以控制 wasm 体积）。
 
 ## 4.3 时间
 
@@ -56,7 +58,7 @@
 | 密码：口令模式（EFF 词表）、排除易混字符（`0O1lI`）、必须包含类型、批量导出、强度评估 | 生成的是能记住的，不是 `x8K#mP` |
 | JWT：解码展示 header / payload、`exp` 直接显示“已过期 3 天”、HS256 验签、签发可编辑 | 只解码不验签时明确标出“签名未校验”的风险提示 |
 
-**当前状态**：已实现解码、HS256 / RS256 / ES256 验签（公钥支持 PEM 公钥与证书）、按算法签发（Payload 为 JSON 对象，保留键顺序与数字写法）、生成密钥对（HS256 32 字节随机密钥、RS256 2048 位、ES256 P-256）；`exp` 以“X 天后过期 / 已过期 X”展示；未验签时明确提示“签名未校验”。后续可补：签发时表单化编辑 claim（自动写入 iat / exp）、RS384 / ES512 等算法、JWT 过期自动高亮。
+**当前状态（v0.2.0）**：已实现解码、HS / RS / ES / PS 系列（256 / 384 / 512）验签与签发（公钥支持 PEM 公钥与证书）、生成密钥对（HMAC 共享密钥、RSA 2048、P-256 / P-384 / P-521）；`exp` 以“X 天后过期 / 已过期 X”展示并在结果顶部高亮过期状态；未验签时明确提示“签名未校验”；提供表单化编辑 Payload（sub / iss / aud / jti / 附加 JSON / TTL），TTL 自动写入 `iat` 与 `exp`。
 
 依赖候选：`crypto/*`、`golang.org/x/crypto/bcrypt`、`github.com/golang-jwt/jwt/v5`。
 
@@ -74,7 +76,10 @@
 | 生成：文本 / URL / WiFi（WPA/WEP、隐藏 SSID）/ vCard / 短信 / 地理；纠错 L / M / Q / H；SVG 与 PNG；logo 居中带圆形底板；批量转 zip | 带 logo 用 H 级仍可扫；SVG 可改色适配暗色 |
 | **反向解码**：传一张图读出内容 | 截图里的二维码直接解析出 URL |
 
-生成可直接用 `ant.QRCode`（ant 内部已内化 qrcode 实现），避免再加依赖。
+**当前状态（v0.2.0）**：
+- 生成：文本 / URL / WiFi / vCard / 短信 / 地理 / 邮件 / 电话模板；L/M/Q/H 纠错；SVG（可改前景 / 背景色）与 PNG（可嵌 Logo，居中圆形白底）；批量每行一个导出 ZIP。
+- 反向解码：`internal/tools/qrx/decode.go` 自研纯 Go 解码器（Otsu / 自适应二值化、定位点识别、仿射采样、BCH 格式纠错、Reed-Solomon 纠错、数字/字母数字/字节/ECI 段解析，UTF-8 失败回退 GBK）；支持 PNG / JPEG / GIF、旋转与局部遮挡（配合 H 级）。桌面端可从文件 / 剪贴板读图，Web 端可粘贴图片 Base64 / data URI。
+- 体积：解码器不引入第三方二维码库，Web wasm gzip 保持在 6 MiB 预算内。
 
 ## 4.7 文本 diff
 
@@ -82,7 +87,7 @@
 | --- | --- |
 | 行级 + 词级双视图；忽略空白 / 大小写；输出 unified diff 可复制；大文件截断提示 | 两个一万行文件对比 < 500 ms |
 
-依赖候选：`sergi/go-diff`、`hexops/gotextdiff`。
+**当前状态（v0.2.0）**：行级 Myers diff 与 unified diff 已上线；新增 `LinesGuard` / `CharsGuard` 超时（默认 800 ms）与网格内存上限（默认 8000 万单元）保护，超限时回退为整段删除 + 整段新增并提示。
 
 ## 4.8 流水线 recipe（差异化功能）
 
@@ -96,7 +101,7 @@
 
 **验收**：粘一段被压缩后的 Base64，一步看到解压后的 JSON 数组，且每步中间结果可见。
 
-**当前状态**：已实现（`internal/tools/recipe` + 界面「流水线 Recipe」），支持 18 种操作、单步失败即停、导出 / 导入分享串与桌面端自动保存；Web 端本地持久化与 URL 参数分享留待后续。
+**当前状态（v0.2.0）**：已实现（`internal/tools/recipe` + 界面「流水线 Recipe」），支持 18 种操作、单步失败即停、导出 / 导入分享串；桌面端保存到用户偏好、Web 端保存到 `localStorage`；内置 4 套常用模板；支持把配方编码进 `?recipe=` 链接打开即恢复。
 
 ## 4.9 桌面截图（微信式，桌面专属）
 
@@ -117,6 +122,10 @@
 - 截一段含密钥的代码，画箭头 + 打码后 `Ctrl+C`，粘贴到聊天软件得到带标注的 PNG；撤销两步能回到原图。
 - 双屏 + 150% 缩放下选区与输出像素完全对齐，文字不发虚。
 - 缺少权限 / 捕获后端时给出可操作指引（如 macOS 跳转系统设置、Wayland 说明限制），不静默失败、不产出空白图。
+
+**当前状态（v0.2.0，桌面 MVP）**：
+- 已实现：桌面端注册全局热键 `CmdOrCtrl+Shift+A`（`GlobalShortcut.RegisterWith`）；捕获主屏后弹出无边框、置顶、全屏覆盖层显示冻结图；拖动框选 + 选区外 50% 压暗 + 尺寸提示；矩形 / 椭圆 / 箭头 / 画笔 / 马赛克 / 序号 / 文字标注；撤销 / 重做；Enter / 双击或 Ctrl+C 复制 PNG 到剪贴板，Ctrl+S 保存，Esc 取消；Web 端入口置灰并说明仅桌面可用。捕获后端按平台薄适配：macOS `screencapture`、Windows PowerShell（System.Drawing）、Linux X11 `import` / `gnome-screenshot` / `scrot`、Wayland 优先 `grim`，缺失时给出可操作提示。
+- 已知限制（后续迭代）：覆盖层固定使用主屏；多屏 / 非整数缩放下的跨屏坐标与 1:1 物理像素对齐仍需实机校准；选区拖动 / 方向键微调 / Shift 等比 / 贴到 TOL 窗口未实现；文字标注使用内置 5×7 点阵字体（ASCII 大写），不支持中文；未做“记住上次保存目录”。
 
 **不做（后续单独立项）**：OCR 识图与翻译（模型体积与成本高，系统/微信已内置）、滚动长截图（需滚动检测与拼接，Wayland 不可行）、录屏。
 

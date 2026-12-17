@@ -7,9 +7,9 @@
 
 **TOL**（tool 的谐音）是面向个人开发者的本地优先工具箱：JSON / YAML / 文本格式化、转义与编解码、时间、哈希与密码、正则、二维码、文本 diff 等，粘贴即用、默认离线。
 
-- 形态：**桌面窗口 + Web（WebAssembly）**，同一份 Go 源码；命令行后续复用 `internal/tools`。
+- 形态：**桌面窗口 + Web（WebAssembly）+ CLI 子命令**，同一份 Go 源码复用 `internal/tools`。
 - 技术：**Go 1.27.3+** + **MyGo v1.x**（`github.com/egoist/mygo v1.0.0-beta.13`）+ **mygo-antdesign v2**（`github.com/lishuangquan1987/mygo-antdesign/v2/ant`）。
-- 当前状态：**M1 已实现**（6 个核心工具 + 粘贴即识别 + 桌面/WASM 同源构建），发布流水线见 `.github/workflows/`。
+- 当前状态：**M1–M3 已实现**（16 个工具入口、粘贴即识别、Recipe、CLI、桌面拖拽/剪贴板/截图、Homebrew/Scoop 清单生成），发布流水线见 `.github/workflows/`；已知限制见 `docs/04` §4.9。
 
 ## 2. 必须遵守的硬规则
 
@@ -69,7 +69,7 @@ internal/platform/    平台差异，build tag 隔离（js && wasm 与 !js）
 ### 2.5 依赖与体积
 
 - 标准库优先；新增第三方依赖前先确认：纯 Go、无 cgo、活跃维护、对 wasm 体积的影响可接受。
-- 体积红线：wasm 首包（gzip）≤ 6 MB。不要引入全量时区表、大词表、重 ORM 类库。
+- 体积红线：wasm 首包（gzip）≤ 6 MB。不要引入全量时区表、大词表、重 ORM 类库；GBK 表使用 `internal/gbk` 自包含实现，不要改回 `golang.org/x/text`（会超体积预算）。
 - 二维码生成直接用 `ant.QRCode`（ant 已内化实现），不要再引第三方二维码库。
 
 ### 2.6 文档一致性

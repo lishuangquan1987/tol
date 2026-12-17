@@ -10,7 +10,7 @@
 | 桌面形态 | 同一份代码交叉编译到 Windows / macOS / Linux（amd64、arm64） |
 | Web 形态 | `mygo build -platform web` 产出 WebAssembly，部署到 GitHub Pages |
 | 分发 | GitHub Releases（桌面安装包）+ GitHub Pages（Web 预览） |
-| 包管理 | 后续接 Homebrew tap / Scoop bucket（与 mygo-antdesign 同套做法） |
+| 包管理 | Homebrew tap / Scoop bucket 清单由 `tools/packaging` 自动渲染（与 mygo-antdesign 同套做法） |
 
 ### 与最初讨论的差异（重要）
 
@@ -133,7 +133,8 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 
 - 矩阵：`linux/darwin/windows × amd64/arm64`，`go build -trimpath -ldflags "-s -w -X main.version=<tag>"`，打包 `tar.gz` / `zip`。
 - macOS 未签名会被 Gatekeeper 拦，README 里说明 `xattr -dr com.apple.quarantine` 或“隐私与安全性里允许”。
-- 后续按 mygo-antdesign 的做法自动渲染 Homebrew / Scoop 清单。
+- 已按 mygo-antdesign 的做法提供 `tools/packaging`，根据 Release 的 `SHA256SUMS` 自动渲染 Homebrew Formula 与 Scoop Manifest（发布流水线自动生成并可选推送 tap / bucket）。
+- GBK 转换使用 `internal/gbk` 自包含映射表，避免 `golang.org/x/text` 带来的 wasm 体积增长。
 
 **Web 分发（Pages 工作流）**
 
