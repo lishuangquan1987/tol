@@ -1,0 +1,361 @@
+//go:build !js
+
+package ui
+
+import (
+	"bytes"
+	"errors"
+	"image"
+	"image/color"
+	"image/png"
+
+	mygo "github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	mgo "github.com/egoist/mygo/ui"
+	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
+)
+
+// initDesktop 注册桌面端专属能力：托盘、主窗口关闭/最小化到托盘、全局快捷键。
+func (a *App) initDesktop(win *mygo.Window) {
+	a.loadHotkeySettings()
+
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
+	mygo.App.OnActivate(func(hasVisibleWindows bool) {
+		// macOS 点击 Dock 图标（无可见窗口）或重新激活应用时恢复主窗口。
+		if !hasVisibleWindows {
+			a.showMainWindow()
+		}
+	})
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if shouldHideToTray(a.tray != nil, a.trayClose.Peek(), a.quitting) {
+			e.PreventDefault()
+			win.Hide()
+		}
+	})
+	win.OnMinimize(func() {
+		if a.tray != nil && a.trayMin.Peek() {
+			win.Hide()
+		}
+	})
+
+	a.createTray()
+	a.applyHotkeys()
+}
+
+// shouldHideToTray 判断窗口关闭时是否应隐藏到托盘而不是退出。
+func shouldHideToTray(trayReady, enabled, quitting bool) bool {
+	return trayReady && enabled && !quitting
+}
+
+// showMainWindow 显示、还原并聚焦主窗口（托盘点击 / 唤醒快捷键 / 贴到窗口共用）。
+func (a *App) showMainWindow() {
+	w := a.mainWin
+	if w == nil {
+		return
+	}
+	if w.IsMinimized() {
+		w.Restore()
+	}
+	w.Show()
+	w.Focus()
+}
+
+// loadHotkeySettings 读取已保存的快捷键；未保存时使用默认值，保存为空串表示未绑定。
+func (a *App) loadHotkeySettings() {
+	a.loadHotkey("hotkey.shot", defaultShotHotkey, a.shotKeySig, &a.shotHotkeyAcc)
+	a.loadHotkey("hotkey.wake", defaultWakeHotkey, a.wakeKeySig, &a.wakeHotkeyAcc)
+}
+
+func (a *App) loadHotkey(key, fallback string, sig *mgo.Signal[mgo.KeyShortcut], cur *string) {
+	acc := fallback
+	if v, ok := platform.StoreGet(key); ok {
+		acc = v
+	}
+	var k mgo.KeyShortcut
+	if acc != "" {
+		parsed, err := mgo.ParseKeyShortcut(acc)
+		if err != nil {
+			// 存储值损坏时回退默认值，避免用户失去快捷键且无法在界面上理解原因。
+			acc = fallback
+			parsed, _ = mgo.ParseKeyShortcut(acc)
+		}
+		k = parsed
+	}
+	sig.Set(k)
+	*cur = k.Accelerator()
+}
+
+// unregisterAppliedHotkeys 注销当前已注册成功的快捷键。
+func (a *App) unregisterAppliedHotkeys() {
+	if a.appliedShotAcc != "" {
+		mygo.GlobalShortcut.Unregister(a.appliedShotAcc)
+		a.appliedShotAcc = ""
+	}
+	if a.appliedWakeAcc != "" {
+		mygo.GlobalShortcut.Unregister(a.appliedWakeAcc)
+		a.appliedWakeAcc = ""
+	}
+}
+
+// applyHotkeys 按当前信号重新注册截图与唤醒快捷键，并更新错误提示。
+func (a *App) applyHotkeys() {
+	if a.recordingKeys {
+		return
+	}
+	a.unregisterAppliedHotkeys()
+	a.shotKeyErr.Set("")
+	a.wakeKeyErr.Set("")
+	a.shotKeyFail, a.wakeKeyFail = "", ""
+
+	if k := a.shotKeySig.Peek(); !k.IsZero() {
+		acc := k.Accelerator()
+		err := mygo.GlobalShortcut.RegisterWith(acc, mygo.GlobalShortcutOptions{
+			ID:          "tol-screenshot",
+			Description: "TOL screenshot",
+		}, a.startShot)
+		if err != nil {
+			a.shotKeyFail = err.Error()
+			a.shotKeyErr.Set(a.t("shot.hotkey_failed", err))
+		} else {
+			a.appliedShotAcc = acc
+		}
+	}
+	if k := a.wakeKeySig.Peek(); !k.IsZero() {
+		acc := k.Accelerator()
+		err := mygo.GlobalShortcut.RegisterWith(acc, mygo.GlobalShortcutOptions{
+			ID:          "tol-wake",
+			Description: "Show TOL window",
+		}, a.showMainWindow)
+		if err != nil {
+			a.wakeKeyFail = err.Error()
+			a.wakeKeyErr.Set(a.t("shot.hotkey_failed", err))
+		} else {
+			a.appliedWakeAcc = acc
+		}
+	}
+}
+
+// refreshDesktopUI 在切换语言后刷新动态生成的桌面端文案（错误提示 / 托盘）。
+func (a *App) refreshDesktopUI() {
+	if a.shotKeyFail != "" {
+		a.shotKeyErr.Set(a.t("shot.hotkey_failed", a.shotKeyFail))
+	} else {
+		a.shotKeyErr.Set("")
+	}
+	if a.wakeKeyFail != "" {
+		a.wakeKeyErr.Set(a.t("shot.hotkey_failed", a.wakeKeyFail))
+	} else {
+		a.wakeKeyErr.Set("")
+	}
+}
+
+// onHotkeyRecording 在快捷键录制期间暂停全局快捷键，避免系统先截获按键。
+func (a *App) onHotkeyRecording(recording bool) {
+	a.recordingKeys = recording
+	if recording {
+		a.unregisterAppliedHotkeys()
+		return
+	}
+	a.syncHotkeyStore()
+	a.applyHotkeys()
+}
+
+// syncHotkeyStore 把信号中的当前快捷键写入偏好并同步“已选择”值。
+func (a *App) syncHotkeyStore() {
+	a.syncHotkeySlot(a.shotKeySig.Peek(), &a.shotHotkeyAcc, "hotkey.shot")
+	a.syncHotkeySlot(a.wakeKeySig.Peek(), &a.wakeHotkeyAcc, "hotkey.wake")
+}
+
+func (a *App) syncHotkeySlot(k mgo.KeyShortcut, cur *string, storeKey string) {
+	acc := k.Accelerator()
+	if acc == *cur {
+		return
+	}
+	*cur = acc
+	_ = platform.StoreSet(storeKey, acc)
+}
+
+// onHotkeySignal 在录制器信号变化（新录制或清除按钮）时保存并应用。
+func (a *App) onHotkeySignal(slot string, k mgo.KeyShortcut) {
+	if slot == "shot" {
+		a.syncHotkeySlot(k, &a.shotHotkeyAcc, "hotkey.shot")
+	} else {
+		a.syncHotkeySlot(k, &a.wakeHotkeyAcc, "hotkey.wake")
+	}
+	if !a.recordingKeys {
+		a.applyHotkeys()
+	}
+}
+
+// resetHotkeys 恢复默认快捷键并立即生效。
+func (a *App) resetHotkeys() {
+	shot, _ := mgo.ParseKeyShortcut(defaultShotHotkey)
+	wake, _ := mgo.ParseKeyShortcut(defaultWakeHotkey)
+	a.recordingKeys = false
+	a.unregisterAppliedHotkeys()
+	a.shotKeyFail, a.wakeKeyFail = "", ""
+	a.shotHotkeyAcc, a.wakeHotkeyAcc = shot.Accelerator(), wake.Accelerator()
+	_ = platform.StoreSet("hotkey.shot", a.shotHotkeyAcc)
+	_ = platform.StoreSet("hotkey.wake", a.wakeHotkeyAcc)
+	a.shotKeySig.Set(shot)
+	a.wakeKeySig.Set(wake)
+	a.applyHotkeys()
+}
+
+// createTray 创建系统托盘图标：左键显示主窗口，右键弹出菜单（显示 / 截图 / 退出）。
+func (a *App) createTray() {
+	tr, err := mygo.NewTray(mygo.TrayOptions{
+		ID:      "tol-tray",
+		Icon:    trayIconPNG(),
+		ToolTip: "TOL",
+	})
+	if err != nil {
+		a.tray = nil
+		a.trayErr.Set(a.t("settings.tray_failed", err))
+		return
+	}
+	a.tray = tr
+	tr.OnClick(func() { a.showMainWindow() })
+	tr.OnRightClick(func() {
+		// 临时挂上菜单以支持右键菜单，同时保留左键的 OnClick 行为。
+		tr.SetMenu(a.buildTrayMenu())
+		defer tr.SetMenu(nil)
+		tr.PopUpMenu()
+	})
+}
+
+// buildTrayMenu 按当前界面语言构建托盘右键菜单。
+func (a *App) buildTrayMenu() *mygo.Menu {
+	lang := a.lang.Peek()
+	tr := func(key string) string { return i18n.T(lang, key) }
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{ID: "show", Label: tr("settings.tray_show"), Click: func(*mygo.MenuItem, *mygo.Window) { a.showMainWindow() }},
+		{ID: "shot", Label: tr("shot.start"), Click: func(*mygo.MenuItem, *mygo.Window) { a.startShot() }},
+		mygo.Separator(),
+		{ID: "quit", Label: tr("settings.tray_quit"), Role: mygo.RoleQuit},
+	})
+}
+
+// trayIconPNG 生成 32×32 托盘图标：蓝色圆角方块 + 白色 T。
+func trayIconPNG() []byte {
+	const n = 32
+	const r = 7
+	img := image.NewRGBA(image.Rect(0, 0, n, n))
+	blue := color.RGBA{22, 119, 255, 255}
+	white := color.RGBA{255, 255, 255, 255}
+	inside := func(x, y int) bool {
+		if x < 0 || y < 0 || x >= n || y >= n {
+			return false
+		}
+		cx, cy := float64(x)+0.5, float64(y)+0.5
+		rf := float64(r)
+		switch {
+		case cx < rf && cy < rf:
+			dx, dy := rf-cx, rf-cy
+			return dx*dx+dy*dy <= rf*rf
+		case cx > float64(n-r) && cy < rf:
+			dx, dy := cx-float64(n-r), rf-cy
+			return dx*dx+dy*dy <= rf*rf
+		case cx < rf && cy > float64(n-r):
+			dx, dy := rf-cx, cy-float64(n-r)
+			return dx*dx+dy*dy <= rf*rf
+		case cx > float64(n-r) && cy > float64(n-r):
+			dx, dy := cx-float64(n-r), cy-float64(n-r)
+			return dx*dx+dy*dy <= rf*rf
+		}
+		return true
+	}
+	for y := 0; y < n; y++ {
+		for x := 0; x < n; x++ {
+			if inside(x, y) {
+				img.SetRGBA(x, y, blue)
+			}
+		}
+	}
+	fill := func(x0, y0, x1, y1 int) {
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				img.SetRGBA(x, y, white)
+			}
+		}
+	}
+	fill(7, 8, 25, 12)  // T 的横
+	fill(14, 8, 18, 25) // T 的竖
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
+}
+
+// settingsBody 渲染桌面端设置页内容。
+func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
+	// 监听录制器信号变化：清除按钮直接改信号、不触发 OnRecording，需要在这里同步保存并应用。
+	// 用 Watch 而不是 DynamicOn：apply 允许写错误信号，避免在渲染副作用里写信号。
+	mgo.Watch(func() mgo.KeyShortcut { return a.shotKeySig.Get() }, func(k, _ mgo.KeyShortcut) {
+		a.onHotkeySignal("shot", k)
+	})
+	mgo.Watch(func() mgo.KeyShortcut { return a.wakeKeySig.Get() }, func(k, _ mgo.KeyShortcut) {
+		a.onHotkeySignal("wake", k)
+	})
+
+	ant.Card(tr("settings.hotkeys_card"), func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			ant.Paragraph(tr("settings.hotkeys_desc"), ant.TextSecondary())
+
+			ant.Paragraph(tr("settings.shot_hotkey"), ant.TextStrong())
+			mgo.Box().Style(s.Width(t.Space(72))).Children(func() {
+				mgo.ShortcutRecorder(a.shotKeySig).
+					Label(tr("settings.shot_hotkey")).
+					Validate(func(k mgo.KeyShortcut) error {
+						if !k.IsZero() && k == a.wakeKeySig.Peek() {
+							return errors.New(tr("settings.hotkey_duplicate"))
+						}
+						return nil
+					}).
+					OnRecording(a.onHotkeyRecording)
+			})
+			a.errorAlert(a.shotKeyErr)
+
+			ant.Paragraph(tr("settings.wake_hotkey"), ant.TextStrong())
+			mgo.Box().Style(s.Width(t.Space(72))).Children(func() {
+				mgo.ShortcutRecorder(a.wakeKeySig).
+					Label(tr("settings.wake_hotkey")).
+					Validate(func(k mgo.KeyShortcut) error {
+						if !k.IsZero() && k == a.shotKeySig.Peek() {
+							return errors.New(tr("settings.hotkey_duplicate"))
+						}
+						return nil
+					}).
+					OnRecording(a.onHotkeyRecording)
+			})
+			a.errorAlert(a.wakeKeyErr)
+
+			ant.Paragraph(tr("settings.hotkeys_hint"), ant.TextSecondary())
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("settings.reset_hotkeys"), ant.OnClick(a.resetHotkeys))
+			})
+		})
+	})
+
+	ant.Card(tr("settings.tray_card"), func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			ant.Checkbox(a.trayClose, tr("settings.tray_on_close"), ant.OnChange(func() {
+				_ = platform.StoreSet("tray.close", boolText(a.trayClose.Peek()))
+			}))
+			ant.Checkbox(a.trayMin, tr("settings.tray_on_min"), ant.OnChange(func() {
+				_ = platform.StoreSet("tray.min", boolText(a.trayMin.Peek()))
+			}))
+			ant.Paragraph(tr("settings.tray_hint"), ant.TextSecondary())
+			a.errorAlert(a.trayErr)
+		})
+	})
+}
+
+func boolText(v bool) string {
+	if v {
+		return "true"
+	}
+	return "false"
+}

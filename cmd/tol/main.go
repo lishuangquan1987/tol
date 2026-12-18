@@ -7,6 +7,9 @@ import (
 	mygo "github.com/egoist/mygo"
 	mgo "github.com/egoist/mygo/ui"
 
+	// 引入 MyGo 自带组件与对话框的简体中文翻译（快捷键录制器、系统菜单等）。
+	_ "github.com/egoist/mygo/locales/zh-Hans"
+
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/ui"
 )

@@ -11,7 +11,7 @@ import (
 	"github.com/lishuangquan1987/tol/internal/platform"
 )
 
-// AttachWindow 注册桌面端专属能力：窗口文件拖拽与截图全局快捷键。
+// AttachWindow 注册桌面端专属能力：窗口文件拖拽、托盘、关闭/最小化到托盘与全局快捷键。
 func (a *App) AttachWindow(win *mygo.Window) {
 	if win == nil {
 		return
@@ -23,10 +23,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		}
 		a.handleFileDrop(e.Paths[0])
 	})
-	_ = mygo.GlobalShortcut.RegisterWith(shotHotkey, mygo.GlobalShortcutOptions{
-		ID:          "tol-screenshot",
-		Description: "TOL screenshot",
-	}, a.startShot)
+	a.initDesktop(win)
 }
 
 // handleFileDrop 读取拖入的文件：图片切到图片工具，文本填入首页粘贴识别。

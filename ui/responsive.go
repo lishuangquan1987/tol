@@ -139,9 +139,17 @@ func (a *App) sidebar(lang i18n.Lang) {
 		}
 		if mobile {
 			navList()
+			mgo.Divider()
+			mgo.Dynamic(func() {
+				a.navItem(a.selected.Get(), pageSettings, tr("common.settings_nav"))
+			})
 		} else {
 			// 桌面端工具较多，导航区独立滚动，避免底部条目被裁掉。
 			mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(navList)
+			mgo.Divider()
+			mgo.Dynamic(func() {
+				a.navItem(a.selected.Get(), pageSettings, tr("common.settings_nav"))
+			})
 		}
 		if mobile {
 			mgo.Divider()

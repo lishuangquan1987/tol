@@ -9,8 +9,6 @@ import (
 	"github.com/lishuangquan1987/tol/internal/platform"
 )
 
-const shotHotkey = "CmdOrCtrl+Shift+A"
-
 func (a *App) shotPage() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -29,13 +27,21 @@ func (a *App) shotPage() {
 		}
 
 		ant.Card(tr("shot.title"), func() {
-			ant.Paragraph(tr("shot.shortcut", shotHotkey), ant.TextStrong())
+			mgo.Dynamic(func() {
+				if k := a.shotKeySig.Get(); !k.IsZero() {
+					ant.Paragraph(tr("shot.shortcut", k.String()), ant.TextStrong())
+					return
+				}
+				ant.Paragraph(tr("shot.shortcut_none"), ant.TextStrong())
+			})
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("shot.start"), ant.Primary(), ant.OnClick(a.startShot))
+				ant.Button(tr("shot.hotkey_settings"), ant.OnClick(func() { a.navigate(pageSettings) }))
 			})
 			ant.Paragraph(tr("shot.hint"), ant.TextSecondary())
 		})
 
+		a.errorAlert(a.shotKeyErr)
 		a.errorAlert(a.shotErr)
 		mgo.Dynamic(func() {
 			if msg := a.shotMsg.Get(); msg != "" {

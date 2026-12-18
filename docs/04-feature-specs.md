@@ -123,7 +123,8 @@
 
 | 项 | 规格 |
 | --- | --- |
-| 触发 | 全局快捷键默认 `CmdOrCtrl+Shift+A`（避开微信 `Alt+A`，可改；用 `GlobalShortcut.RegisterWith` 描述用途以适配 Wayland 门户）；主窗口按钮 / 托盘菜单同入口；快捷键被占用时明确提示并可重设 |
+| 触发 | 全局快捷键默认 `CmdOrCtrl+Shift+A`（避开微信 `Alt+A`，可在“设置”页用按键录制器修改 / 清除 / 恢复默认；用 `GlobalShortcut.RegisterWith` 描述用途以适配 Wayland 门户）；主窗口按钮 / 托盘菜单同入口；快捷键被占用时明确提示并可重设 |
+| 设置与托盘 | 桌面“设置”页（侧栏底部常驻入口）：截图快捷键、唤醒 TOL 快捷键（默认 `Alt+Shift+T`，后台 / 托盘时恢复并聚焦主窗口）均可录制、撤销与恢复默认，偏好持久化；关闭窗口 / 最小化窗口时隐藏到系统托盘可分别开关；托盘图标左键恢复主窗口、右键菜单（显示主窗口 / 立即截图 / 退出 TOL）；macOS 点击 Dock 图标或应用重新激活且无可见窗口时同样恢复 |
 | 冻结与覆盖层 | 触发瞬间捕获光标所在显示器的整屏图像；每屏一个无边框、透明、置顶全屏覆盖窗显示冻结图；选区外压暗约 50%，选框保持原亮度；显示选区尺寸与十字辅助线；支持拖动选区、方向键微调、`Shift` 等比、`Enter` / 双击确认、`Esc` 取消 |
 | 标注 | 矩形、椭圆、箭头、画笔、马赛克（像素化强度可调）、文字、序号；颜色与线宽可选；撤销 / 重做（`Ctrl+Z` / `Ctrl+Shift+Z`）；确认前不修改原图 |
 | 输出 | 默认复制为 PNG 到剪贴板并提示；`Ctrl+S` 保存文件（记住上次目录）；可选“贴到 TOL 窗口”；不加水印 |
@@ -137,8 +138,9 @@
 - 双屏 + 150% 缩放下选区与输出像素完全对齐，文字不发虚。
 - 缺少权限 / 捕获后端时给出可操作指引（如 macOS 跳转系统设置、Wayland 说明限制），不静默失败、不产出空白图。
 
-**当前状态（v0.2.2，桌面）**：
-- 已实现：桌面端注册全局热键 `CmdOrCtrl+Shift+A`（`GlobalShortcut.RegisterWith`）；触发时按光标所在显示器抓取整屏（`platform.CaptureScreenAt`：macOS `screencapture -R`、Windows PowerShell 开启 DPI 感知并按 `Screen.DeviceName` 物理像素抓取、Linux X11 整屏抓取后按物理像素裁剪、Wayland 优先 `grim -g` 区域抓取），覆盖层按显示器 Bounds 定位（支持负坐标虚拟桌面）；由抓取图像实际尺寸与显示器 DIP 尺寸反推缩放比，非整数缩放（125% / 150%）下选区与输出 1:1 物理像素对齐；拖动框选 + Shift 等比 + 选区外 50% 压暗 + 实时尺寸（物理像素）与十字辅助线；切到“移动”工具可拖动选区，方向键微调（1px，Shift 10px）；矩形 / 椭圆（Shift 正方形 / 圆）/ 箭头（Shift 45°）/ 画笔 / 马赛克（块大小随线宽可调，覆盖层实时像素化）/ 序号（绘制数字）/ 文字（支持中文，画布使用系统字体）；撤销 / 重做（Ctrl+Z / Ctrl+Shift+Z）；Enter / 双击或 Ctrl+C 复制 PNG 到剪贴板，Ctrl+S 保存（记住上次保存目录，取消保存保留覆盖层），“贴到窗口”切到图片工具预览并聚焦主窗，Esc 取消；Web 端说明仅桌面可用并提供桌面版下载链接。
+**当前状态（v0.2.3，桌面）**：
+- 设置与托盘：新增“设置”页（`ui/settings.go`，桌面内容在 `settings_desktop.go`，Web 端提示仅桌面可用）：`mgo.ShortcutRecorder` 录制截图 / 唤醒快捷键（录制期间暂停全局快捷键、与另一项冲突时拒绝并提示、注册失败显示原因、清除后即停用、恢复默认一键生效，偏好保存到 `hotkey.shot` / `hotkey.wake`）；托盘使用 `mygo.NewTray`（32×32 运行时生成图标），左键 `showMainWindow`（还原最小化并聚焦）、右键临时挂载菜单（显示主窗口 / 立即截图 / 退出）；`win.OnClose` / `win.OnMinimize` 按 `tray.close` / `tray.min` 偏好隐藏到托盘（托盘不可用时自动退回正常关闭，`OnBeforeQuit` 标记真正退出以便托盘退出放行）；`OnActivate` 在 macOS Dock 重新激活且无可见窗口时恢复窗口；引入 MyGo 自带 `locales/zh-Hans` 让原生控件与对话框跟随中文。
+- 截图：桌面端注册全局热键 `CmdOrCtrl+Shift+A`（`GlobalShortcut.RegisterWith`，默认值可改）；触发时按光标所在显示器抓取整屏（`platform.CaptureScreenAt`：macOS `screencapture -R`、Windows PowerShell 开启 DPI 感知并按 `Screen.DeviceName` 物理像素抓取、Linux X11 整屏抓取后按物理像素裁剪、Wayland 优先 `grim -g` 区域抓取），覆盖层按显示器 Bounds 定位（支持负坐标虚拟桌面）；由抓取图像实际尺寸与显示器 DIP 尺寸反推缩放比，非整数缩放（125% / 150%）下选区与输出 1:1 物理像素对齐；拖动框选 + Shift 等比 + 选区外 50% 压暗 + 实时尺寸（物理像素）与十字辅助线；切到“移动”工具可拖动选区，方向键微调（1px，Shift 10px）；矩形 / 椭圆（Shift 正方形 / 圆）/ 箭头（Shift 45°）/ 画笔 / 马赛克（块大小随线宽可调，覆盖层实时像素化）/ 序号（绘制数字）/ 文字（支持中文，画布使用系统字体）；撤销 / 重做（Ctrl+Z / Ctrl+Shift+Z）；Enter / 双击或 Ctrl+C 复制 PNG 到剪贴板，Ctrl+S 保存（记住上次保存目录，取消保存保留覆盖层），“贴到窗口”切到图片工具预览并聚焦主窗，Esc 取消；Web 端说明仅桌面可用并提供桌面版下载链接。
 - 文字导出：优先使用系统字体（Windows 微软雅黑、macOS 苹方、Linux Noto Sans CJK / 文泉驿 / DejaVu）；找不到可用字体时回退内置 5×7 点阵（ASCII 大写）。
 - 当前边界：一次覆盖光标所在显示器，不支持跨显示器拖拽选区；Wayland 与系统截屏权限遵循系统限制；缺少捕获后端时给出可操作提示。
 

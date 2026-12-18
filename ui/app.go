@@ -22,6 +22,9 @@ import (
 // pageHome 是「总览 · 粘贴即识别」页的 ID；其它页 ID 与 registry 中一致。
 const pageHome = "home"
 
+// pageSettings 是桌面端设置页（全局快捷键 / 托盘）的 ID。
+const pageSettings = "settings"
+
 // historyItem 是一条本次会话内的处理记录。
 type historyItem struct {
 	ToolID  string
@@ -49,6 +52,24 @@ type App struct {
 	// 桌面端主窗口（截图“贴到 TOL 窗口”时显示并聚焦）
 	mainWin  *mygo.Window
 	shotOpen bool // 截图覆盖层是否已打开（只在 UI 线程读写）
+
+	// 桌面端设置：全局快捷键与托盘（Web 端不提供设置入口，信号仅用于共享页面编译）
+	shotKeySig     *mgo.Signal[mgo.KeyShortcut]
+	wakeKeySig     *mgo.Signal[mgo.KeyShortcut]
+	shotKeyErr     *mgo.Signal[string]
+	wakeKeyErr     *mgo.Signal[string]
+	trayErr        *mgo.Signal[string]
+	trayClose      *mgo.Signal[bool] // 关闭窗口时隐藏到托盘
+	trayMin        *mgo.Signal[bool] // 最小化窗口时隐藏到托盘
+	tray           *mygo.Tray
+	shotHotkeyAcc  string // 当前选择的截图快捷键（加速键写法），仅 UI 线程读写
+	wakeHotkeyAcc  string
+	appliedShotAcc string // 当前实际注册成功的快捷键
+	appliedWakeAcc string
+	shotKeyFail    string // 最近一次注册失败的原始错误，按语言本地化到 shotKeyErr
+	wakeKeyFail    string
+	recordingKeys  bool // 快捷键录制中，暂时注销全局快捷键
+	quitting       bool // 正在退出，允许关闭主窗口
 
 	homeIn *mgo.Signal[string]
 
@@ -287,6 +308,13 @@ func NewApp(version string) *App {
 	if v, ok := platform.StoreGet("density"); ok && v == "compact" {
 		compactInit = true
 	}
+	trayCloseInit, trayMinInit := true, true
+	if v, ok := platform.StoreGet("tray.close"); ok {
+		trayCloseInit = v != "false"
+	}
+	if v, ok := platform.StoreGet("tray.min"); ok {
+		trayMinInit = v != "false"
+	}
 	a := &App{
 		Version:   version,
 		mobileNow: vw > 0 && float32(vw) < mobileBreakpoint,
@@ -300,6 +328,14 @@ func NewApp(version string) *App {
 		pal:        command.NewState(),
 		historyRev: mgo.NewSignal(0),
 		navOpen:    mgo.NewSignal(false),
+
+		shotKeySig: mgo.NewSignal(mgo.KeyShortcut{}),
+		wakeKeySig: mgo.NewSignal(mgo.KeyShortcut{}),
+		shotKeyErr: mgo.NewSignal(""),
+		wakeKeyErr: mgo.NewSignal(""),
+		trayErr:    mgo.NewSignal(""),
+		trayClose:  mgo.NewSignal(trayCloseInit),
+		trayMin:    mgo.NewSignal(trayMinInit),
 
 		homeIn: mgo.NewSignal(""),
 
@@ -563,6 +599,7 @@ func (a *App) switchLanguage(next i18n.Lang) {
 		ant.SetLocale(antLocaleZh())
 	}
 	a.refreshOutputs()
+	a.refreshDesktopUI()
 	a.themeRev.Set(a.themeRev.Peek() + 1)
 }
 
@@ -708,6 +745,7 @@ func (a *App) commandPalette() {
 		command.Item{ID: "action:theme", Title: tr("common.cmd_toggle_theme"), Keywords: "theme dark light 主题 暗色 亮色"},
 		command.Item{ID: "action:density", Title: tr("common.cmd_toggle_density"), Keywords: "density compact comfortable 密度 紧凑 标准"},
 		command.Item{ID: "action:language", Title: tr("common.cmd_toggle_language"), Keywords: "language english chinese 语言 中文 英文 i18n"},
+		command.Item{ID: "nav:" + pageSettings, Title: tr("common.settings_nav"), Keywords: "settings preferences hotkey tray 设置 偏好 快捷键 热键 托盘 唤醒"},
 	)
 	command.Palette(a.pal, items, func(id string) {
 		switch {
@@ -762,6 +800,8 @@ func (a *App) page(id string) {
 		a.imagePage()
 	case "shot":
 		a.shotPage()
+	case pageSettings:
+		a.settingsPage()
 	default:
 		a.homePage()
 	}
