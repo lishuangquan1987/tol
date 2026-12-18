@@ -44,26 +44,32 @@ func (a *App) escapePage() {
 			ant.Checkbox(a.escB64URL, tr("escape.b64_url"), ant.OnChange(a.rerunEscape))
 		})
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+		// 按用途分三行摆放：常用解码 / 编码与图片 / 冷门编码与中文乱码修复，
+		// 避免一大排按钮在 1200 宽桌面窗口里折出落单的一两个按钮。
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("escape.unescape"), ant.Primary(), ant.OnClick(func() { a.runEscape("unescape") }))
 			ant.Button(tr("escape.json"), ant.OnClick(func() { a.runEscape("escape") }))
 			ant.Button(tr("escape.url_enc"), ant.OnClick(func() { a.runEscape("urlenc") }))
 			ant.Button(tr("escape.url_dec"), ant.OnClick(func() { a.runEscape("urldec") }))
+			mgo.Box().Style(s.Grow(1))
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.escIn.Set(sampleEscaped) }))
+		})
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("escape.b64_enc"), ant.OnClick(func() { a.runEscape("b64enc") }))
 			ant.Button(tr("escape.b64_dec"), ant.OnClick(func() { a.runEscape("b64dec") }))
 			ant.Button(tr("escape.hex_enc"), ant.OnClick(func() { a.runEscape("hexenc") }))
 			ant.Button(tr("escape.hex_dec"), ant.OnClick(func() { a.runEscape("hexdec") }))
+			ant.Button(tr("escape.image_uri"), ant.OnClick(a.pickImageDataURI))
+			ant.Button(tr("escape.fix_mojibake"), ant.OnClick(func() { a.runEscape("fix") }))
+		})
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("escape.b32_enc"), ant.OnClick(func() { a.runEscape("b32enc") }))
 			ant.Button(tr("escape.b32_dec"), ant.OnClick(func() { a.runEscape("b32dec") }))
 			ant.Button(tr("escape.html_enc"), ant.OnClick(func() { a.runEscape("htmlenc") }))
 			ant.Button(tr("escape.html_dec"), ant.OnClick(func() { a.runEscape("htmldec") }))
 			ant.Button(tr("escape.gbk_to_utf8"), ant.OnClick(func() { a.runEscape("gbk2utf8") }))
 			ant.Button(tr("escape.utf8_to_gbk"), ant.OnClick(func() { a.runEscape("utf82gbk") }))
-			ant.Button(tr("escape.fix_mojibake"), ant.OnClick(func() { a.runEscape("fix") }))
-			ant.Button(tr("escape.image_uri"), ant.OnClick(a.pickImageDataURI))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.escIn.Set(sampleEscaped) }))
 		})
-
 		a.errorAlert(a.escErr)
 		a.resultCard(tr("escape.result"), a.escOut)
 

@@ -40,12 +40,8 @@ func (a *App) qrPage() {
 				ant.Segmented(a.qrLevel, qrx.Levels)
 			})
 		})
-		colorWidth := t.Space(24)
-		if a.isMobile() {
-			colorWidth = t.Space(30)
-		}
 		colorField := func(labelKey string, sig *mgo.Signal[string], fallback string) {
-			mgo.Column().Style(s.Width(colorWidth), s.Gap(t.Space(1))).Children(func() {
+			mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(24)), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr(labelKey), ant.TextStrong())
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
 					mgo.Dynamic(func() {
@@ -68,7 +64,7 @@ func (a *App) qrPage() {
 				})
 			})
 		}
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
 			colorField("qr.dark", a.qrDark, "#000000")
 			colorField("qr.light", a.qrLight, "#ffffff")
 		})
@@ -145,17 +141,30 @@ func (a *App) qrPage() {
 
 		// 模板生成
 		ant.Card(tr("qr.template_title"), func() {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Paragraph(tr("qr.template_kind"), ant.TextStrong())
+			kindSelect := func() {
 				mgo.Dynamic(func() {
 					items := make([]ant.SelectItem[string], 0, len(qrTplKinds))
 					for i, k := range qrTplKinds {
 						items = append(items, ant.SelectItem[string]{Label: tr(qrTplLabelKeys[i]), Value: k})
 					}
-					ant.SelectOf[string](a.qrTplName, items, ant.AriaLabel(tr("qr.template_kind")))
+					ant.SelectOf[string](a.qrTplName, items, ant.AriaLabel(tr("qr.template_kind"))).Style(s.Width(s.Fill))
 				})
-				ant.Button(tr("qr.template_apply"), ant.Primary(), ant.OnClick(a.applyQRTemplate))
-			})
+			}
+			if a.isMobile() {
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+					ant.Paragraph(tr("qr.template_kind"), ant.TextStrong())
+					kindSelect()
+					ant.Button(tr("qr.template_apply"), ant.Primary(), ant.OnClick(a.applyQRTemplate))
+				})
+			} else {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.End)).Children(func() {
+					mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
+						ant.Paragraph(tr("qr.template_kind"), ant.TextStrong())
+						kindSelect()
+					})
+					ant.Button(tr("qr.template_apply"), ant.Primary(), ant.OnClick(a.applyQRTemplate))
+				})
+			}
 			mgo.DynamicOn(a.qrTplName.Get, func(kind string) {
 				a.qrTemplateFields(kind, tr, t)
 			})
@@ -346,7 +355,7 @@ func (a *App) applyQRTemplate() {
 
 func (a *App) qrTemplateFields(kind string, tr func(string, ...any) string, t *mgo.Theme) {
 	textField := func(label string, sig *mgo.Signal[string]) {
-		mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(1))).Children(func() {
+		mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(18)), s.Gap(t.Space(1))).Children(func() {
 			ant.Paragraph(label, ant.TextStrong())
 			ant.TextInput(sig, ant.AriaLabel(label))
 		})

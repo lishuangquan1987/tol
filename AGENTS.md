@@ -9,7 +9,7 @@
 
 - 形态：**桌面窗口 + Web（WebAssembly）+ CLI 子命令**，同一份 Go 源码复用 `internal/tools`。
 - 技术：**Go 1.27.3+** + **MyGo v1.x**（`github.com/egoist/mygo v1.0.0-beta.13`）+ **mygo-antdesign v2**（`github.com/lishuangquan1987/mygo-antdesign/v2/ant`）。
-- 当前状态：**M1–M9 已实现**（18 个工具入口、粘贴即识别、Recipe、CLI、桌面拖拽/剪贴板/截图（多屏按光标显示器抓取与 1:1 物理像素对齐、参考微信截图的放大镜取色（C 复制）/ 工具栏跟随选区 / 贴到窗口 / 钉图浮窗 / 右键或无选区单击退出、移动/微调/等比/中文文字/记住保存目录）、mygo 安装包分发（dmg / pkg / setup.exe / deb / rpm / tar.gz）、Homebrew/Scoop 清单生成、JSON 扩展（转义非 ASCII / TOML / query / 结构 diff / Schema）、query 参数表 / Data URI、多时区并列、PCRE 兼容模式；设置页可录制截图 / 唤醒全局快捷键、托盘与关闭 / 最小化隐藏到托盘；截图隐藏主窗口、拖动实时选框、边角缩放、主题自适应工具栏、Windows 原生 GDI 抓屏），发布流水线见 `.github/workflows/`；当前边界见 `docs/04` §4.9。
+- 当前状态：**M1–M10 已实现**（桌面布局优化：输入框除操作按钮外撑满宽度、多字段表单平分整行、设置页录制器满宽、侧栏左对齐与分组间距、转义按钮三行分组、JSON 工作台分组与比较区卡片化、文本对比工具栏合并；18 个工具入口、粘贴即识别、Recipe、CLI、桌面拖拽/剪贴板/截图（多屏按光标显示器抓取与 1:1 物理像素对齐、参考微信截图的放大镜取色（C 复制）/ 工具栏跟随选区 / 贴到窗口 / 钉图浮窗 / 右键或无选区单击退出、移动/微调/等比/中文文字/记住保存目录）、mygo 安装包分发（dmg / pkg / setup.exe / deb / rpm / tar.gz）、Homebrew/Scoop 清单生成、JSON 扩展（转义非 ASCII / TOML / query / 结构 diff / Schema）、query 参数表 / Data URI、多时区并列、PCRE 兼容模式；设置页可录制截图 / 唤醒全局快捷键、托盘与关闭 / 最小化隐藏到托盘；截图隐藏主窗口、拖动实时选框、边角缩放、主题自适应工具栏、Windows 原生 GDI 抓屏），发布流水线见 `.github/workflows/`；当前边界见 `docs/04` §4.9。
 
 ## 2. 必须遵守的硬规则
 

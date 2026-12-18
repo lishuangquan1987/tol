@@ -31,12 +31,14 @@ func (a *App) namingPage() {
 				tr("naming.style_kebab"), tr("naming.style_const"), tr("naming.style_dot"),
 			}
 			if a.isMobile() {
-				mgo.Dynamic(func() {
-					items := make([]ant.SelectItem[int], 0, len(labels))
-					for i, lb := range labels {
-						items = append(items, ant.SelectItem[int]{Label: lb, Value: i})
-					}
-					ant.SelectOf[int](a.nameStyle, items, ant.AriaLabel(tr("naming.title")))
+				mgo.Box().Style(s.Width(s.Fill)).Children(func() {
+					mgo.Dynamic(func() {
+						items := make([]ant.SelectItem[int], 0, len(labels))
+						for i, lb := range labels {
+							items = append(items, ant.SelectItem[int]{Label: lb, Value: i})
+						}
+						ant.SelectOf[int](a.nameStyle, items, ant.AriaLabel(tr("naming.title")))
+					})
 				})
 			} else {
 				mgo.Dynamic(func() {

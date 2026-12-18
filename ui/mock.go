@@ -25,28 +25,36 @@ func (a *App) mockPage() {
 		ant.Paragraph(tr("mock.desc"))
 
 		ant.Card(tr("mock.title"), func() {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
-				mgo.Column().Style(s.Width(t.Space(28)), s.Gap(t.Space(1))).Children(func() {
-					ant.Paragraph(tr("mock.count"), ant.TextStrong())
-					ant.TextInput(a.mockCount, ant.AriaLabel(tr("mock.count")))
+			// 四个字段在桌面端平分整行（输入框各自撑满列宽），移动端上下堆叠。
+			field := func(labelKey string, children func()) {
+				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(28)), s.Gap(t.Space(1))).Children(func() {
+					ant.Paragraph(tr(labelKey), ant.TextStrong())
+					children()
 				})
-				mgo.Column().Style(s.Width(t.Space(28)), s.Gap(t.Space(1))).Children(func() {
-					ant.Paragraph(tr("mock.seed"), ant.TextStrong())
-					ant.TextInput(a.mockSeed, ant.AriaLabel(tr("mock.seed")))
-				})
-				mgo.Column().Style(s.Gap(t.Space(1))).Children(func() {
-					ant.Paragraph(tr("mock.locale"), ant.TextStrong())
-					mgo.Dynamic(func() {
-						ant.Segmented(a.mockLocale, []string{tr("mock.zh"), tr("mock.en")})
+			}
+			if a.isMobile() {
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
+					field("mock.count", func() { ant.TextInput(a.mockCount, ant.AriaLabel(tr("mock.count"))) })
+					field("mock.seed", func() { ant.TextInput(a.mockSeed, ant.AriaLabel(tr("mock.seed"))) })
+					field("mock.locale", func() {
+						mgo.Dynamic(func() { ant.Segmented(a.mockLocale, []string{tr("mock.zh"), tr("mock.en")}) })
+					})
+					field("mock.format", func() {
+						mgo.Dynamic(func() { ant.Segmented(a.mockFormat, []string{"JSON", "CSV", "SQL", "Lines"}) })
 					})
 				})
-				mgo.Column().Style(s.Gap(t.Space(1))).Children(func() {
-					ant.Paragraph(tr("mock.format"), ant.TextStrong())
-					mgo.Dynamic(func() {
-						ant.Segmented(a.mockFormat, []string{"JSON", "CSV", "SQL", "Lines"})
+			} else {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
+					field("mock.count", func() { ant.TextInput(a.mockCount, ant.AriaLabel(tr("mock.count"))) })
+					field("mock.seed", func() { ant.TextInput(a.mockSeed, ant.AriaLabel(tr("mock.seed"))) })
+					field("mock.locale", func() {
+						mgo.Dynamic(func() { ant.Segmented(a.mockLocale, []string{tr("mock.zh"), tr("mock.en")}) })
+					})
+					field("mock.format", func() {
+						mgo.Dynamic(func() { ant.Segmented(a.mockFormat, []string{"JSON", "CSV", "SQL", "Lines"}) })
 					})
 				})
-			})
+			}
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("mock.run"), ant.Primary(), ant.OnClick(a.runMock))
 			})

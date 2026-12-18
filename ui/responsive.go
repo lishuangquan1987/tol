@@ -21,7 +21,7 @@ func (a *App) pageColumn(t *mgo.Theme) mgo.Element {
 	if a.isMobile() {
 		return mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(3)), s.Gap(t.Space(3)))
 	}
-	return mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
+	return mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(6)), s.Gap(t.Space(4)))
 }
 
 // textArea 在 ant.TextArea 基础上让内层文本域撑满外层容器高度：
@@ -36,7 +36,7 @@ func (a *App) codeBlock(text string) mgo.Element {
 }
 
 // inlineFieldRow 是“输入框 + 操作按钮”的通用行：桌面端并排，移动端上下堆叠，
-// 避免窄屏下输入框被按钮挤到只剩几个字符宽。
+// 避免窄屏下输入框被按钮挤到只剩几个字符宽。桌面端输入框占满按钮之外的全部宽度。
 func (a *App) inlineFieldRow(t *mgo.Theme, input func(), buttons func()) {
 	if a.isMobile() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
@@ -46,9 +46,27 @@ func (a *App) inlineFieldRow(t *mgo.Theme, input func(), buttons func()) {
 		return
 	}
 	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-		mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(input)
+		mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0)).Children(input)
 		buttons()
 	})
+}
+
+// fieldStyle 是表单字段容器在桌面端的伸缩样式：多个字段并排时平分整行宽度，
+// 单个字段与按钮同排时吃满剩余宽度；移动端统一占满整行。
+func (a *App) fieldStyle() s.Attr {
+	if a.isMobile() {
+		return s.Width(s.Fill)
+	}
+	return s.Grow(1)
+}
+
+// desktopRow 在桌面端启用横向排列，移动端改为纵向堆叠。
+func (a *App) stackRow(t *mgo.Theme, row func()) {
+	if a.isMobile() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(row)
+		return
+	}
+	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(row)
 }
 
 // shell 渲染整体外壳：桌面端左侧固定侧栏 + 右侧顶栏与内容；
@@ -129,8 +147,15 @@ func (a *App) sidebar(lang i18n.Lang) {
 			mgo.Dynamic(func() {
 				sel := a.selected.Get()
 				a.navItem(sel, pageHome, tr("common.home_nav"))
-				for _, g := range registry.Groups() {
-					ant.Paragraph(tr(g), ant.TextStrong())
+				for gi, g := range registry.Groups() {
+					// 分组标题上方留出间距（首组紧接首页项，用小一点的间距）。
+					padTop := t.Space(2)
+					if gi == 0 {
+						padTop = t.Space(1)
+					}
+					mgo.Box().Style(s.Width(s.Fill), s.Padding(padTop, 0, t.Space(0.5), 0)).Children(func() {
+						ant.Paragraph(tr(g), ant.TextStrong())
+					})
 					for _, e := range registry.ByGroup(g) {
 						a.navItem(sel, e.ID, tr(e.NameKey))
 					}
@@ -169,6 +194,7 @@ func (a *App) sidebar(lang i18n.Lang) {
 }
 
 func (a *App) navItem(selected, id, label string) {
+	t := mgo.Untrack(mgo.Current().Theme)
 	opts := []ant.ControlOption{
 		ant.Block(),
 		ant.OnClick(func() { a.navigate(id) }),
@@ -181,7 +207,13 @@ func (a *App) navItem(selected, id, label string) {
 	if a.isMobile() {
 		opts = append(opts, ant.Size(ant.Large))
 	}
-	ant.Button(label, opts...)
+	// 桌面端导航项文字左对齐，便于快速扫读；移动端保持整行大按钮。
+	btn := ant.Button(label, opts...)
+	if a.isMobile() {
+		btn.Style(s.Justify(s.Center))
+	} else {
+		btn.Style(s.Justify(s.Start), s.Padding(0, t.Space(3)))
+	}
 }
 
 // topbar 是顶部栏：桌面端显示标语与全部开关，移动端显示菜单、品牌与语言/主题切换。
@@ -202,7 +234,7 @@ func (a *App) topbar(lang i18n.Lang) {
 	if mobile {
 		row.Style(s.MinHeight(t.Space(12)), s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(1)))
 	} else {
-		row.Style(s.Padding(t.Space(2), t.Space(5)), s.Gap(t.Space(2)))
+		row.Style(s.Padding(t.Space(2), t.Space(6)), s.Gap(t.Space(2)))
 	}
 	row.Children(func() {
 		if mobile {

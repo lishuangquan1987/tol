@@ -33,14 +33,16 @@ func (a *App) jwtPage() {
 		ant.Title(tr("jwt.title"), ant.H3)
 		ant.Paragraph(tr("jwt.desc"))
 
+		ant.Paragraph(tr("jwt.token_label"), ant.TextStrong())
 		textArea(a.jwtIn,
 			ant.Placeholder(tr("jwt.placeholder")),
-			ant.TextAreaRows(5),
+			ant.TextAreaRows(4),
 			ant.AriaLabel(tr("jwt.aria")))
 
+		ant.Paragraph(tr("jwt.secret_label"), ant.TextStrong())
 		textArea(a.jwtSecret,
 			ant.Placeholder(tr("jwt.secret_placeholder")),
-			ant.TextAreaRows(4),
+			ant.TextAreaRows(3),
 			ant.AriaLabel(tr("jwt.secret_aria")))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {

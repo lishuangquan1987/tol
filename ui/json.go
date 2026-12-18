@@ -51,14 +51,18 @@ func (a *App) jsonPage() {
 			ant.TextAreaRows(10),
 			ant.AriaLabel(tr("json.aria")))
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		// 输入选项一行：缩进风格 / 键排序 / 非 ASCII 转义，填充示例靠右。
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			mgo.Dynamic(func() {
 				ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")})
 				ant.Checkbox(a.jsonSort, tr("json.sort"))
 			})
-		})
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"))
+			mgo.Box().Style(s.Grow(1))
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonIn.Set(sampleJSON) }))
+		})
+		// 操作按钮单独一行，按“格式化 / 生成代码 / 流式处理”分组排列。
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ant.Button(tr("json.format"), ant.Primary(), ant.OnClick(func() { a.runJSON("format") }))
 			ant.Button(tr("json.minify"), ant.OnClick(func() { a.runJSON("minify") }))
 			ant.Button(tr("json.validate"), ant.OnClick(func() { a.runJSON("validate") }))
@@ -67,7 +71,6 @@ func (a *App) jsonPage() {
 			ant.Button(tr("json.stream_format"), ant.OnClick(func() { a.runJSON("stream_format") }))
 			ant.Button(tr("json.stream_minify"), ant.OnClick(func() { a.runJSON("stream_minify") }))
 			ant.Button(tr("json.ndjson"), ant.OnClick(func() { a.runJSON("ndjson") }))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonIn.Set(sampleJSON) }))
 		})
 
 		a.inlineFieldRow(t, func() {
@@ -78,19 +81,20 @@ func (a *App) jsonPage() {
 			ant.Button(tr("json.jq_run"), ant.OnClick(func() { a.runJSON("jq") }))
 		})
 
-		ant.Paragraph(tr("json.compare_label"), ant.TextStrong())
-		textArea(a.jsonInB,
-			ant.Placeholder(tr("json.b_placeholder")),
-			ant.TextAreaRows(6),
-			ant.AriaLabel(tr("json.b_aria")))
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("json.struct_diff"), ant.OnClick(func() { a.runJSON("struct_diff") }))
-			ant.Button(tr("json.schema_check"), ant.OnClick(func() { a.runJSON("schema") }))
-			ant.Button(tr("json.schema_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonInB.Set(sampleSchema) }))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				a.jsonIn.Set(sampleJSON)
-				a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
-			}))
+		ant.Card(tr("json.compare_label"), func() {
+			textArea(a.jsonInB,
+				ant.Placeholder(tr("json.b_placeholder")),
+				ant.TextAreaRows(6),
+				ant.AriaLabel(tr("json.b_aria")))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("json.struct_diff"), ant.OnClick(func() { a.runJSON("struct_diff") }))
+				ant.Button(tr("json.schema_check"), ant.OnClick(func() { a.runJSON("schema") }))
+				ant.Button(tr("json.schema_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonInB.Set(sampleSchema) }))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.jsonIn.Set(sampleJSON)
+					a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
+				}))
+			})
 		})
 
 		a.errorAlert(a.jsonErr)

@@ -29,7 +29,7 @@ func (a *App) diffPage() {
 			rows = 8
 		}
 		pane := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
-			mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(2))).Children(func() {
+			mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.Gap(t.Space(2))).Children(func() {
 				ant.Paragraph(tr(labelKey), ant.TextStrong())
 				textArea(sig, ant.Placeholder(tr(phKey)), ant.TextAreaRows(rows), ant.AriaLabel(tr(ariaKey)))
 			})
@@ -47,18 +47,31 @@ func (a *App) diffPage() {
 			})
 		}
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.rerunDiff))
-			ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.rerunDiff))
-		})
-
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-			ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				a.diffA.Set(sampleDiffA)
-				a.diffB.Set(sampleDiffB)
-			}))
-		})
+		// 桌面端选项与操作合为一条工具栏（左侧选项、右侧按钮），移动端上下两行。
+		if a.isMobile() {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.rerunDiff))
+				ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.rerunDiff))
+			})
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+				ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.diffA.Set(sampleDiffA)
+					a.diffB.Set(sampleDiffB)
+				}))
+			})
+		} else {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.rerunDiff))
+				ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.rerunDiff))
+				mgo.Box().Style(s.Grow(1))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.diffA.Set(sampleDiffA)
+					a.diffB.Set(sampleDiffB)
+				}))
+				ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
+			})
+		}
 
 		mgo.Dynamic(func() {
 			if st := a.diffSum.Get(); st != "" {

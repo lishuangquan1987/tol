@@ -106,7 +106,9 @@ func (a *App) historyCard(lang i18n.Lang) {
 						label = tr(nameKey)
 					}
 					ant.Tag(label)
-					ant.Paragraph(it.Preview, ant.TextSecondary())
+					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ant.Paragraph(it.Preview, ant.TextSecondary())
+					})
 					text := it.Text
 					if text == "" {
 						text = it.Preview

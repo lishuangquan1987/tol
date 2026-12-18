@@ -301,36 +301,45 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 	})
 
 	ant.Card(tr("settings.hotkeys_card"), func() {
-		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 			ant.Paragraph(tr("settings.hotkeys_desc"), ant.TextSecondary())
 
-			ant.Paragraph(tr("settings.shot_hotkey"), ant.TextStrong())
-			mgo.Box().Style(s.Width(t.Space(72))).Children(func() {
-				mgo.ShortcutRecorder(a.shotKeySig).
-					Label(tr("settings.shot_hotkey")).
-					Validate(func(k mgo.KeyShortcut) error {
-						if !k.IsZero() && k == a.wakeKeySig.Peek() {
-							return errors.New(tr("settings.hotkey_duplicate"))
-						}
-						return nil
-					}).
-					OnRecording(a.onHotkeyRecording)
-			})
-			a.errorAlert(a.shotKeyErr)
+			// 快捷键行：桌面端标签在左、录制器占满右侧剩余宽度（除“清除”小按钮外撑满整行）；
+			// 移动端上下堆叠，录制器占满整行。
+			recorderRow := func(labelKey string, sig *mgo.Signal[mgo.KeyShortcut], other *mgo.Signal[mgo.KeyShortcut], errSig *mgo.Signal[string]) {
+				recorder := func() {
+					mgo.ShortcutRecorder(sig).
+						Label(tr(labelKey)).
+						Validate(func(k mgo.KeyShortcut) error {
+							if !k.IsZero() && k == other.Peek() {
+								return errors.New(tr("settings.hotkey_duplicate"))
+							}
+							return nil
+						}).
+						OnRecording(a.onHotkeyRecording).
+						Style(s.Width(s.Fill))
+				}
+				if a.isMobile() {
+					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+						ant.Paragraph(tr(labelKey), ant.TextStrong())
+						recorder()
+						a.errorAlert(errSig)
+					})
+					return
+				}
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Align(s.Start)).Children(func() {
+					mgo.Column().Style(s.Width(t.Space(46)), s.Padding(0, 0, t.Space(1), 0)).Children(func() {
+						ant.Paragraph(tr(labelKey), ant.TextStrong())
+					})
+					mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
+						recorder()
+						a.errorAlert(errSig)
+					})
+				})
+			}
 
-			ant.Paragraph(tr("settings.wake_hotkey"), ant.TextStrong())
-			mgo.Box().Style(s.Width(t.Space(72))).Children(func() {
-				mgo.ShortcutRecorder(a.wakeKeySig).
-					Label(tr("settings.wake_hotkey")).
-					Validate(func(k mgo.KeyShortcut) error {
-						if !k.IsZero() && k == a.shotKeySig.Peek() {
-							return errors.New(tr("settings.hotkey_duplicate"))
-						}
-						return nil
-					}).
-					OnRecording(a.onHotkeyRecording)
-			})
-			a.errorAlert(a.wakeKeyErr)
+			recorderRow("settings.shot_hotkey", a.shotKeySig, a.wakeKeySig, a.shotKeyErr)
+			recorderRow("settings.wake_hotkey", a.wakeKeySig, a.shotKeySig, a.wakeKeyErr)
 
 			ant.Paragraph(tr("settings.hotkeys_hint"), ant.TextSecondary())
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -340,7 +349,7 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 	})
 
 	ant.Card(tr("settings.tray_card"), func() {
-		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 			ant.Checkbox(a.trayClose, tr("settings.tray_on_close"), ant.OnChange(func() {
 				_ = platform.StoreSet("tray.close", boolText(a.trayClose.Peek()))
 			}))

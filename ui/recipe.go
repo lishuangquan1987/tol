@@ -175,20 +175,23 @@ func (a *App) recipeStepCard(i int) {
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	ant.Card(tr("recipe.step_n", i+1), func() {
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			mgo.Dynamic(func() {
-				items := make([]ant.SelectItem[string], 0, len(recipe.Ops))
-				for _, op := range recipe.Ops {
-					items = append(items, ant.SelectItem[string]{Label: i18n.T(lang, recipe.LabelKey(op)), Value: op})
-				}
-				ant.SelectOf[string](st.op, items,
-					ant.AriaLabel(tr("recipe.op_aria", i+1)),
-					ant.OnChange(func() { a.runRecipe(false) }))
+			// 步骤类型下拉与参数输入框平分整行（无参数时下拉撑满），按钮靠右。
+			mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(24))).Children(func() {
+				mgo.Dynamic(func() {
+					items := make([]ant.SelectItem[string], 0, len(recipe.Ops))
+					for _, op := range recipe.Ops {
+						items = append(items, ant.SelectItem[string]{Label: i18n.T(lang, recipe.LabelKey(op)), Value: op})
+					}
+					ant.SelectOf[string](st.op, items,
+						ant.AriaLabel(tr("recipe.op_aria", i+1)),
+						ant.OnChange(func() { a.runRecipe(false) })).Style(s.Width(s.Fill))
+				})
 			})
 			mgo.DynamicOn(st.op.Get, func(op string) {
 				if !recipe.NeedsArg(op) {
 					return
 				}
-				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(24))).Children(func() {
 					ant.TextInput(st.arg,
 						ant.Placeholder(tr("recipe.arg_jq")),
 						ant.AriaLabel(tr("recipe.arg_aria", i+1)),

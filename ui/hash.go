@@ -37,14 +37,27 @@ func (a *App) hashPage() {
 		a.resultCard(tr("hash.uuid_result"), a.uuidOut)
 
 		ant.Card(tr("hash.pw_card"), func() {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ant.Paragraph(tr("hash.length"), ant.TextStrong())
-				mgo.Column().Style(s.Width(t.Space(24))).Children(func() {
-					ant.NumberInput(a.pwLen, ant.NumberRange(4, 128), ant.NumberStep(1), ant.AriaLabel(tr("hash.len_aria")))
+			// 长度输入框占满“生成”按钮之外的全部宽度；移动端上下堆叠。
+			pwField := func() {
+				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
+					ant.Paragraph(tr("hash.length"), ant.TextStrong())
+					ant.NumberInput(a.pwLen, ant.NumberRange(4, 128), ant.NumberStep(1), ant.AriaLabel(tr("hash.len_aria"))).Style(s.Width(s.Fill))
 				})
-				ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
-			})
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(func() {
+			}
+			if a.isMobile() {
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
+					pwField()
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
+					})
+				})
+			} else {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
+					pwField()
+					ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
+				})
+			}
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Checkbox(a.pwUpper, tr("hash.opt_upper"))
 				ant.Checkbox(a.pwLower, tr("hash.opt_lower"))
 				ant.Checkbox(a.pwDigit, tr("hash.opt_digit"))
