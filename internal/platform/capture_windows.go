@@ -21,7 +21,7 @@ var (
 	procGetDC              = user32.NewProc("GetDC")
 	procReleaseDC          = user32.NewProc("ReleaseDC")
 	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
-	procCreateCompatBitmap = gdi32.NewProc("CreateCompatibleBitmap")
+	procCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
 	procSelectObject       = gdi32.NewProc("SelectObject")
 	procDeleteObject       = gdi32.NewProc("DeleteObject")
 	procDeleteDC           = gdi32.NewProc("DeleteDC")
@@ -104,6 +104,9 @@ func CaptureScreenAt(t DisplayTarget) ([]byte, error) {
 }
 
 // grabRect 用 GDI 从屏幕 DC 复制 (left, top) 起 w×h 的物理像素区域。
+// 经验证：GetDIBits 数据读取阶段在部分环境（驱动 / DC 状态组合）下稳定返回 0，
+// 两阶段调用也无法绕过；改用 CreateDIBSection + BitBlt —— GDI 直接把像素写入
+// 共享内存的 DIB section，完全不经过 GetDIBits，稳定可靠。
 func grabRect(left, top, w, h int) (*image.RGBA, error) {
 	hdcScreen, _, err := procGetDC.Call(0)
 	if hdcScreen == 0 {
@@ -117,9 +120,25 @@ func grabRect(left, top, w, h int) (*image.RGBA, error) {
 	}
 	defer procDeleteDC.Call(hdcMem)
 
-	hbm, _, err := procCreateCompatBitmap.Call(hdcScreen, uintptr(w), uintptr(h))
+	bi := bitmapInfo{}
+	bi.Header.Size = uint32(unsafe.Sizeof(bi.Header))
+	bi.Header.Width = int32(w)
+	bi.Header.Height = -int32(h) // 负值表示 top-down
+	bi.Header.Planes = 1
+	bi.Header.BitCount = 32
+	bi.Header.Compression = 0 // BI_RGB
+
+	// DIB section：GDI 把像素直接写入 bitsPtr 指向的共享内存（BGRA，top-down）。
+	var bitsPtr unsafe.Pointer
+	hbm, _, err := procCreateDIBSection.Call(
+		hdcMem,
+		uintptr(unsafe.Pointer(&bi)),
+		dibRGBColors,
+		uintptr(unsafe.Pointer(&bitsPtr)),
+		0, 0,
+	)
 	if hbm == 0 {
-		return nil, fmt.Errorf("CreateCompatibleBitmap failed: %v", err)
+		return nil, fmt.Errorf("CreateDIBSection failed: %v", err)
 	}
 	defer procDeleteObject.Call(hbm)
 
@@ -137,26 +156,11 @@ func grabRect(left, top, w, h int) (*image.RGBA, error) {
 		procSelectObject.Call(hdcMem, old)
 		return nil, fmt.Errorf("BitBlt failed: %v", err)
 	}
-	// GetDIBits 要求位图不再被选入 DC。
 	procSelectObject.Call(hdcMem, old)
 
-	bi := bitmapInfo{}
-	bi.Header.Size = uint32(unsafe.Sizeof(bi.Header))
-	bi.Header.Width = int32(w)
-	bi.Header.Height = -int32(h) // 负值表示 top-down
-	bi.Header.Planes = 1
-	bi.Header.BitCount = 32
-	bi.Header.Compression = 0 // BI_RGB
-	bits := make([]byte, w*h*4)
-	r, _, err = procGetDIBits.Call(
-		hdcMem, hbm, 0, uintptr(h),
-		uintptr(unsafe.Pointer(&bits[0])),
-		uintptr(unsafe.Pointer(&bi)),
-		dibRGBColors,
-	)
-	if r == 0 {
-		return nil, fmt.Errorf("GetDIBits failed: %v", err)
-	}
+	// 直接读 DIB section 内存（BGRA）转 RGBA。bitsPtr 由 CreateDIBSection 返回，
+	// 是 GDI 管理的共享内存地址，DIB section 存续期间（defer 删除前）有效。
+	bits := unsafe.Slice((*byte)(bitsPtr), w*h*4)
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	for i := 0; i < w*h; i++ {
 		b, g, rr := bits[i*4], bits[i*4+1], bits[i*4+2]
