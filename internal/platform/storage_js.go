@@ -100,6 +100,11 @@ func PageURL() string {
 // PickFile 在浏览器里没有同步的系统文件选择对话框；页面提示用户拖入文件。
 func PickFile(string, []FileFilter) (string, error) { return "", ErrUnsupported }
 
+// SaveFileFor 与 SaveFile 相同；Web 端没有系统父窗口概念，忽略 parent。
+func SaveFileFor(title, defaultName string, data []byte, _ any) (string, error) {
+	return SaveFile(title, defaultName, data)
+}
+
 // SaveFile 在浏览器里触发一次下载。
 func SaveFile(_ string, defaultName string, data []byte) (string, error) {
 	defer func() { _ = recover() }()

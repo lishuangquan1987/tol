@@ -122,7 +122,7 @@ func TestShotShiftSquareAndAnnotations(t *testing.T) {
 	// 中文文字标注
 	ed.tool = "text"
 	ed.text.Set("你好 TOL")
-	ed.press(100, 100, 1)
+	ed.press(85, 85, 1)
 	if ed.anns[len(ed.anns)-1].Text != "你好 TOL" {
 		t.Fatalf("text annotation = %q", ed.anns[len(ed.anns)-1].Text)
 	}
@@ -135,5 +135,48 @@ func TestShotShiftSquareAndAnnotations(t *testing.T) {
 	ed.redoLast()
 	if len(ed.anns) != n {
 		t.Fatal("redo failed")
+	}
+}
+
+func TestShotResizeSelection(t *testing.T) {
+	ed := newTestShotEditor(300, 200, 300, 200)
+	ed.press(50, 50, 1)
+	ed.move(150, 120, false)
+	ed.release(150, 120, false)
+	if !ed.hasSel {
+		t.Fatal("selection should be active")
+	}
+	// 拖动右下角放大
+	ed.press(150, 120, 1)
+	if ed.dragging != 4 || ed.resizeMode != "se" {
+		t.Fatalf("dragging=%d mode=%q, want resize se", ed.dragging, ed.resizeMode)
+	}
+	ed.move(200, 160, false)
+	ed.release(200, 160, false)
+	x1, y1, x2, y2 := ed.selRect()
+	if x1 != 50 || y1 != 50 || x2 != 200 || y2 != 160 {
+		t.Fatalf("resized sel = %v,%v,%v,%v", x1, y1, x2, y2)
+	}
+	// 拖动左边缘缩小
+	ed.press(50, 100, 1)
+	if ed.dragging != 4 || ed.resizeMode != "w" {
+		t.Fatalf("dragging=%d mode=%q, want resize w", ed.dragging, ed.resizeMode)
+	}
+	ed.move(80, 100, false)
+	ed.release(80, 100, false)
+	x1, y1, x2, y2 = ed.selRect()
+	if x1 != 80 || x2 != 200 || y1 != 50 || y2 != 160 {
+		t.Fatalf("edge resized sel = %v,%v,%v,%v", x1, y1, x2, y2)
+	}
+	// 缩得过小恢复原选区而不是丢失
+	ed.press(200, 100, 1)
+	ed.move(80, 100, false)
+	ed.release(80, 100, false)
+	if !ed.hasSel {
+		t.Fatal("selection should not disappear after collapsing")
+	}
+	x1, _, x2, _ = ed.selRect()
+	if x2-x1 < 4 {
+		t.Fatalf("collapsed selection kept: %v..%v", x1, x2)
 	}
 }

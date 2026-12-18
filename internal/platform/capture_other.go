@@ -1,19 +1,15 @@
-//go:build !js
+//go:build !js && !windows
 
 package platform
 
 import (
-	"bytes"
+	"context"
 	"fmt"
-	"image"
-	"image/draw"
-	"image/png"
-	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // CaptureScreen 抓取主屏（Windows 为整个虚拟桌面）并返回 PNG 字节。
@@ -25,42 +21,41 @@ func CaptureScreenAt(t DisplayTarget) ([]byte, error) {
 	switch runtime.GOOS {
 	case "darwin":
 		return captureDarwin(t)
-	case "windows":
-		return captureWindows(t)
 	default:
 		return captureLinux(t)
 	}
 }
 
-func captureFile(run func(out string) error) ([]byte, error) {
-	f, err := os.CreateTemp("", "tol-shot-*.png")
+// darwinCaptureAllowed 用 CoreGraphics 预检屏幕录制权限；检查本身不可用时不阻断抓屏。
+func darwinCaptureAllowed() bool {
+	if _, err := os.Stat("/usr/bin/osascript"); err != nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e",
+		`ObjC.import("CoreGraphics"); $.CGPreflightScreenCaptureAccess() ? "1" : "0"`).Output()
 	if err != nil {
-		return nil, err
+		return true
 	}
-	path := f.Name()
-	_ = f.Close()
-	defer func() { _ = os.Remove(path) }()
-	if err := run(path); err != nil {
-		return nil, err
+	switch strings.TrimSpace(string(out)) {
+	case "0", "false":
+		return false
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if len(data) == 0 {
-		return nil, fmt.Errorf("capture produced an empty image")
-	}
-	return data, nil
+	return true
 }
 
 func captureDarwin(t DisplayTarget) ([]byte, error) {
+	if !darwinCaptureAllowed() {
+		return nil, fmt.Errorf("%w: enable TOL in System Settings > Privacy & Security > Screen Recording", ErrCapturePermission)
+	}
 	bin := "/usr/sbin/screencapture"
 	if _, err := os.Stat(bin); err != nil {
 		bin = "screencapture"
 	}
 	if _, err := exec.LookPath(bin); err != nil {
 		if _, err2 := os.Stat(bin); err2 != nil {
-			return nil, fmt.Errorf("%w: screencapture not found", ErrCaptureBackend)
+			return nil, fmt.Errorf("screencapture not found")
 		}
 	}
 	args := []string{"-x", "-t", "png"}
@@ -72,49 +67,6 @@ func captureDarwin(t DisplayTarget) ([]byte, error) {
 		b, err := cmd.CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("screencapture failed (check Screen Recording permission in System Settings): %v: %s", err, strings.TrimSpace(string(b)))
-		}
-		return nil
-	})
-}
-
-func captureWindows(t DisplayTarget) ([]byte, error) {
-	pr := physicalRect(t)
-	hasTarget := t.Width > 0 && t.Height > 0
-	tx, ty, tw, th := pr.Min.X, pr.Min.Y, pr.Dx(), pr.Dy()
-	if !hasTarget {
-		tx, ty, tw, th = 0, 0, 0, 0
-	}
-	label := strings.ReplaceAll(t.Label, "'", "''")
-	ps := `Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -Name Native -Namespace Tol
-[Tol.Native]::SetProcessDPIAware() | Out-Null
-Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-$label = 'LABEL'
-$tx = TX; $ty = TY; $tw = TW; $th = TH
-$bounds = $null
-if ($label -ne '') {
-  foreach ($s in [System.Windows.Forms.Screen]::AllScreens) {
-    if ($s.DeviceName -eq $label) { $bounds = $s.Bounds; break }
-  }
-}
-if ($null -eq $bounds) {
-  if ($tw -gt 0 -and $th -gt 0) {
-    $bounds = New-Object System.Drawing.Rectangle $tx, $ty, $tw, $th
-  } else {
-    $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
-  }
-}
-$bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bmp.Size)
-$bmp.Save('OUTFILE', [System.Drawing.Imaging.ImageFormat]::Png)
-$g.Dispose(); $bmp.Dispose()`
-	ps = strings.NewReplacer("LABEL", label, "TX", fmt.Sprint(tx), "TY", fmt.Sprint(ty), "TW", fmt.Sprint(tw), "TH", fmt.Sprint(th)).Replace(ps)
-	return captureFile(func(out string) error {
-		script := strings.ReplaceAll(ps, "OUTFILE", strings.ReplaceAll(filepath.ToSlash(out), "'", "''"))
-		cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-		b, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("PowerShell capture failed: %v: %s", err, strings.TrimSpace(string(b)))
 		}
 		return nil
 	})
@@ -142,6 +94,9 @@ func captureLinux(t DisplayTarget) ([]byte, error) {
 		backend{"import", func(out string) []string { return []string{"-window", "root", "png:" + out} }, false},
 		backend{"gnome-screenshot", func(out string) []string { return []string{"-f", out} }, false},
 		backend{"scrot", func(out string) []string { return []string{out} }, false},
+		backend{"maim", func(out string) []string { return []string{out} }, false},
+		backend{"spectacle", func(out string) []string { return []string{"-b", "-n", "-f", "-o", out} }, false},
+		backend{"xfce4-screenshooter", func(out string) []string { return []string{"-f", "-s", out} }, false},
 		backend{"grim", func(out string) []string { return []string{"-t", "png", out} }, false},
 	)
 	var lastErr error
@@ -177,47 +132,4 @@ func captureLinux(t DisplayTarget) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %v", ErrCaptureBackend, lastErr)
 	}
 	return nil, ErrCaptureBackend
-}
-
-// physicalRect 把显示器 DIP 矩形换算成物理像素矩形（非整数缩放按四舍五入对齐）。
-func physicalRect(t DisplayTarget) image.Rectangle {
-	scale := t.Scale
-	if scale <= 0 {
-		scale = 1
-	}
-	x1 := int(math.Round(float64(t.X) * scale))
-	y1 := int(math.Round(float64(t.Y) * scale))
-	w := int(math.Round(float64(t.Width) * scale))
-	h := int(math.Round(float64(t.Height) * scale))
-	if w < 1 {
-		w = 1
-	}
-	if h < 1 {
-		h = 1
-	}
-	return image.Rect(x1, y1, x1+w, y1+h)
-}
-
-// cropPNGPhysical 把整屏 PNG 裁剪到目标显示器的物理像素区域；坐标不匹配时退回 DIP 区域，
-// 仍无法匹配则原样返回（不因裁剪失败而阻止截图）。
-func cropPNGPhysical(data []byte, t DisplayTarget) ([]byte, error) {
-	img, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	b := img.Bounds()
-	r := physicalRect(t).Intersect(b)
-	if r.Empty() {
-		r = image.Rect(t.X, t.Y, t.X+t.Width, t.Y+t.Height).Intersect(b)
-	}
-	if r.Empty() || r == b {
-		return data, nil
-	}
-	out := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
-	draw.Draw(out, out.Bounds(), img, r.Min, draw.Src)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, out); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }

@@ -11,6 +11,9 @@ var ErrUnsupported = errors.New("platform: unsupported")
 // ErrCaptureBackend 表示没有可用的截屏捕获后端（或处于 Wayland 等受限会话）。
 var ErrCaptureBackend = errors.New("platform: no screen capture backend")
 
+// ErrCapturePermission 表示系统拒绝了屏幕录制权限（macOS）。
+var ErrCapturePermission = errors.New("platform: screen capture permission denied")
+
 // DisplayTarget 描述要抓取的显示器：位置与尺寸为屏幕坐标（DIP），Scale 为缩放系数。
 // 零值表示抓取主屏或整个虚拟桌面（由平台后端决定）。
 type DisplayTarget struct {

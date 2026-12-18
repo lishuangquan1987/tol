@@ -78,7 +78,16 @@ func PickFile(title string, filters []FileFilter) (string, error) {
 
 // SaveFile 弹出系统保存对话框并写入文件；用户取消时返回空字符串。
 func SaveFile(title, defaultName string, data []byte) (string, error) {
+	return SaveFileFor(title, defaultName, data, nil)
+}
+
+// SaveFileFor 与 SaveFile 相同，但可指定父窗口（parent 为 *mygo.Window），
+// 让模态保存对话框挂在置顶覆盖层之上而不是被它遮挡。
+func SaveFileFor(title, defaultName string, data []byte, parent any) (string, error) {
 	opts := mygo.SaveDialogOptions{Title: title, DefaultPath: defaultName}
+	if w, ok := parent.(*mygo.Window); ok && w != nil {
+		opts.Parent = w
+	}
 	path, err := mygo.Dialog.Save(opts)
 	if err != nil {
 		return "", err

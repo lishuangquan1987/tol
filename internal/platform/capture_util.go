@@ -1,0 +1,77 @@
+//go:build !js
+
+package platform
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
+	"math"
+	"os"
+)
+
+func captureFile(run func(out string) error) ([]byte, error) {
+	f, err := os.CreateTemp("", "tol-shot-*.png")
+	if err != nil {
+		return nil, err
+	}
+	path := f.Name()
+	_ = f.Close()
+	defer func() { _ = os.Remove(path) }()
+	if err := run(path); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("capture produced an empty image")
+	}
+	return data, nil
+}
+
+// physicalRect 把显示器 DIP 矩形换算成物理像素矩形（非整数缩放按四舍五入对齐）。
+func physicalRect(t DisplayTarget) image.Rectangle {
+	scale := t.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	x1 := int(math.Round(float64(t.X) * scale))
+	y1 := int(math.Round(float64(t.Y) * scale))
+	w := int(math.Round(float64(t.Width) * scale))
+	h := int(math.Round(float64(t.Height) * scale))
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	return image.Rect(x1, y1, x1+w, y1+h)
+}
+
+// cropPNGPhysical 把整屏 PNG 裁剪到目标显示器的物理像素区域；坐标不匹配时退回 DIP 区域，
+// 仍无法匹配则原样返回（不因裁剪失败而阻止截图）。
+func cropPNGPhysical(data []byte, t DisplayTarget) ([]byte, error) {
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	b := img.Bounds()
+	r := physicalRect(t).Intersect(b)
+	if r.Empty() {
+		r = image.Rect(t.X, t.Y, t.X+t.Width, t.Y+t.Height).Intersect(b)
+	}
+	if r.Empty() || r == b {
+		return data, nil
+	}
+	out := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(out, out.Bounds(), img, r.Min, draw.Src)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, out); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}

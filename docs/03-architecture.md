@@ -114,7 +114,7 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 - **不直接引入现成截屏库**：`kbinani/screenshot` 在 Windows / Linux（X11 与 portal）是纯 Go，但 `darwin.go` 使用 cgo（`#cgo ... -framework ScreenCaptureKit`），违反 2.2.3；因此自写 `internal/platform/capture_*.go`（build tag 隔离），只允许这一层用系统调用 / `purego` / `os/exec` 兜底，`internal/tools` 仍保持纯函数可单测（裁剪、缩放、马赛克、合成、PNG 编码）。
 - **macOS 权限与分发**：截屏需“屏幕录制”权限（TCC），可用 MyGo 自带的 `plugins/permissionflow`（`ScreenRecording`）检测并引导到系统设置；未签名 / 临时签名包每次更新二进制都可能需重新授权，正式分发前要评估稳定签名。
-- **多屏与 HiDPI**：要分清物理像素、逻辑像素与虚拟桌面坐标（Windows 允许负坐标、macOS 主屏左下原点、Retina 2x）；MyGo `Screen.Displays()` 提供逻辑坐标与 `ScaleFactor`，截图按物理像素抓取、选区按逻辑坐标换算，验收以 1:1 像素对齐为准。当前实现按光标所在显示器的 `Bounds` 抓取并用 `WindowOptions.Position` 定位覆盖层，由抓取图像尺寸 / 显示器 DIP 尺寸反推实际缩放比（覆盖 125% / 150% 等非整数缩放）；Windows 通过 DPI 感知 + `Screen.DeviceName` 精确匹配显示器，Wayland 用 `grim -g` 区域几何，X11 整屏后按物理像素裁剪。
+- **多屏与 HiDPI**：要分清物理像素、逻辑像素与虚拟桌面坐标（Windows 允许负坐标、macOS 主屏左下原点、Retina 2x）；MyGo `Screen.Displays()` 提供逻辑坐标与 `ScaleFactor`，截图按物理像素抓取、选区按逻辑坐标换算，验收以 1:1 像素对齐为准。当前实现按光标所在显示器的 `Bounds` 抓取并用无边框 `WindowOptions.Position` 窗口（非 `FullScreen`）定位覆盖层，由抓取图像尺寸 / 显示器 DIP 尺寸反推实际缩放比（覆盖 125% / 150% 等非整数缩放）；Windows 在进程 Per-Monitor DPI Aware 前提下用纯 Go GDI `BitBlt` + `GetDIBits` 读取光标所在显示器的物理像素矩形（不经 PowerShell，无启动延迟与窗口闪烁），macOS 先预检屏幕录制权限再 `screencapture -R`，Wayland 用 `grim -g` 区域几何，X11 整屏后按物理像素裁剪。
 - **Wayland 的现实边界**：全局坐标、任意定位、静默抓屏都被协议禁止。当前实现优先用 `grim -g` / `grim` 抓取，不可用时提示安装 grim 并说明限制；不承诺与 Windows / macOS 同等体验。全局快捷键经 `GlobalShortcut.RegisterWith` 走门户注册。
 - **性能与内存**：4K 屏单帧 RGBA 约 33 MB；冻结原图只保留一份（标注画在显示层，确认时一次合成），PNG 编码放后台协程。
 
