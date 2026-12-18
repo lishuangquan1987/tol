@@ -138,6 +138,9 @@ func ReadFile(string) ([]byte, error) { return nil, ErrUnsupported }
 // WriteClipboardImage 在浏览器端不直接写系统剪贴板（需要用户手势与 Clipboard API）。
 func WriteClipboardImage([]byte) error { return ErrUnsupported }
 
+// WriteClipboardText 在浏览器端不直接写系统剪贴板（需要用户手势与 Clipboard API）。
+func WriteClipboardText(string) error { return ErrUnsupported }
+
 // ViewportWidth 返回浏览器视口宽度（CSS 像素）；不可用时返回 0。
 func ViewportWidth() int {
 	defer func() { _ = recover() }()

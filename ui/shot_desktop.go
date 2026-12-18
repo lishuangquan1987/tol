@@ -62,8 +62,19 @@ type shotEditor struct {
 	restoreMain bool // 触发前主窗口可见：关闭覆盖层后恢复显示
 	rev         *mgo.Signal[int]
 	optRev      *mgo.Signal[int] // 工具 / 颜色 / 线宽变化，驱动工具栏刷新选中态
+	selRev      *mgo.Signal[int] // 选区确定 / 移动后更新浮动工具栏的位置与显隐
 	status      *mgo.Signal[string]
 	text        *mgo.Signal[string]
+	// 浮动工具栏（微信式：紧贴选区下方，放不下时放上方；框选 / 拖动期间隐藏）
+	barShow bool
+	barX    float64
+	barY    float64
+	barW    float64
+	// 本次框选是否从“无选区”开始：用于实现单击空白处直接退出截图
+	pressFresh bool
+	// 覆盖层所在显示器的屏幕原点（DIP），用于把截图钉在原来的桌面位置
+	dispX int
+	dispY int
 }
 
 func (a *App) startShot() {
@@ -172,8 +183,21 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		restoreMain: restoreMain,
 		rev:         mgo.NewSignal(0),
 		optRev:      mgo.NewSignal(0),
+		selRev:      mgo.NewSignal(0),
 		status:      mgo.NewSignal(a.t("shot.overlay_hint")),
-		text:        mgo.NewSignal("TOL"),
+		text:        mgo.NewSignal(""),
+		dispX:       sd.X,
+		dispY:       sd.Y,
+	}
+	// 覆盖层刚出现时还没有指针移动事件：用当前光标位置初始化悬停点，
+	// 让放大镜和十字辅助线立即出现在鼠标处（微信式体验）。
+	if cursor := mygo.Screen.CursorScreenPoint(); cursor.X >= sd.X && cursor.Y >= sd.Y {
+		relX := float64(cursor.X - sd.X)
+		relY := float64(cursor.Y - sd.Y)
+		if relX >= 0 && relY >= 0 && relX <= float64(sd.Width) && relY <= float64(sd.Height) {
+			ed.hoverX = relX * scaleX
+			ed.hoverY = relY * scaleY
+		}
 	}
 	ed.bm = mgo.NewBitmap(img)
 	pos := mygo.Point{X: sd.X, Y: sd.Y}
@@ -247,6 +271,72 @@ func (ed *shotEditor) close() {
 	}
 }
 
+// refreshBar 重新计算浮动工具栏的显隐与位置。只在选区确定 / 移动结束时调用，
+// 避免拖动过程中每帧重建工具栏控件。
+func (ed *shotEditor) refreshBar() {
+	show := ed.hasSel && ed.dragging == 0
+	if show && ed.dispW > 0 && ed.dispH > 0 {
+		ed.barW = math.Min(600, float64(ed.dispW)-16)
+		if ed.barW < 200 {
+			ed.barW = math.Max(120, float64(ed.dispW)-16)
+		}
+		x1, y1, x2, y2 := ed.selRect()
+		topInset := 8.0
+		if runtime.GOOS == "darwin" {
+			topInset = 32
+		}
+		ed.barX, ed.barY = shotBarLayout(x1, y1, x2, y2, ed.scaleX, ed.scaleY,
+			ed.dispW, ed.dispH, ed.barW, shotBarHeight, topInset)
+	}
+	ed.barShow = show
+	if ed.selRev != nil {
+		ed.selRev.Set(ed.selRev.Get() + 1)
+	}
+}
+
+// shotBarHeight 是两行紧凑工具栏的估计高度（DIP），用于决定贴选区下方还是上方。
+const shotBarHeight = 72
+
+// shotBarLayout 计算微信式浮动工具栏的左上角位置：优先贴在选区下方居中，
+// 下方空间不足时放到选区上方；上下都放不下则贴到屏幕底部；水平方向夹在屏幕内。
+func shotBarLayout(x1, y1, x2, y2, scaleX, scaleY float64, dispW, dispH int, barW, barH, topInset float64) (float64, float64) {
+	if scaleX <= 0 {
+		scaleX = 1
+	}
+	if scaleY <= 0 {
+		scaleY = 1
+	}
+	left, right := x1/scaleX, x2/scaleX
+	if right < left {
+		left, right = right, left
+	}
+	top, bottom := y1/scaleY, y2/scaleY
+	if bottom < top {
+		top, bottom = bottom, top
+	}
+	const gap = 8.0
+	const margin = 8.0
+	yMin := math.Max(topInset, margin)
+	maxY := float64(dispH) - margin - barH
+	y := bottom + gap
+	if y > maxY {
+		if above := top - gap - barH; above >= yMin {
+			y = above
+		} else {
+			y = maxY
+		}
+	}
+	if y < yMin {
+		y = yMin
+	}
+	hiX := float64(dispW) - margin - barW
+	if hiX < margin {
+		hiX = margin
+	}
+	x := clamp64((left+right)/2-barW/2, margin, hiX)
+	return x, y
+}
+
 // toImg 把画布内指针坐标（DIP）换算成源图像像素坐标，并限制在图像范围内。
 func (ed *shotEditor) toImg(x, y float32) (float64, float64) {
 	ix := float64(x) * ed.scaleX
@@ -270,6 +360,7 @@ func (ed *shotEditor) beginSelect(x, y float64) {
 	ed.active = nil
 	ed.sel = [4]float64{x, y, x, y}
 	ed.status.Set("")
+	ed.refreshBar()
 	ed.redraw()
 }
 
@@ -322,14 +413,15 @@ func snapAngle45(ax, ay, x, y float64) (float64, float64) {
 	return ax + d*math.Cos(ang), ay + d*math.Sin(ang)
 }
 
+// nextNumber 返回下一个序号：取现有最大序号 + 1，撤销中间某条后也不会出现重号。
 func nextNumber(anns []shotx.Annotation) int {
-	n := 1
+	maxN := 0
 	for _, an := range anns {
-		if an.Tool == "number" {
-			n++
+		if an.Tool == "number" && an.Number > maxN {
+			maxN = an.Number
 		}
 	}
-	return n
+	return maxN + 1
 }
 
 func (ed *shotEditor) nudge(dx, dy float64) {
@@ -343,6 +435,7 @@ func (ed *shotEditor) nudge(dx, dy float64) {
 	nx := clamp64(x1+dx, 0, maxX)
 	ny := clamp64(y1+dy, 0, maxY)
 	ed.sel = [4]float64{nx, ny, nx + w, ny + h}
+	ed.refreshBar()
 	ed.redraw()
 }
 
@@ -414,6 +507,7 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 			x1, y1, x2, y2 := ed.selRect()
 			ed.resizeStart = [4]float64{x1, y1, x2, y2}
 			ed.status.Set("")
+			ed.refreshBar()
 			return
 		}
 		x1, y1, x2, y2 := ed.selRect()
@@ -428,6 +522,7 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 			ed.dragging = 3
 			ed.moveFrom = [4]float64{x1, y1, x2, y2}
 			ed.dragX, ed.dragY = x, y
+			ed.refreshBar()
 		case "number":
 			ed.anns = append(ed.anns, shotx.Annotation{
 				Tool: "number", X1: x, Y1: y, Number: nextNumber(ed.anns),
@@ -438,11 +533,13 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 		case "text":
 			txt := strings.TrimSpace(ed.text.Peek())
 			if txt == "" {
-				txt = "TEXT"
+				ed.status.Set(ed.app.t("shot.text_placeholder"))
+				return
 			}
 			ed.anns = append(ed.anns, shotx.Annotation{
 				Tool: "text", X1: x, Y1: y, Text: txt, Color: ed.color, Width: ed.width,
 			})
+			ed.text.Set("")
 			ed.redo = nil
 			ed.redraw()
 		default:
@@ -458,6 +555,7 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 		}
 		return
 	}
+	ed.pressFresh = true
 	ed.beginSelect(x, y)
 }
 
@@ -518,6 +616,14 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 		ed.sel[2], ed.sel[3] = x, y
 		ed.dragging = 0
 		ed.snapSel()
+		if !ed.hasSel && ed.pressFresh {
+			// 微信式交互：还没框选就单击（没有拖动）直接退出截图。
+			ed.pressFresh = false
+			ed.close()
+			return
+		}
+		ed.pressFresh = false
+		ed.refreshBar()
 		ed.redraw()
 	case 2:
 		ed.dragging = 0
@@ -560,6 +666,7 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 	case 3:
 		ed.dragging = 0
 		ed.snapSel()
+		ed.refreshBar()
 		ed.redraw()
 	case 4:
 		ed.dragging = 0
@@ -570,6 +677,7 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 			ed.sel = ed.resizeStart
 			ed.hasSel = true
 		}
+		ed.refreshBar()
 		ed.redraw()
 	}
 }
@@ -579,10 +687,12 @@ func (ed *shotEditor) view() {
 	t := mgo.Untrack(mgo.Current().Theme)
 	mgo.Shortcut(0, mgo.KeyEscape, ed.close)
 	mgo.Shortcut(0, mgo.KeyEnter, func() { ed.confirm(false) })
+	mgo.Shortcut(0, mgo.KeyC, ed.copyHoverColor)
 	mgo.Shortcut(mgo.Cmd, mgo.KeyC, func() { ed.confirm(false) })
 	mgo.Shortcut(mgo.Cmd, mgo.KeyS, func() { ed.confirm(true) })
 	mgo.Shortcut(mgo.Cmd, mgo.KeyZ, ed.undo)
 	mgo.Shortcut(mgo.Cmd|mgo.Shift, mgo.KeyZ, ed.redoLast)
+	mgo.Shortcut(mgo.Cmd, mgo.KeyY, ed.redoLast)
 	for _, n := range []struct {
 		key    mgo.Key
 		dx, dy float64
@@ -722,12 +832,19 @@ func (ed *shotEditor) view() {
 			if ed.active != nil {
 				draw(*ed.active)
 			}
+			// 未框选时跟随指针显示像素放大镜与颜色值（微信式取色）。
+			ed.drawMagnifier(p)
 		})
 		canvas.OnPointer(func(ev mgo.PointerEvent) {
 			x, y := ed.toImg(ev.X, ev.Y)
 			shift := ev.Mods&mgo.Shift != 0
 			switch ev.Kind {
 			case mgo.PointerPress:
+				if ev.Button == 1 {
+					// 微信式交互：右键任意位置直接退出截图。
+					ed.close()
+					return
+				}
 				if ev.Button != 0 {
 					return
 				}
@@ -747,112 +864,135 @@ func (ed *shotEditor) view() {
 			canvas.Repaint()
 		})
 
-		// 浮动工具栏：跟随当前主题配色，两行固定布局，避免在 960–1366 DIP 屏幕上被挤压或换行裁切。
-		sep := func() {
-			mgo.Box().Style(s.Width(1), s.Height(t.Space(4)), s.Background(t.Border), s.Margin(0, t.Space(1)))
-		}
-		// macOS 的系统菜单栏、各平台底部任务栏/程序坞可能浮在普通置顶窗之上，
-		// 把工具栏和底部提示让开这些区域，避免按钮被遮住点不到。
-		barTop := t.Space(2)
-		toastBottom := t.Space(13)
-		if runtime.GOOS == "darwin" {
-			barTop = 32
-			toastBottom = 88
-		}
-		bar := mgo.Column().Style(
-			s.Position(s.Absolute),
-			s.Top(barTop),
-			s.Left(t.Space(2)),
-			s.Right(t.Space(2)),
-			s.Background(t.Surface),
-			s.BorderWidth(1),
-			s.BorderColor(t.Border),
-			s.Radius(t.Radius),
-			s.Padding(t.Space(1), t.Space(1.5)),
-			s.Gap(t.Space(0.5)),
-			s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.3)}),
-		)
-		bar.Children(func() {
-			row1 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(0.5)), s.Align(s.Center), s.Justify(s.Center))
-			row1.Children(func() {
-				mgo.Dynamic(func() {
-					_ = ed.optRev.Get()
-					toolBtn := func(id, icon, label string) {
-						opts := []ant.ControlOption{
-							ant.Size(ant.Small),
-							ant.ButtonAutoInsertSpace(false),
-							ant.OnClick(func() { ed.setTool(id) }),
+		// 浮动工具栏：微信式，紧贴选区下方（空间不足时放上方），
+		// 未框选或正在拖动选区时隐藏，把画面留给框选与放大镜取色。
+		mgo.Dynamic(func() {
+			_ = ed.selRev.Get()
+			if !ed.barShow {
+				return
+			}
+			sep := func() {
+				mgo.Box().Style(s.Width(1), s.Height(t.Space(4)), s.Background(t.Border), s.Margin(0, t.Space(0.25)))
+			}
+			bar := mgo.Column().Style(
+				s.Position(s.Absolute),
+				s.Left(ed.barX),
+				s.Top(ed.barY),
+				s.Width(ed.barW),
+				s.Background(t.Surface),
+				s.BorderWidth(1),
+				s.BorderColor(t.Border),
+				s.Radius(t.Radius),
+				s.Padding(t.Space(1), t.Space(1)),
+				s.Gap(t.Space(0.5)),
+				s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.35)}),
+			)
+			bar.Children(func() {
+				row1 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(0.5)), s.Align(s.Center), s.Justify(s.Center))
+				row1.Children(func() {
+					mgo.Dynamic(func() {
+						_ = ed.optRev.Get()
+						toolBtn := func(id, icon, label string) {
+							ant.Tooltip(label, func() {
+								opts := []ant.ControlOption{
+									ant.Size(ant.Small),
+									ant.ButtonAutoInsertSpace(false),
+									ant.AriaLabel(label),
+									ant.OnClick(func() { ed.setTool(id) }),
+								}
+								if ed.tool == id {
+									opts = append(opts, ant.Primary())
+								} else {
+									opts = append(opts, ant.ButtonText())
+								}
+								ant.Button(icon, opts...)
+							})
 						}
-						if ed.tool == id {
-							opts = append(opts, ant.Primary())
-						} else {
-							opts = append(opts, ant.ButtonText())
-						}
-						ant.Button(icon+" "+label, opts...)
-					}
-					toolBtn("select", "✥", tr("shot.tool.select"))
-					toolBtn("rect", "□", tr("shot.tool.rect"))
-					toolBtn("ellipse", "○", tr("shot.tool.ellipse"))
-					toolBtn("arrow", "→", tr("shot.tool.arrow"))
-					toolBtn("pen", "✎", tr("shot.tool.pen"))
-					toolBtn("mosaic", "▦", tr("shot.tool.mosaic"))
-					toolBtn("number", "①", tr("shot.tool.number"))
-					toolBtn("text", "A", tr("shot.tool.text"))
+						toolBtn("select", "✥", tr("shot.tool.select"))
+						toolBtn("rect", "□", tr("shot.tool.rect"))
+						toolBtn("ellipse", "○", tr("shot.tool.ellipse"))
+						toolBtn("arrow", "→", tr("shot.tool.arrow"))
+						toolBtn("pen", "✎", tr("shot.tool.pen"))
+						toolBtn("mosaic", "▦", tr("shot.tool.mosaic"))
+						toolBtn("number", "①", tr("shot.tool.number"))
+						toolBtn("text", "A", tr("shot.tool.text"))
+						sep()
+						ant.Tooltip(tr("shot.tool.undo"), func() {
+							ant.Button("↶", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.tool.undo")), ant.OnClick(ed.undo))
+						})
+						ant.Tooltip(tr("shot.tool.redo"), func() {
+							ant.Button("↷", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.tool.redo")), ant.OnClick(ed.redoLast))
+						})
+					})
+					sep()
+					ant.Tooltip(tr("shot.copy_tip"), func() {
+						ant.Button(tr("shot.copy"), ant.Size(ant.Small), ant.Primary(), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(false) }))
+					})
+					ant.Tooltip(tr("shot.save_tip"), func() {
+						ant.Button(tr("shot.save"), ant.Size(ant.Small), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(true) }))
+					})
+					ant.Tooltip(tr("shot.cancel_tip"), func() {
+						ant.Button("✕", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.cancel")), ant.OnClick(ed.close))
+					})
 				})
-				sep()
-				ant.Button("↶", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.tool.undo")), ant.OnClick(ed.undo))
-				ant.Button("↷", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.tool.redo")), ant.OnClick(ed.redoLast))
-				sep()
-				ant.Button(tr("shot.copy"), ant.Size(ant.Small), ant.Primary(), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(false) }))
-				ant.Button(tr("image.save"), ant.Size(ant.Small), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(true) }))
-				ant.Button("Esc", ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(ed.close))
-			})
-			row2 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(0.5)), s.Align(s.Center), s.Justify(s.Center))
-			row2.Children(func() {
-				mgo.Dynamic(func() {
-					_ = ed.optRev.Get()
-					for _, col := range shotColors {
-						col := col
-						c := shotx.ParseColor(col)
-						bw := float32(1)
-						bc := t.Border
-						if ed.color == col {
-							bw, bc = 2, t.Accent
+				row2 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(0.5)), s.Align(s.Center), s.Justify(s.Center))
+				row2.Children(func() {
+					mgo.Dynamic(func() {
+						_ = ed.optRev.Get()
+						for _, col := range shotColors {
+							col := col
+							c := shotx.ParseColor(col)
+							bw := float32(1)
+							bc := t.Border
+							if ed.color == col {
+								bw, bc = 2, t.Accent
+							}
+							mgo.Box().Style(
+								s.Width(18), s.Height(18),
+								s.Background(s.RGB(c.R, c.G, c.B)),
+								s.Radius(4),
+								s.BorderWidth(bw),
+								s.BorderColor(bc),
+								s.Hover(s.BorderColor(t.Accent)),
+							).OnClick(func() { ed.setColor(col) })
 						}
-						mgo.Box().Style(
-							s.Width(22), s.Height(22),
-							s.Background(s.RGB(c.R, c.G, c.B)),
-							s.Radius(4),
-							s.BorderWidth(bw),
-							s.BorderColor(bc),
-							s.Hover(s.BorderColor(t.Accent)),
-						).OnClick(func() { ed.setColor(col) })
-					}
-					sep()
-					for _, w := range []float64{1, 3, 6} {
-						w := w
-						opts := []ant.ControlOption{
-							ant.Size(ant.Small),
-							ant.ButtonAutoInsertSpace(false),
-							ant.OnClick(func() { ed.setWidth(w) }),
+						sep()
+						for _, w := range []float64{1, 3, 6} {
+							w := w
+							opts := []ant.ControlOption{
+								ant.Size(ant.Small),
+								ant.ButtonAutoInsertSpace(false),
+								ant.OnClick(func() { ed.setWidth(w) }),
+							}
+							if ed.width == w {
+								opts = append(opts, ant.Primary())
+							} else {
+								opts = append(opts, ant.ButtonText())
+							}
+							ant.Button(fmt.Sprintf("%.0f", w), opts...)
 						}
-						if ed.width == w {
-							opts = append(opts, ant.Primary())
-						} else {
-							opts = append(opts, ant.ButtonText())
+						sep()
+						ant.Tooltip(tr("shot.attach_tip"), func() {
+							ant.Button(tr("shot.attach"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.OnClick(ed.attach))
+						})
+						ant.Tooltip(tr("shot.pin_tip"), func() {
+							ant.Button(tr("shot.pin"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.AriaLabel(tr("shot.tool.pin")), ant.OnClick(ed.pinDesktop))
+						})
+						if ed.tool == "text" {
+							mgo.Box().Style(s.Width(140)).Children(func() {
+								ant.TextInput(ed.text, ant.Size(ant.Small), ant.Placeholder(tr("shot.text_placeholder")), ant.AriaLabel(tr("shot.tool.text")))
+							})
 						}
-						ant.Button(fmt.Sprintf("%.0f", w), opts...)
-					}
-					sep()
-					ant.Button(tr("shot.attach"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.OnClick(ed.attach))
-					mgo.Box().Style(s.Width(170)).Children(func() {
-						ant.TextInput(ed.text, ant.Size(ant.Small), ant.Placeholder(tr("shot.text_placeholder")), ant.AriaLabel(tr("shot.tool.text")))
 					})
 				})
 			})
 		})
 
-		// 底部轻提示 / 错误提示。
+		// 底部轻提示 / 错误提示。macOS 底部给程序坞让出空间。
+		toastBottom := t.Space(13)
+		if runtime.GOOS == "darwin" {
+			toastBottom = 88
+		}
 		mgo.Row().Style(
 			s.Position(s.Absolute),
 			s.Left(0), s.Right(0), s.Bottom(toastBottom),
@@ -879,6 +1019,108 @@ func (ed *shotEditor) view() {
 func shotxColor(hex string) s.Color {
 	c := shotx.ParseColor(hex)
 	return s.RGB(c.R, c.G, c.B)
+}
+
+// shotPixel 取源图像 (x, y) 处像素的 8 位 RGB，越界时夹到图像边缘。
+func shotPixel(img image.Image, x, y int) (uint8, uint8, uint8) {
+	b := img.Bounds()
+	if b.Empty() {
+		return 0, 0, 0
+	}
+	if x < b.Min.X {
+		x = b.Min.X
+	} else if x >= b.Max.X {
+		x = b.Max.X - 1
+	}
+	if y < b.Min.Y {
+		y = b.Min.Y
+	} else if y >= b.Max.Y {
+		y = b.Max.Y - 1
+	}
+	r, g, bb, _ := img.At(x, y).RGBA()
+	return uint8(r >> 8), uint8(g >> 8), uint8(bb >> 8)
+}
+
+// shotMagnifierPos 计算放大镜面板的位置：默认放在指针右下方，靠近屏幕右边 / 下边时自动翻到另一侧。
+func shotMagnifierPos(cx, cy, w, h, dispW, dispH float32) (float32, float32) {
+	const gap = float32(18)
+	x := cx + gap
+	if x+w > dispW-8 {
+		x = cx - gap - w
+	}
+	if x < 8 {
+		x = 8
+	}
+	y := cy + gap
+	if y+h > dispH-8 {
+		y = cy - gap - h
+	}
+	if y < 8 {
+		y = 8
+	}
+	return x, y
+}
+
+// drawMagnifier 在未框选时绘制像素放大镜与拾色信息（坐标、HEX、RGB）。
+func (ed *shotEditor) drawMagnifier(p *mgo.Painter) {
+	if ed.hasSel || ed.dragging != 0 || ed.hoverX < 0 || ed.hoverY < 0 || ed.imgW <= 0 || ed.imgH <= 0 {
+		return
+	}
+	cx := int(clamp64(math.Floor(ed.hoverX), 0, float64(ed.imgW-1)))
+	cy := int(clamp64(math.Floor(ed.hoverY), 0, float64(ed.imgH-1)))
+	cr, cg, cb := shotPixel(ed.img, cx, cy)
+	const n = 9
+	const cell = float32(12)
+	const infoH = float32(58)
+	const pad = float32(4)
+	magW := cell * n
+	magH := magW + infoH
+	sx, sy := float32(ed.hoverX/ed.scaleX), float32(ed.hoverY/ed.scaleY)
+	mx, my := shotMagnifierPos(sx, sy, magW+2*pad, magH+2*pad, float32(ed.dispW), float32(ed.dispH))
+	bg := mgo.Rect{X: mx, Y: my, W: magW + 2*pad, H: magH + 2*pad}
+	p.Fill(bg, s.RGBA(18, 18, 18, 0.92), 6)
+	p.Border(bg, s.RGBA(255, 255, 255, 0.28), 1, 6)
+	ox, oy := mx+pad, my+pad
+	half := n / 2
+	for py := 0; py < n; py++ {
+		for px := 0; px < n; px++ {
+			r, g, b := shotPixel(ed.img, cx-half+px, cy-half+py)
+			p.Fill(mgo.Rect{
+				X: ox + float32(px)*cell,
+				Y: oy + float32(py)*cell,
+				W: cell + 0.5,
+				H: cell + 0.5,
+			}, s.RGB(r, g, b), 0)
+		}
+	}
+	p.Border(mgo.Rect{X: ox, Y: oy, W: magW, H: magW}, s.RGBA(255, 255, 255, 0.35), 1, 0)
+	centerRect := mgo.Rect{X: ox + float32(half)*cell, Y: oy + float32(half)*cell, W: cell, H: cell}
+	p.Border(centerRect, s.RGB(255, 255, 255), 2, 0)
+	iy := oy + magW
+	p.Fill(mgo.Rect{X: ox, Y: iy, W: magW, H: infoH - pad}, s.RGBA(18, 18, 18, 0.94), 0)
+	p.Fill(mgo.Rect{X: ox + 6, Y: iy + 7, W: 16, H: 16}, s.RGB(cr, cg, cb), 3)
+	p.Border(mgo.Rect{X: ox + 6, Y: iy + 7, W: 16, H: 16}, s.RGBA(255, 255, 255, 0.7), 1, 3)
+	hex := fmt.Sprintf("#%02X%02X%02X", cr, cg, cb)
+	l := p.ShapeText(hex, s.FontSize(13), 0)
+	p.Text(l, ox+28, iy+6, s.RGB(255, 255, 255))
+	l = p.ShapeText(fmt.Sprintf("X:%d Y:%d", cx, cy), s.FontSize(11), 0)
+	p.Text(l, ox+6, iy+26, s.RGB(210, 210, 210))
+	l = p.ShapeText(fmt.Sprintf("RGB %d,%d,%d", cr, cg, cb), s.FontSize(11), 0)
+	p.Text(l, ox+6, iy+42, s.RGB(210, 210, 210))
+}
+
+// copyHoverColor 把放大镜当前指向像素的颜色（#RRGGBB）复制到剪贴板。
+func (ed *shotEditor) copyHoverColor() {
+	if ed.hasSel || ed.dragging != 0 || ed.hoverX < 0 || ed.hoverY < 0 || ed.imgW <= 0 || ed.imgH <= 0 {
+		return
+	}
+	cx := int(clamp64(math.Floor(ed.hoverX), 0, float64(ed.imgW-1)))
+	cy := int(clamp64(math.Floor(ed.hoverY), 0, float64(ed.imgH-1)))
+	cr, cg, cb := shotPixel(ed.img, cx, cy)
+	hex := fmt.Sprintf("#%02X%02X%02X", cr, cg, cb)
+	if err := platform.WriteClipboardText(hex); err == nil {
+		ed.status.Set(ed.app.t("shot.color_copied", hex))
+	}
 }
 
 // drawMosaicCanvas 在覆盖层上按源图像像素实时绘制马赛克（与导出使用同一块大小）。
@@ -972,7 +1214,7 @@ func (ed *shotEditor) redoLast() {
 	ed.redraw()
 }
 
-func (ed *shotEditor) composePNG() ([]byte, bool) {
+func (ed *shotEditor) composeImage() (*image.RGBA, bool) {
 	if !ed.hasSel {
 		ed.status.Set(ed.app.t("shot.overlay_hint"))
 		return nil, false
@@ -982,7 +1224,14 @@ func (ed *shotEditor) composePNG() ([]byte, bool) {
 		image.Pt(int(math.Round(x1)), int(math.Round(y1))),
 		image.Pt(int(math.Round(x2)), int(math.Round(y2))),
 	)
-	out := shotx.Compose(ed.img, crop, ed.anns)
+	return shotx.Compose(ed.img, crop, ed.anns), true
+}
+
+func (ed *shotEditor) composePNG() ([]byte, bool) {
+	out, ok := ed.composeImage()
+	if !ok {
+		return nil, false
+	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, out); err != nil {
 		ed.status.Set(ed.app.t("shot.capture_failed", err))
@@ -1043,6 +1292,28 @@ func (ed *shotEditor) attach() {
 		ed.app.mainWin.Focus()
 	}
 	ed.app.shotMsg.Set(ed.app.t("shot.pinned"))
+}
+
+// pinDesktop 把截图钉在桌面最上层（微信式钉图）：关闭覆盖层后打开一个可拖动的小窗。
+func (ed *shotEditor) pinDesktop() {
+	out, ok := ed.composeImage()
+	if !ok {
+		return
+	}
+	x1, y1, _, _ := ed.selRect()
+	scale := ed.scaleX
+	if scale <= 0 {
+		scale = 1
+	}
+	scaleY := ed.scaleY
+	if scaleY <= 0 {
+		scaleY = 1
+	}
+	posX := ed.dispX + int(math.Round(x1/scale))
+	posY := ed.dispY + int(math.Round(y1/scaleY))
+	ed.close()
+	ed.app.openShotPin(out, scale, posX, posY)
+	ed.app.shotMsg.Set(ed.app.t("shot.pinned_desktop"))
 }
 
 func clamp64(v, lo, hi float64) float64 {

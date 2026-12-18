@@ -4,9 +4,12 @@ package ui
 
 import (
 	"image"
+	"image/color"
 	"testing"
 
 	mgo "github.com/egoist/mygo/ui"
+
+	"github.com/lishuangquan1987/tol/internal/tools/shotx"
 )
 
 func newTestShotEditor(w, h, dispW, dispH int) *shotEditor {
@@ -23,6 +26,7 @@ func newTestShotEditor(w, h, dispW, dispH int) *shotEditor {
 		color:  "#ff3b30",
 		width:  3,
 		rev:    mgo.NewSignal(0),
+		selRev: mgo.NewSignal(0),
 		status: mgo.NewSignal(""),
 		text:   mgo.NewSignal("TOL"),
 		hoverX: -1,
@@ -178,5 +182,97 @@ func TestShotResizeSelection(t *testing.T) {
 	x1, _, x2, _ = ed.selRect()
 	if x2-x1 < 4 {
 		t.Fatalf("collapsed selection kept: %v..%v", x1, x2)
+	}
+}
+
+func TestShotBarLayout(t *testing.T) {
+	// 选区水平居中且在上部：工具栏贴在选区下方，水平居中于选区
+	x, y := shotBarLayout(300, 100, 700, 200, 1, 1, 1000, 800, 560, 84, 8)
+	if x != 220 || y != 208 {
+		t.Fatalf("below bar = (%v,%v), want (220,208)", x, y)
+	}
+	// 选区靠左：工具栏夹在屏幕左边距内
+	x, y = shotBarLayout(10, 100, 110, 200, 1, 1, 1000, 800, 560, 84, 8)
+	if x != 8 || y != 208 {
+		t.Fatalf("left clamped bar = (%v,%v), want (8,208)", x, y)
+	}
+	// 选区靠近底部：放到选区上方
+	_, y = shotBarLayout(100, 700, 300, 780, 1, 1, 1000, 800, 560, 84, 8)
+	if y != 608 {
+		t.Fatalf("above bar y = %v, want 608", y)
+	}
+	// 选区铺满屏幕：上下都放不下，贴到屏幕底部
+	_, y = shotBarLayout(0, 0, 1000, 800, 1, 1, 1000, 800, 560, 84, 8)
+	if y != 708 {
+		t.Fatalf("docked bar y = %v, want 708", y)
+	}
+	// 2 倍缩放：按 DIP 换算选区位置
+	x, y = shotBarLayout(400, 200, 1000, 400, 2, 2, 1000, 800, 560, 84, 8)
+	if y != 208 { // 选区底部 200 DIP + 8
+		t.Fatalf("hidpi bar y = %v, want 208 (x=%v)", y, x)
+	}
+}
+
+func TestShotMagnifierAndColor(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.SetRGBA(1, 2, color.RGBA{0x33, 0x66, 0x99, 0xff})
+	ed := newTestShotEditor(4, 4, 4, 4)
+	ed.img = img
+	r, g, b := shotPixel(img, 1, 2)
+	if r != 0x33 || g != 0x66 || b != 0x99 {
+		t.Fatalf("shotPixel = %02x%02x%02x", r, g, b)
+	}
+	// 越界取边缘像素
+	r, g, b = shotPixel(img, 99, -5)
+	if r != 0 || g != 0 || b != 0 {
+		t.Fatalf("out of range pixel = %02x%02x%02x, want edge (0,0,0)", r, g, b)
+	}
+	// 放大镜默认在指针右下方
+	x, y := shotMagnifierPos(100, 100, 120, 170, 1000, 800)
+	if x != 118 || y != 118 {
+		t.Fatalf("magnifier pos = (%v,%v), want (118,118)", x, y)
+	}
+	// 靠近右下角自动翻到左上
+	x, y = shotMagnifierPos(970, 760, 120, 170, 1000, 800)
+	if x != 832 || y != 572 {
+		t.Fatalf("flipped magnifier pos = (%v,%v), want (832,572)", x, y)
+	}
+}
+
+func TestShotNumberingAfterUndo(t *testing.T) {
+	anns := []shotx.Annotation{
+		{Tool: "number", Number: 1},
+		{Tool: "number", Number: 3},
+	}
+	if n := nextNumber(anns); n != 4 {
+		t.Fatalf("nextNumber = %d, want 4", n)
+	}
+}
+
+func TestShotFreshClickCloses(t *testing.T) {
+	ed := newTestShotEditor(200, 160, 200, 160)
+	ed.app = &App{}
+	ed.app.shotOpen = true
+	// 没有任何选区时单击（未拖动）直接退出截图
+	ed.press(20, 20, 1)
+	ed.release(20, 20, false)
+	if ed.app.shotOpen {
+		t.Fatal("single click without drag on a fresh overlay should close the screenshot")
+	}
+	if ed.hasSel {
+		t.Fatal("no selection should remain")
+	}
+}
+
+func TestShotPinDisplaySize(t *testing.T) {
+	// 2 倍视网膜屏：像素尺寸减半为 DIP
+	w, h := pinDisplaySize(400, 300, 2, 1920, 1080)
+	if w != 200 || h != 150 {
+		t.Fatalf("pin size = %dx%d, want 200x150", w, h)
+	}
+	// 超大图等比限制在桌面范围内
+	w, h = pinDisplaySize(4000, 2000, 1, 1000, 800)
+	if w != 1000 || h != 500 {
+		t.Fatalf("clamped pin size = %dx%d, want 1000x500", w, h)
 	}
 }

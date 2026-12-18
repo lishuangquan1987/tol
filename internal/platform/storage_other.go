@@ -35,6 +35,13 @@ func WriteClipboardImage(data []byte) error {
 	return mygo.Clipboard.WriteImage(data)
 }
 
+// WriteClipboardText 把纯文本写入系统剪贴板。
+func WriteClipboardText(text string) error {
+	defer func() { _ = recover() }()
+	mygo.Clipboard.WriteText(text)
+	return nil
+}
+
 // StoreGet 读取桌面端偏好文件里的字符串值。
 func StoreGet(key string) (string, bool) {
 	var v string
