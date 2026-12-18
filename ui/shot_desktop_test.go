@@ -14,23 +14,24 @@ import (
 
 func newTestShotEditor(w, h, dispW, dispH int) *shotEditor {
 	return &shotEditor{
-		app:    &App{},
-		img:    image.NewRGBA(image.Rect(0, 0, w, h)),
-		imgW:   w,
-		imgH:   h,
-		dispW:  dispW,
-		dispH:  dispH,
-		scaleX: float64(w) / float64(dispW),
-		scaleY: float64(h) / float64(dispH),
-		tool:   "rect",
-		color:  "#ff3b30",
-		width:  3,
-		rev:    mgo.NewSignal(0),
-		selRev: mgo.NewSignal(0),
-		status: mgo.NewSignal(""),
-		text:   mgo.NewSignal("TOL"),
-		hoverX: -1,
-		hoverY: -1,
+		app:         &App{},
+		img:         image.NewRGBA(image.Rect(0, 0, w, h)),
+		imgW:        w,
+		imgH:        h,
+		dispW:       dispW,
+		dispH:       dispH,
+		scaleX:      float64(w) / float64(dispW),
+		scaleY:      float64(h) / float64(dispH),
+		tool:        "rect",
+		color:       "#ff3b30",
+		width:       3,
+		rev:         mgo.NewSignal(0),
+		selRev:      mgo.NewSignal(0),
+		status:      mgo.NewSignal(""),
+		text:        mgo.NewSignal("TOL"),
+		textEditing: mgo.NewSignal(false),
+		hoverX:      -1,
+		hoverY:      -1,
 	}
 }
 
@@ -123,15 +124,36 @@ func TestShotShiftSquareAndAnnotations(t *testing.T) {
 	if len(ed.anns) != 3 || ed.anns[1].Number != 1 || ed.anns[2].Number != 2 {
 		t.Fatalf("numbers = %+v", ed.anns[1:])
 	}
-	// 中文文字标注
+	// 中文文字标注：画布点击弹出就地输入框，确认后落到点击处（微信式）
 	ed.tool = "text"
-	ed.text.Set("你好 TOL")
 	ed.press(85, 85, 1)
-	if ed.anns[len(ed.anns)-1].Text != "你好 TOL" {
-		t.Fatalf("text annotation = %q", ed.anns[len(ed.anns)-1].Text)
+	if !ed.textEditing.Get() {
+		t.Fatal("text tool press should open the inline editor")
+	}
+	ed.text.Set("你好 TOL")
+	ed.commitText()
+	if ed.textEditing.Get() {
+		t.Fatal("commitText should close the inline editor")
+	}
+	last := ed.anns[len(ed.anns)-1]
+	if last.Text != "你好 TOL" || last.X1 != 85 || last.Y1 != 85 {
+		t.Fatalf("text annotation = %+v", last)
+	}
+	// 空文本确认只关闭输入框，不产生标注
+	n := len(ed.anns)
+	ed.press(90, 90, 1)
+	ed.commitText()
+	if len(ed.anns) != n {
+		t.Fatal("empty text commit should not add an annotation")
+	}
+	// Esc 取消就地输入（不退出截图）
+	ed.press(95, 95, 1)
+	ed.cancelText()
+	if ed.textEditing.Get() {
+		t.Fatal("cancelText should close the inline editor")
 	}
 	// 撤销 / 重做
-	n := len(ed.anns)
+	n = len(ed.anns)
 	ed.undo()
 	if len(ed.anns) != n-1 {
 		t.Fatal("undo failed")

@@ -65,6 +65,7 @@ type shotEditor struct {
 	selRev      *mgo.Signal[int] // 选区确定 / 移动后更新浮动工具栏的位置与显隐
 	status      *mgo.Signal[string]
 	text        *mgo.Signal[string]
+	textEditing *mgo.Signal[bool] // 文字工具就地输入中：画布上显示行内输入框
 	// 浮动工具栏（微信式：紧贴选区下方，放不下时放上方；框选 / 拖动期间隐藏）
 	barShow bool
 	barX    float64
@@ -72,6 +73,8 @@ type shotEditor struct {
 	barW    float64
 	// 本次框选是否从“无选区”开始：用于实现单击空白处直接退出截图
 	pressFresh bool
+	// 文字工具就地输入状态：textEditing 为 true 时在 textEditPos 处弹输入框
+	textEditPos [2]float64
 	// 覆盖层所在显示器的屏幕原点（DIP），用于把截图钉在原来的桌面位置
 	dispX int
 	dispY int
@@ -186,6 +189,7 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		selRev:      mgo.NewSignal(0),
 		status:      mgo.NewSignal(a.t("shot.overlay_hint")),
 		text:        mgo.NewSignal(""),
+		textEditing: mgo.NewSignal(false),
 		dispX:       sd.X,
 		dispY:       sd.Y,
 	}
@@ -236,6 +240,9 @@ func (ed *shotEditor) setTool(id string) {
 		return
 	}
 	ed.tool = id
+	if id != "text" {
+		ed.setTextEditing(false)
+	}
 	ed.optRev.Set(ed.optRev.Get() + 1)
 	ed.redraw()
 }
@@ -256,6 +263,36 @@ func (ed *shotEditor) setWidth(w float64) {
 	ed.width = w
 	ed.optRev.Set(ed.optRev.Get() + 1)
 	ed.redraw()
+}
+
+// setTextEditing 更新就地输入状态；信号未初始化（无窗口测试环境）时忽略。
+func (ed *shotEditor) setTextEditing(v bool) {
+	if ed.textEditing != nil {
+		ed.textEditing.Set(v)
+	}
+}
+
+// commitText 把就地输入中的文字作为文字标注落到点击处；空文本只关闭输入框。
+func (ed *shotEditor) commitText() {
+	txt := strings.TrimSpace(ed.text.Get())
+	ed.setTextEditing(false)
+	if txt == "" {
+		return
+	}
+	ed.anns = append(ed.anns, shotx.Annotation{
+		Tool: "text", X1: ed.textEditPos[0], Y1: ed.textEditPos[1],
+		Text: txt, Color: ed.color, Width: ed.width,
+	})
+	ed.text.Set("")
+	ed.redo = nil
+	ed.refreshBar()
+	ed.redraw()
+}
+
+// cancelText 关闭就地输入框，丢弃未落下的草稿。
+func (ed *shotEditor) cancelText() {
+	ed.setTextEditing(false)
+	ed.text.Set("")
 }
 
 func (ed *shotEditor) close() {
@@ -358,6 +395,7 @@ func (ed *shotEditor) beginSelect(x, y float64) {
 	ed.anns = nil
 	ed.redo = nil
 	ed.active = nil
+	ed.setTextEditing(false)
 	ed.sel = [4]float64{x, y, x, y}
 	ed.status.Set("")
 	ed.refreshBar()
@@ -531,17 +569,10 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 			ed.redo = nil
 			ed.redraw()
 		case "text":
-			txt := strings.TrimSpace(ed.text.Peek())
-			if txt == "" {
-				ed.status.Set(ed.app.t("shot.text_placeholder"))
-				return
-			}
-			ed.anns = append(ed.anns, shotx.Annotation{
-				Tool: "text", X1: x, Y1: y, Text: txt, Color: ed.color, Width: ed.width,
-			})
+			// 微信式就地输入：在点击处弹出输入框，Enter 落字、Esc 取消。
+			ed.textEditPos = [2]float64{x, y}
 			ed.text.Set("")
-			ed.redo = nil
-			ed.redraw()
+			ed.setTextEditing(true)
 		default:
 			ed.dragging = 2
 			ed.active = &shotx.Annotation{
@@ -685,7 +716,14 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 func (ed *shotEditor) view() {
 	tr := ed.app.t
 	t := mgo.Untrack(mgo.Current().Theme)
-	mgo.Shortcut(0, mgo.KeyEscape, ed.close)
+	mgo.Shortcut(0, mgo.KeyEscape, func() {
+		// 正在就地输入文字时 Esc 只取消输入；否则退出截图。
+		if ed.textEditing.Get() {
+			ed.cancelText()
+			return
+		}
+		ed.close()
+	})
 	mgo.Shortcut(0, mgo.KeyEnter, func() { ed.confirm(false) })
 	mgo.Shortcut(0, mgo.KeyC, ed.copyHoverColor)
 	mgo.Shortcut(mgo.Cmd, mgo.KeyC, func() { ed.confirm(false) })
@@ -978,11 +1016,6 @@ func (ed *shotEditor) view() {
 						ant.Tooltip(tr("shot.pin_tip"), func() {
 							ant.Button(tr("shot.pin"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.AriaLabel(tr("shot.tool.pin")), ant.OnClick(ed.pinDesktop))
 						})
-						if ed.tool == "text" {
-							mgo.Box().Style(s.Width(140)).Children(func() {
-								ant.TextInput(ed.text, ant.Size(ant.Small), ant.Placeholder(tr("shot.text_placeholder")), ant.AriaLabel(tr("shot.tool.text")))
-							})
-						}
 					})
 				})
 			})
@@ -1011,6 +1044,59 @@ func (ed *shotEditor) view() {
 						ant.Paragraph(st, ant.TextStrong())
 					})
 				}
+			})
+		})
+
+		// 文字工具就地输入框：微信式，点哪弹哪。Enter 落字，Esc 取消。
+		mgo.DynamicOn(ed.textEditing.Get, func(editing bool) {
+			if !editing {
+				return
+			}
+			_ = ed.optRev.Get()
+			pos := func(x, y float64) (float32, float32) {
+				sc := float32(ed.scaleX)
+				if sc <= 0 {
+					sc = 1
+				}
+				scy := float32(ed.scaleY)
+				if scy <= 0 {
+					scy = 1
+				}
+				return float32(x) / sc, float32(y) / scy
+			}
+			tx, ty := pos(ed.textEditPos[0], ed.textEditPos[1])
+			editor := mgo.Row().Style(
+				s.Position(s.Absolute),
+				s.Left(tx),
+				s.Top(ty),
+				s.Background(t.Surface),
+				s.BorderWidth(1),
+				s.BorderColor(t.Accent),
+				s.Radius(t.Radius),
+				s.Padding(t.Space(0.5), t.Space(1)),
+				s.Gap(t.Space(0.5)),
+				s.Align(s.Center),
+				s.MinWidth(220),
+				s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, 0.4)}),
+			)
+			editor.Children(func() {
+				ant.TextInput(ed.text,
+					ant.Size(ant.Small),
+					ant.Placeholder(tr("shot.text_placeholder")),
+					ant.AriaLabel(tr("shot.tool.text")),
+					ant.OnSubmit(func() {
+						ed.commitText()
+					}),
+					ant.OnChange(func() {
+						ed.optRev.Set(ed.optRev.Get() + 1)
+					}),
+				)
+				ant.Tooltip(tr("shot.text_confirm_tip"), func() {
+					ant.Button("✓", ant.Size(ant.Small), ant.Primary(), ant.AriaLabel(tr("shot.text_confirm")), ant.OnClick(ed.commitText))
+				})
+				ant.Tooltip(tr("shot.cancel_tip"), func() {
+					ant.Button("✕", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.cancel")), ant.OnClick(ed.cancelText))
+				})
 			})
 		})
 	})
@@ -1190,9 +1276,25 @@ func strokeSeg(p *mgo.Painter, x1, y1, x2, y2, w float32, c s.Color) {
 	if steps < 1 {
 		steps = 1
 	}
-	for i := 0; i <= steps; i++ {
-		t := float32(i) / float32(steps)
-		p.Fill(mgo.Rect{X: x1 + dx*t - w/2, Y: y1 + dy*t - w/2, W: w, H: w}, c, 0)
+	// 性能：逐像素 Fill 在长线段（1000+ 像素）时每次重绘生成上千个矩形，
+	// 是拖动标注掉帧的主因。按 8 像素一段合并成连续小矩形；相邻段端点相接，
+	// 视觉上仍是连续线条。
+	const chunk = 8
+	for start := 0; start < steps; start += chunk {
+		end := start + chunk
+		if end > steps {
+			end = steps
+		}
+		t0 := float32(start) / float32(steps)
+		t1 := float32(end) / float32(steps)
+		segX0, segY0 := x1+dx*t0-w/2, y1+dy*t0-w/2
+		segX1, segY1 := x1+dx*t1-w/2, y1+dy*t1-w/2
+		p.Fill(mgo.Rect{
+			X: minf(segX0, segX1),
+			Y: minf(segY0, segY1),
+			W: absf(segX1-segX0) + w,
+			H: absf(segY1-segY0) + w,
+		}, c, 0)
 	}
 }
 
@@ -1202,6 +1304,7 @@ func (ed *shotEditor) undo() {
 	}
 	ed.redo = append(ed.redo, ed.anns[len(ed.anns)-1])
 	ed.anns = ed.anns[:len(ed.anns)-1]
+	ed.refreshBar()
 	ed.redraw()
 }
 
@@ -1211,6 +1314,7 @@ func (ed *shotEditor) redoLast() {
 	}
 	ed.anns = append(ed.anns, ed.redo[len(ed.redo)-1])
 	ed.redo = ed.redo[:len(ed.redo)-1]
+	ed.refreshBar()
 	ed.redraw()
 }
 
