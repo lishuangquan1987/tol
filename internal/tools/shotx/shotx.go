@@ -7,6 +7,9 @@ import (
 	"image/color"
 	"math"
 	"strings"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/math/fixed"
 )
 
 // Annotation 是一条标注，坐标均为源图像像素坐标。
@@ -124,7 +127,7 @@ func drawAnnotation(dst *image.RGBA, an Annotation, origin image.Point) {
 			drawLine(dst, ax, ay, bx, by, w, col)
 		}
 	case "mosaic":
-		drawMosaic(dst, x1, y1, x2, y2)
+		drawMosaic(dst, x1, y1, x2, y2, MosaicBlock(w))
 	case "number":
 		r := math.Max(10, w*4)
 		cx, cy := x1, y1
@@ -135,9 +138,12 @@ func drawAnnotation(dst *image.RGBA, an Annotation, origin image.Point) {
 				}
 			}
 		}
-		drawText(dst, cx-3, cy-4, itoa(an.Number), 1, color.RGBA{255, 255, 255, 255})
+		drawCentered(dst, cx, cy, itoa(an.Number), math.Max(10, r*1.15), color.RGBA{255, 255, 255, 255})
 	case "text":
-		drawText(dst, x1, y1, an.Text, max(1, int(w)), col)
+		fontSize := TextFontSize(w)
+		if !drawTextFont(dst, x1, y1, an.Text, fontSize, col) {
+			drawText5x7(dst, x1, y1, an.Text, max(1, int(math.Round(fontSize/14))), col)
+		}
 	}
 }
 
@@ -193,10 +199,42 @@ func drawLine(dst *image.RGBA, x1, y1, x2, y2, w float64, c color.RGBA) {
 	}
 }
 
-func drawMosaic(dst *image.RGBA, x1, y1, x2, y2 float64) {
+// MosaicBlock 返回给定线宽（强度）对应的马赛克块边长（像素）：线宽越大块越大。
+func MosaicBlock(width float64) int {
+	if width <= 0 {
+		width = 3
+	}
+	block := int(math.Round(width * 4))
+	if block < 8 {
+		block = 8
+	}
+	if block > 48 {
+		block = 48
+	}
+	return block
+}
+
+// TextFontSize 返回给定线宽对应的文字标注字号（像素）。
+func TextFontSize(width float64) float64 {
+	if width <= 0 {
+		width = 2
+	}
+	size := width * 6
+	if size < 14 {
+		size = 14
+	}
+	if size > 96 {
+		size = 96
+	}
+	return size
+}
+
+func drawMosaic(dst *image.RGBA, x1, y1, x2, y2 float64, block int) {
+	if block < 2 {
+		block = 2
+	}
 	left, right := int(math.Min(x1, x2)), int(math.Max(x1, x2))
 	top, bottom := int(math.Min(y1, y2)), int(math.Max(y1, y2))
-	const block = 12
 	for by := top; by < bottom; by += block {
 		for bx := left; bx < right; bx += block {
 			var r, g, b, n int
@@ -292,7 +330,7 @@ var font5x7 = map[byte][7]string{
 	' ': {"00000", "00000", "00000", "00000", "00000", "00000", "00000"},
 }
 
-func drawText(dst *image.RGBA, x, y float64, text string, scale int, c color.RGBA) {
+func drawText5x7(dst *image.RGBA, x, y float64, text string, scale int, c color.RGBA) {
 	if scale < 1 {
 		scale = 1
 	}
@@ -316,4 +354,45 @@ func drawText(dst *image.RGBA, x, y float64, text string, scale int, c color.RGB
 		}
 		cx += 6 * scale
 	}
+}
+
+// drawTextFont 使用系统字体（支持中文）在 (x, y)（左上角）绘制文字；找不到可用字体时返回 false。
+func drawTextFont(dst *image.RGBA, x, y float64, text string, size float64, c color.RGBA) bool {
+	f := systemFont()
+	if f == nil || text == "" {
+		return false
+	}
+	face, err := newFace(f, size)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = face.Close() }()
+	m := face.Metrics()
+	baseline := int(math.Round(y + float64(m.Ascent.Ceil())))
+	d := &font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: face, Dot: fixed.P(int(math.Round(x)), baseline)}
+	d.DrawString(text)
+	return true
+}
+
+// drawCentered 以 (cx, cy) 为中心绘制一行文字（优先系统字体，回退 5×7 点阵）。
+func drawCentered(dst *image.RGBA, cx, cy float64, text string, size float64, c color.RGBA) {
+	if f := systemFont(); f != nil && text != "" {
+		if face, err := newFace(f, size); err == nil {
+			m := face.Metrics()
+			adv := font.MeasureString(face, text)
+			x := cx - float64(adv)/64/2
+			if x < 0 {
+				x = 0
+			}
+			y := cy + float64(m.Ascent-m.Descent)/64/2
+			d := &font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: face, Dot: fixed.P(int(math.Round(x)), int(math.Round(y)))}
+			d.DrawString(text)
+			_ = face.Close()
+			return
+		}
+	}
+	scale := max(1, int(math.Round(size/14)))
+	w := float64(len([]rune(text))*6*scale - scale)
+	h := float64(7 * scale)
+	drawText5x7(dst, cx-w/2, cy-h/2, text, scale, c)
 }

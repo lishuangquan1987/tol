@@ -114,8 +114,8 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 - **不直接引入现成截屏库**：`kbinani/screenshot` 在 Windows / Linux（X11 与 portal）是纯 Go，但 `darwin.go` 使用 cgo（`#cgo ... -framework ScreenCaptureKit`），违反 2.2.3；因此自写 `internal/platform/capture_*.go`（build tag 隔离），只允许这一层用系统调用 / `purego` / `os/exec` 兜底，`internal/tools` 仍保持纯函数可单测（裁剪、缩放、马赛克、合成、PNG 编码）。
 - **macOS 权限与分发**：截屏需“屏幕录制”权限（TCC），可用 MyGo 自带的 `plugins/permissionflow`（`ScreenRecording`）检测并引导到系统设置；未签名 / 临时签名包每次更新二进制都可能需重新授权，正式分发前要评估稳定签名。
-- **多屏与 HiDPI**：要分清物理像素、逻辑像素与虚拟桌面坐标（Windows 允许负坐标、macOS 主屏左下原点、Retina 2x）；MyGo `Screen.Displays()` 提供逻辑坐标与 `ScaleFactor`，截图按物理像素抓取、选区按逻辑坐标换算，验收以 1:1 像素对齐为准。
-- **Wayland 的现实边界**：全局坐标、任意定位、静默抓屏都被协议禁止。降级策略：检测 `XDG_SESSION_TYPE=wayland` 时隐藏或置灰截图入口，或仅提供“系统门户整屏截图 + 裁剪标注”的简化版并写明限制；不承诺与 Windows / macOS 同等体验。
+- **多屏与 HiDPI**：要分清物理像素、逻辑像素与虚拟桌面坐标（Windows 允许负坐标、macOS 主屏左下原点、Retina 2x）；MyGo `Screen.Displays()` 提供逻辑坐标与 `ScaleFactor`，截图按物理像素抓取、选区按逻辑坐标换算，验收以 1:1 像素对齐为准。当前实现按光标所在显示器的 `Bounds` 抓取并用 `WindowOptions.Position` 定位覆盖层，由抓取图像尺寸 / 显示器 DIP 尺寸反推实际缩放比（覆盖 125% / 150% 等非整数缩放）；Windows 通过 DPI 感知 + `Screen.DeviceName` 精确匹配显示器，Wayland 用 `grim -g` 区域几何，X11 整屏后按物理像素裁剪。
+- **Wayland 的现实边界**：全局坐标、任意定位、静默抓屏都被协议禁止。当前实现优先用 `grim -g` / `grim` 抓取，不可用时提示安装 grim 并说明限制；不承诺与 Windows / macOS 同等体验。全局快捷键经 `GlobalShortcut.RegisterWith` 走门户注册。
 - **性能与内存**：4K 屏单帧 RGBA 约 33 MB；冻结原图只保留一份（标注画在显示层，确认时一次合成），PNG 编码放后台协程。
 
 **建议节奏**：Windows MVP（热键 → 冻结 → 框选 → 矩形/箭头/画笔/马赛克/文字 → 复制/保存）→ macOS → Linux X11 → 钉在桌面 / 窗口自动识别 / 跨屏框选；Wayland 仅做门户降级，OCR 与长截图单独立项。
@@ -147,7 +147,7 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 **Web 分发（Pages 工作流）**
 
 - 步骤：装 Go → 装 `mygo` CLI → `mygo build -platform web -o dist ./cmd/tol` → `go run ./tools/pages`（用纯 Go Zopfli 压缩 wasm 为 gzip、生成带下载进度的加载页、校验 6 MiB 预算）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
-- 压缩：`tools/pages` 用 `github.com/ralscha/zopfli-go`（纯 Go、仅构建期工具依赖，不进 wasm；`FastOptions` + 4 并发，确定性可复现）代替标准库 `compress/gzip`——同一份 wasm 体积约再小 5%（当前压缩后约 5.78 MiB / 6.06 MB，距 6 MiB 门禁约 230 KB，较标准库 gzip 少约 320 KB；加载页与浏览器 `DecompressionStream("gzip")` 无需改动）。
+- 压缩：`tools/pages` 用 `github.com/ralscha/zopfli-go`（纯 Go、仅构建期工具依赖，不进 wasm；`FastOptions` + 4 并发，确定性可复现）代替标准库 `compress/gzip`——同一份 wasm 体积约再小 5%（当前压缩后约 5.98 MiB / 6.27 MB，距 6 MiB 门禁约 26 KB，较标准库 gzip 少约 320 KB；包含 PCRE 兼容模式 `dlclark/regexp2` 与 14 个内嵌时区文件，后续新增依赖需继续评估体积；加载页与浏览器 `DecompressionStream("gzip")` 无需改动）。
 - 加载：模板内联脚本在 `<head>` 里立刻发起 wasm.gz 请求（不等 `wasm_exec.js` 下载，省一个 RTT），同时并行查 Cache Storage（按 hash 文件名缓存当前版本、清理旧版本）；首次访问用 `DecompressionStream("gzip")` + `WebAssembly.instantiateStreaming` 让下载 / 解压 / 编译重叠进行，缓存命中后不再走网络（模拟 4G + 4x CPU 节流：首次约 5.6 s，重复访问约 1.2 s）。流式编译失败时自动退回缓冲后 `instantiate`。
 - 入口：`.github/workflows/release.yml`，与桌面安装包同一个工作流，保证每次 Release 在线 Web 与安装包来自同一 tag。
 - 仓库设置：Pages 的 `github-pages` 环境需允许 `main` 分支与 `v*` tag 部署（默认只允许 `main`，会让 Release 事件里的部署被环境规则直接拒绝）。

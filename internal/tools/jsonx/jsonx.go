@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/itchyny/gojq"
 
@@ -48,6 +49,8 @@ type Options struct {
 	Indent string
 	// SortKeys 为 true 时按键名排序。
 	SortKeys bool
+	// EscapeNonASCII 为 true 时把字符串中的非 ASCII 字符输出为 \uXXXX（含代理对）。
+	EscapeNonASCII bool
 }
 
 // Position 把字节偏移换算成 1 起始的行、列（列按字符计数）。
@@ -222,6 +225,17 @@ func stripTrailingCommas(src string) string {
 
 // Format 格式化（或压缩）JSON。错误带行列位置。
 func Format(src string, opt Options) (string, error) {
+	out, err := formatCore(src, opt)
+	if err != nil {
+		return "", err
+	}
+	if opt.EscapeNonASCII {
+		out = EscapeNonASCII(out)
+	}
+	return out, nil
+}
+
+func formatCore(src string, opt Options) (string, error) {
 	clean, err := prepare(src)
 	if err != nil {
 		return "", err
@@ -256,6 +270,69 @@ func Format(src string, opt Options) (string, error) {
 		return "", toSyntaxError(clean, err)
 	}
 	return buf.String(), nil
+}
+
+// EscapeNonASCII 把 JSON 文本字符串字面量中的非 ASCII 字符转成 \uXXXX（UTF-16 代理对）。
+// 非字符串区域原样保留。
+func EscapeNonASCII(src string) string {
+	var b strings.Builder
+	b.Grow(len(src))
+	inStr := false
+	for i := 0; i < len(src); {
+		c := src[i]
+		if !inStr {
+			if c == '"' {
+				inStr = true
+			}
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		if c == '\\' {
+			b.WriteByte(c)
+			i++
+			if i < len(src) {
+				b.WriteByte(src[i])
+				i++
+			}
+			continue
+		}
+		if c == '"' {
+			inStr = false
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		if c < 0x80 {
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(src[i:])
+		writeUnicodeEscape(&b, r)
+		i += size
+	}
+	return b.String()
+}
+
+const hexDigits = "0123456789abcdef"
+
+func writeUnicodeUnit(b *strings.Builder, u uint16) {
+	b.WriteString(`\u`)
+	b.WriteByte(hexDigits[(u>>12)&0xf])
+	b.WriteByte(hexDigits[(u>>8)&0xf])
+	b.WriteByte(hexDigits[(u>>4)&0xf])
+	b.WriteByte(hexDigits[u&0xf])
+}
+
+func writeUnicodeEscape(b *strings.Builder, r rune) {
+	if r > 0xFFFF {
+		r -= 0x10000
+		writeUnicodeUnit(b, uint16(0xD800+(r>>10)))
+		writeUnicodeUnit(b, uint16(0xDC00+(r&0x3FF)))
+		return
+	}
+	writeUnicodeUnit(b, uint16(r))
 }
 
 // Minify 压缩为单行 JSON。

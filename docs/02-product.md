@@ -33,7 +33,7 @@
 
 | 类别 | 具体功能 | 优先级 |
 | --- | --- | --- |
-| 格式化 / 校验 | JSON、YAML、TOML、INI、XML、SQL、Markdown、HTML 美化 + 校验；JSON ↔ YAML ↔ XML ↔ CSV 互转；JSONC 保留注释；错误定位到行列 | P0 |
+| 格式化 / 校验 | JSON、YAML、TOML、INI、XML、SQL、Markdown、HTML 美化 + 校验；JSON ↔ YAML / TOML / XML / CSV / SQL / query 互转；JSONC 保留注释；错误定位到行列 | P0 |
 | 编解码 | 转义 / 去转义（JSON、URL、HTML 实体、`\u4e2d`、Hex）；Base64（含 URL-safe、图片转 Base64）；多重转义自动剥离；Gzip 文本 | P0 |
 | 文本 | diff 对比（行级 + 字符级）、去重、排序、去空行、行尾空格清理、CRLF ↔ LF、去 BOM、命名风格互转、正则测试与常用正则库、字数统计 | P0 |
 | 时间 | 时间戳 ↔ 日期（秒 / 毫秒 / 微秒 / 纳秒自动识别）、多时区对照、cron 表达式 → 未来 5 次执行、Snowflake ID / ObjectId 反解时间 | P0 |

@@ -11,8 +11,15 @@ import (
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/escape"
 )
+
+// queryRow 是 URL 参数表中的一行（信号持久保存，重新渲染不丢输入）。
+type queryRow struct {
+	key *mgo.Signal[string]
+	val *mgo.Signal[string]
+}
 
 const sampleEscaped = `"{\"msg\":\"hello\\nworld\",\"url\":\"https:\\/\\/example.com\\/a?b=1\"}"`
 
@@ -53,12 +60,119 @@ func (a *App) escapePage() {
 			ant.Button(tr("escape.gbk_to_utf8"), ant.OnClick(func() { a.runEscape("gbk2utf8") }))
 			ant.Button(tr("escape.utf8_to_gbk"), ant.OnClick(func() { a.runEscape("utf82gbk") }))
 			ant.Button(tr("escape.fix_mojibake"), ant.OnClick(func() { a.runEscape("fix") }))
+			ant.Button(tr("escape.image_uri"), ant.OnClick(a.pickImageDataURI))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.escIn.Set(sampleEscaped) }))
 		})
 
 		a.errorAlert(a.escErr)
 		a.resultCard(tr("escape.result"), a.escOut)
+
+		ant.Card(tr("escape.query_card"), func() {
+			a.inlineFieldRow(t, func() {
+				ant.TextInput(a.escQueryIn,
+					ant.Placeholder(tr("escape.query_placeholder")),
+					ant.AriaLabel(tr("escape.query_aria")))
+			}, func() {
+				ant.Button(tr("escape.query_parse"), ant.Primary(), ant.OnClick(a.parseQuery))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.escQueryIn.Set("https://example.com/search?q=tol%20toolbox&lang=zh&tags[0]=go&tags[1]=json#top")
+				}))
+			})
+			ant.Paragraph(tr("escape.query_hint"), ant.TextSecondary())
+			mgo.Dynamic(func() {
+				_ = a.queryRev.Get()
+				if len(a.queryRows) == 0 {
+					return
+				}
+				for i := range a.queryRows {
+					row := a.queryRows[i]
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+						mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+							ant.TextInput(row.key,
+								ant.Placeholder(tr("escape.query_key")),
+								ant.AriaLabel(tr("escape.query_key")),
+								ant.OnChange(a.syncQuery))
+						})
+						mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+							ant.TextInput(row.val,
+								ant.Placeholder(tr("escape.query_val")),
+								ant.AriaLabel(tr("escape.query_val")),
+								ant.OnChange(a.syncQuery))
+						})
+						ant.Button("✕", ant.ButtonText(), ant.AriaLabel(tr("escape.query_del")), ant.OnClick(func() {
+							a.deleteQueryRow(i)
+						}))
+					})
+				}
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+					ant.Button(tr("escape.query_add"), ant.OnClick(a.addQueryRow))
+				})
+			})
+			a.resultCard(tr("escape.query_result"), a.queryOut)
+		})
 	})
+}
+
+// parseQuery 把输入的 URL / query 字符串解析成可编辑参数表。
+func (a *App) parseQuery() {
+	a.lastEscOp = ""
+	base, pairs := escape.ParseQueryParams(a.escQueryIn.Peek())
+	a.queryBase = base
+	a.queryRows = make([]queryRow, 0, len(pairs))
+	for _, p := range pairs {
+		a.queryRows = append(a.queryRows, queryRow{
+			key: mgo.NewSignal(p.Key),
+			val: mgo.NewSignal(p.Value),
+		})
+	}
+	a.queryOut.Set("")
+	if len(a.queryRows) > 0 {
+		a.syncQuery()
+	}
+	a.queryRev.Set(a.queryRev.Peek() + 1)
+}
+
+// syncQuery 按当前参数行重新拼回 URL。
+func (a *App) syncQuery() {
+	pairs := make([]escape.QueryPair, 0, len(a.queryRows))
+	for _, r := range a.queryRows {
+		pairs = append(pairs, escape.QueryPair{Key: r.key.Peek(), Value: r.val.Peek()})
+	}
+	a.queryOut.Set(escape.BuildQuery(a.queryBase, pairs))
+}
+
+func (a *App) addQueryRow() {
+	a.queryRows = append(a.queryRows, queryRow{key: mgo.NewSignal(""), val: mgo.NewSignal("")})
+	a.queryRev.Set(a.queryRev.Peek() + 1)
+	a.syncQuery()
+}
+
+func (a *App) deleteQueryRow(idx int) {
+	if idx < 0 || idx >= len(a.queryRows) {
+		return
+	}
+	a.queryRows = append(a.queryRows[:idx], a.queryRows[idx+1:]...)
+	a.queryRev.Set(a.queryRev.Peek() + 1)
+	a.syncQuery()
+}
+
+// pickImageDataURI 选择图片并生成 data URI。
+func (a *App) pickImageDataURI() {
+	platform.PickFileData(a.t("escape.image_uri"),
+		[]platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "svg"}}},
+		func(name string, data []byte, err error) {
+			if err != nil {
+				a.escErr.Set(a.errText(err))
+				return
+			}
+			if len(data) == 0 {
+				return
+			}
+			a.escErr.Set("")
+			a.lastEscOp = ""
+			a.escOut.Set(escape.ImageDataURI(name, data))
+			a.pushHistory("escape", name)
+		})
 }
 
 func (a *App) runEscape(op string) {

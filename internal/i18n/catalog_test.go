@@ -34,7 +34,7 @@ func TestCatalogsAligned(t *testing.T) {
 // TestAllCodeKeysExist 扫描源码中用到的 key 字面量，确认两种语言都有译文。
 func TestAllCodeKeysExist(t *testing.T) {
 	root, _ := filepath.Abs("../..")
-	prefixes := []string{"common", "group", "tool", "detect", "home", "json", "escape", "time", "hash", "strength", "regex", "diff", "convert", "naming", "net", "qr", "jwt", "recipe", "mock", "compose", "image", "shot", "cli", "err"}
+	prefixes := []string{"common", "group", "tool", "detect", "home", "json", "escape", "time", "hash", "strength", "regex", "diff", "convert", "naming", "net", "qr", "jwt", "recipe", "mock", "compose", "image", "shot", "cli", "schema", "err"}
 	keyRe := regexp.MustCompile(`^(` + strings.Join(prefixes, "|") + `)\.[a-z0-9_]+(\.[a-z0-9_]+)*$`)
 	skipDirs := map[string]bool{"qrcodegen": true, "dist": true, "node_modules": true}
 	seen := map[string]string{}

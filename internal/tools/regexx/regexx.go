@@ -65,6 +65,22 @@ func Find(pattern, input string) (Result, error) {
 	return res, nil
 }
 
+// FindOpt 按引擎选择匹配：pcre 为 true 时使用 PCRE 兼容引擎（支持前后瞻/反向引用）。
+func FindOpt(pattern, input string, pcre bool) (Result, error) {
+	if pcre {
+		return FindPCRE(pattern, input)
+	}
+	return Find(pattern, input)
+}
+
+// ReplaceOpt 按引擎选择替换：pcre 为 true 时使用 PCRE 兼容引擎。
+func ReplaceOpt(pattern, input, replacement string, pcre bool) (string, error) {
+	if pcre {
+		return ReplacePCRE(pattern, input, replacement)
+	}
+	return Replace(pattern, input, replacement)
+}
+
 // Replace 用 replacement 替换全部匹配；replacement 支持 $1、${name} 语法。
 func Replace(pattern, input, replacement string) (string, error) {
 	if pattern == "" {

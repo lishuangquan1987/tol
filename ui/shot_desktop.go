@@ -9,20 +9,26 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"path/filepath"
+	"strings"
 
 	mygo "github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
-	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/shotx"
 )
 
-const shotToolbarH = 84
-
 var shotColors = []string{"#ff3b30", "#ffcc00", "#2f80ed", "#34c759", "#ffffff", "#000000"}
+
+// shotDisplay 是覆盖层所在显示器的屏幕几何（DIP）。
+type shotDisplay struct {
+	X, Y          int
+	Width, Height int
+	Scale         float64
+}
 
 type shotEditor struct {
 	app      *App
@@ -33,15 +39,22 @@ type shotEditor struct {
 	imgH     int
 	dispW    int
 	dispH    int
-	sel      [4]float64 // x1,y1,x2,y2（图像像素坐标）
+	scaleX   float64 // 物理像素 / DIP（水平方向，由抓取图像实际尺寸反推）
+	scaleY   float64 // 物理像素 / DIP（垂直方向）
+	sel      [4]float64
 	hasSel   bool
+	hoverX   float64
+	hoverY   float64
 	tool     string
 	color    string
 	width    float64
 	anns     []shotx.Annotation
 	redo     []shotx.Annotation
 	active   *shotx.Annotation
-	dragging int // 0 无 / 1 框选 / 2 标注
+	dragging int // 0 无 / 1 框选 / 2 标注 / 3 移动选区
+	moveFrom [4]float64
+	dragX    float64
+	dragY    float64
 	rev      *mgo.Signal[int]
 	status   *mgo.Signal[string]
 	text     *mgo.Signal[string]
@@ -50,10 +63,31 @@ type shotEditor struct {
 func (a *App) startShot() {
 	a.shotErr.Set("")
 	a.shotMsg.Set("")
+	if a.shotOpen {
+		return
+	}
+	a.shotOpen = true
+	// 抓取光标所在显示器；Bounds 为 DIP 屏幕坐标，可含负坐标（多屏虚拟桌面）。
+	cursor := mygo.Screen.CursorScreenPoint()
+	disp := mygo.Screen.DisplayNearestPoint(cursor)
+	sd := shotDisplay{Scale: disp.ScaleFactor}
+	if disp.Bounds.Width > 0 && disp.Bounds.Height > 0 {
+		sd.X, sd.Y = disp.Bounds.X, disp.Bounds.Y
+		sd.Width, sd.Height = disp.Bounds.Width, disp.Bounds.Height
+	}
+	target := platform.DisplayTarget{
+		Label:  disp.Label,
+		X:      sd.X,
+		Y:      sd.Y,
+		Width:  sd.Width,
+		Height: sd.Height,
+		Scale:  sd.Scale,
+	}
 	go func() {
-		data, err := platform.CaptureScreen()
+		data, err := platform.CaptureScreenAt(target)
 		if err != nil {
 			mygo.RunOnMain(func() {
+				a.shotOpen = false
 				if errors.Is(err, platform.ErrCaptureBackend) {
 					a.shotErr.Set(a.t("shot.wayland"))
 				} else {
@@ -64,26 +98,45 @@ func (a *App) startShot() {
 		}
 		img, err := png.Decode(bytes.NewReader(data))
 		if err != nil {
-			mygo.RunOnMain(func() { a.shotErr.Set(a.t("shot.capture_failed", err)) })
+			mygo.RunOnMain(func() {
+				a.shotOpen = false
+				a.shotErr.Set(a.t("shot.capture_failed", err))
+			})
 			return
 		}
-		mygo.RunOnMain(func() { a.openShotWindow(img) })
+		mygo.RunOnMain(func() { a.openShotWindow(img, sd) })
 	}()
 }
 
-func (a *App) openShotWindow(img image.Image) {
-	disp := mygo.Screen.PrimaryDisplay()
-	w, h := int(disp.Bounds.Width), int(disp.Bounds.Height)
-	if w <= 0 || h <= 0 {
-		w, h = img.Bounds().Dx(), img.Bounds().Dy()
+func (a *App) openShotWindow(img image.Image, sd shotDisplay) {
+	imgW, imgH := img.Bounds().Dx(), img.Bounds().Dy()
+	if sd.Width <= 0 || sd.Height <= 0 {
+		sd.X, sd.Y = 0, 0
+		sd.Width, sd.Height = imgW, imgH
+	}
+	if sd.Scale <= 0 {
+		sd.Scale = 1
+	}
+	// 由实际抓取图像的像素尺寸反推缩放系数，非整数缩放（125% / 150%）也能 1:1 对齐。
+	scaleX := float64(imgW) / float64(sd.Width)
+	scaleY := float64(imgH) / float64(sd.Height)
+	if scaleX <= 0 {
+		scaleX = 1
+	}
+	if scaleY <= 0 {
+		scaleY = 1
 	}
 	ed := &shotEditor{
 		app:    a,
 		img:    img,
-		imgW:   img.Bounds().Dx(),
-		imgH:   img.Bounds().Dy(),
-		dispW:  w,
-		dispH:  h,
+		imgW:   imgW,
+		imgH:   imgH,
+		dispW:  sd.Width,
+		dispH:  sd.Height,
+		scaleX: scaleX,
+		scaleY: scaleY,
+		hoverX: -1,
+		hoverY: -1,
 		tool:   "rect",
 		color:  shotColors[0],
 		width:  3,
@@ -92,39 +145,280 @@ func (a *App) openShotWindow(img image.Image) {
 		text:   mgo.NewSignal("TOL"),
 	}
 	ed.bm = mgo.NewBitmap(img)
+	pos := mygo.Point{X: sd.X, Y: sd.Y}
 	win := mygo.NewWindow(mygo.WindowOptions{
-		Title:       "TOL Screenshot",
-		Width:       w,
-		Height:      h,
-		Frameless:   true,
-		AlwaysOnTop: true,
-		FullScreen:  true,
-		Content:     mgo.View(ed.view),
+		Title:         "TOL Screenshot",
+		Width:         sd.Width,
+		Height:        sd.Height,
+		Position:      &pos,
+		Frameless:     true,
+		AlwaysOnTop:   true,
+		DisableResize: true,
+		DisableMove:   true,
+		DisableShadow: true,
+		Content:       mgo.View(ed.view),
 	})
 	ed.win = win
+	a.shotOpen = true
 	win.Focus()
 }
 
-func (ed *shotEditor) redraw() { ed.rev.Set(ed.rev.Get() + 1) }
+func (ed *shotEditor) redraw() {
+	if ed.rev != nil {
+		ed.rev.Set(ed.rev.Get() + 1)
+	}
+}
 
 func (ed *shotEditor) close() {
 	if ed.win != nil {
-		ed.win.Close()
+		w := ed.win
+		ed.win = nil
+		w.Close()
 	}
+	ed.app.shotOpen = false
 }
 
-func (ed *shotEditor) canvasSize() (float32, float32) {
-	cw := float32(ed.dispW)
-	ch := float32(ed.dispH - shotToolbarH)
-	if ch <= 0 {
-		ch = 1
-	}
-	return cw, ch
-}
-
+// toImg 把画布内指针坐标（DIP）换算成源图像像素坐标，并限制在图像范围内。
 func (ed *shotEditor) toImg(x, y float32) (float64, float64) {
-	cw, ch := ed.canvasSize()
-	return float64(x) * float64(ed.imgW) / float64(cw), float64(y) * float64(ed.imgH) / float64(ch)
+	ix := float64(x) * ed.scaleX
+	iy := float64(y) * ed.scaleY
+	ix = clamp64(ix, 0, float64(ed.imgW))
+	iy = clamp64(iy, 0, float64(ed.imgH))
+	return ix, iy
+}
+
+func (ed *shotEditor) selRect() (float64, float64, float64, float64) {
+	x1, x2 := minf64(ed.sel[0], ed.sel[2]), maxf64(ed.sel[0], ed.sel[2])
+	y1, y2 := minf64(ed.sel[1], ed.sel[3]), maxf64(ed.sel[1], ed.sel[3])
+	return x1, y1, x2, y2
+}
+
+func (ed *shotEditor) beginSelect(x, y float64) {
+	ed.hasSel = false
+	ed.dragging = 1
+	ed.sel = [4]float64{x, y, x, y}
+	ed.redraw()
+}
+
+// snapSel 把选区对齐到整数物理像素并规范顺序；过小的选区视为无效。
+func (ed *shotEditor) snapSel() {
+	x1, y1, x2, y2 := ed.selRect()
+	x1 = clamp64(math.Round(x1), 0, float64(ed.imgW))
+	x2 = clamp64(math.Round(x2), 0, float64(ed.imgW))
+	y1 = clamp64(math.Round(y1), 0, float64(ed.imgH))
+	y2 = clamp64(math.Round(y2), 0, float64(ed.imgH))
+	if x2 < x1 {
+		x1, x2 = x2, x1
+	}
+	if y2 < y1 {
+		y1, y2 = y2, y1
+	}
+	ed.sel = [4]float64{x1, y1, x2, y2}
+	ed.hasSel = (x2-x1) >= 4 && (y2-y1) >= 4
+}
+
+// squareEnd 让 (x,y) 相对于 (ax,ay) 构成正方形（Shift 等比）；自动限制在图像范围内保持正方形。
+func (ed *shotEditor) squareEnd(ax, ay, x, y float64) (float64, float64) {
+	dx, dy := x-ax, y-ay
+	d := math.Max(math.Abs(dx), math.Abs(dy))
+	sx, sy := 1.0, 1.0
+	if dx < 0 || (dx == 0 && dy < 0) {
+		sx = -1
+	}
+	if dy < 0 || (dy == 0 && dx < 0) {
+		sy = -1
+	}
+	maxDx := float64(ed.imgW) - ax
+	if sx < 0 {
+		maxDx = ax
+	}
+	maxDy := float64(ed.imgH) - ay
+	if sy < 0 {
+		maxDy = ay
+	}
+	d = math.Min(d, math.Min(maxDx, maxDy))
+	return ax + d*sx, ay + d*sy
+}
+
+// snapAngle45 把箭头方向吸附到 45° 的整数倍。
+func snapAngle45(ax, ay, x, y float64) (float64, float64) {
+	dx, dy := x-ax, y-ay
+	d := math.Hypot(dx, dy)
+	step := math.Pi / 4
+	ang := math.Round(math.Atan2(dy, dx)/step) * step
+	return ax + d*math.Cos(ang), ay + d*math.Sin(ang)
+}
+
+func nextNumber(anns []shotx.Annotation) int {
+	n := 1
+	for _, an := range anns {
+		if an.Tool == "number" {
+			n++
+		}
+	}
+	return n
+}
+
+func (ed *shotEditor) nudge(dx, dy float64) {
+	if !ed.hasSel || ed.dragging != 0 {
+		return
+	}
+	x1, y1, x2, y2 := ed.selRect()
+	w, h := x2-x1, y2-y1
+	maxX := math.Max(0, float64(ed.imgW)-w)
+	maxY := math.Max(0, float64(ed.imgH)-h)
+	nx := clamp64(x1+dx, 0, maxX)
+	ny := clamp64(y1+dy, 0, maxY)
+	ed.sel = [4]float64{nx, ny, nx + w, ny + h}
+	ed.redraw()
+}
+
+func (ed *shotEditor) press(x, y float64, clicks int) {
+	if clicks >= 2 && ed.hasSel {
+		ed.confirm(false)
+		return
+	}
+	if !ed.hasSel {
+		ed.beginSelect(x, y)
+		return
+	}
+	x1, y1, x2, y2 := ed.selRect()
+	inside := x >= x1 && x <= x2 && y >= y1 && y <= y2
+	if !inside {
+		ed.beginSelect(x, y)
+		return
+	}
+	switch ed.tool {
+	case "select":
+		ed.dragging = 3
+		ed.moveFrom = [4]float64{x1, y1, x2, y2}
+		ed.dragX, ed.dragY = x, y
+	case "number":
+		ed.anns = append(ed.anns, shotx.Annotation{
+			Tool: "number", X1: x, Y1: y, Number: nextNumber(ed.anns),
+			Color: ed.color, Width: ed.width,
+		})
+		ed.redo = nil
+		ed.redraw()
+	case "text":
+		txt := strings.TrimSpace(ed.text.Peek())
+		if txt == "" {
+			txt = "TEXT"
+		}
+		ed.anns = append(ed.anns, shotx.Annotation{
+			Tool: "text", X1: x, Y1: y, Text: txt, Color: ed.color, Width: ed.width,
+		})
+		ed.redo = nil
+		ed.redraw()
+	default:
+		ed.dragging = 2
+		ed.active = &shotx.Annotation{
+			Tool: ed.tool, X1: x, Y1: y, X2: x, Y2: y,
+			Color: ed.color, Width: ed.width,
+		}
+		if ed.tool == "pen" {
+			ed.active.Points = [][2]float64{{x, y}}
+		}
+		ed.redraw()
+	}
+}
+
+func (ed *shotEditor) move(x, y float64, shift bool) {
+	ed.hoverX, ed.hoverY = x, y
+	switch ed.dragging {
+	case 0:
+		ed.redraw()
+	case 1:
+		ax, ay := ed.sel[0], ed.sel[1]
+		if shift {
+			x, y = ed.squareEnd(ax, ay, x, y)
+		}
+		ed.sel[2], ed.sel[3] = x, y
+		ed.redraw()
+	case 2:
+		if ed.active == nil {
+			return
+		}
+		if shift {
+			switch ed.active.Tool {
+			case "rect", "ellipse":
+				x, y = ed.squareEnd(ed.active.X1, ed.active.Y1, x, y)
+			case "arrow":
+				x, y = snapAngle45(ed.active.X1, ed.active.Y1, x, y)
+				x = clamp64(x, 0, float64(ed.imgW))
+				y = clamp64(y, 0, float64(ed.imgH))
+			}
+		}
+		ed.active.X2, ed.active.Y2 = x, y
+		if ed.active.Tool == "pen" {
+			ed.active.Points = append(ed.active.Points, [2]float64{x, y})
+		}
+		ed.redraw()
+	case 3:
+		dx, dy := x-ed.dragX, y-ed.dragY
+		x1, y1, x2, y2 := ed.moveFrom[0], ed.moveFrom[1], ed.moveFrom[2], ed.moveFrom[3]
+		w, h := x2-x1, y2-y1
+		nx := clamp64(x1+dx, 0, math.Max(0, float64(ed.imgW)-w))
+		ny := clamp64(y1+dy, 0, math.Max(0, float64(ed.imgH)-h))
+		ed.sel = [4]float64{nx, ny, nx + w, ny + h}
+		ed.redraw()
+	}
+}
+
+func (ed *shotEditor) release(x, y float64, shift bool) {
+	switch ed.dragging {
+	case 1:
+		if shift {
+			ax, ay := ed.sel[0], ed.sel[1]
+			x, y = ed.squareEnd(ax, ay, x, y)
+		}
+		ed.sel[2], ed.sel[3] = x, y
+		ed.dragging = 0
+		ed.snapSel()
+		ed.redraw()
+	case 2:
+		ed.dragging = 0
+		if ed.active == nil {
+			return
+		}
+		if shift {
+			switch ed.active.Tool {
+			case "rect", "ellipse":
+				x, y = ed.squareEnd(ed.active.X1, ed.active.Y1, x, y)
+			case "arrow":
+				x, y = snapAngle45(ed.active.X1, ed.active.Y1, x, y)
+				x = clamp64(x, 0, float64(ed.imgW))
+				y = clamp64(y, 0, float64(ed.imgH))
+			}
+		}
+		ed.active.X2, ed.active.Y2 = x, y
+		if ed.active.Tool == "pen" {
+			ed.active.Points = append(ed.active.Points, [2]float64{x, y})
+		}
+		if ed.active.Tool == "pen" {
+			if len(ed.active.Points) < 2 {
+				ed.active = nil
+				ed.redraw()
+				return
+			}
+		} else {
+			x1, x2 := minf64(ed.active.X1, ed.active.X2), maxf64(ed.active.X1, ed.active.X2)
+			y1, y2 := minf64(ed.active.Y1, ed.active.Y2), maxf64(ed.active.Y1, ed.active.Y2)
+			if (x2-x1) < 2 && (y2-y1) < 2 {
+				ed.active = nil
+				ed.redraw()
+				return
+			}
+		}
+		ed.anns = append(ed.anns, *ed.active)
+		ed.redo = nil
+		ed.active = nil
+		ed.redraw()
+	case 3:
+		ed.dragging = 0
+		ed.snapSel()
+		ed.redraw()
+	}
 }
 
 func (ed *shotEditor) view() {
@@ -136,101 +430,71 @@ func (ed *shotEditor) view() {
 	mgo.Shortcut(mgo.Cmd, mgo.KeyS, func() { ed.confirm(true) })
 	mgo.Shortcut(mgo.Cmd, mgo.KeyZ, ed.undo)
 	mgo.Shortcut(mgo.Cmd|mgo.Shift, mgo.KeyZ, ed.redoLast)
+	for _, n := range []struct {
+		key    mgo.Key
+		dx, dy float64
+	}{
+		{mgo.KeyLeft, -1, 0},
+		{mgo.KeyRight, 1, 0},
+		{mgo.KeyUp, 0, -1},
+		{mgo.KeyDown, 0, 1},
+	} {
+		n := n
+		mgo.Shortcut(0, n.key, func() { ed.nudge(n.dx, n.dy) })
+		mgo.Shortcut(mgo.Shift, n.key, func() { ed.nudge(n.dx*10, n.dy*10) })
+	}
 
-	root := mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(18, 18, 18)))
+	root := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(18, 18, 18)))
 	root.Children(func() {
-		// 工具栏
-		bar := mgo.Column().Style(s.Width(s.Fill), s.Height(t.Space(shotToolbarH)), s.Background(s.RGB(28, 28, 30)), s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(1)))
-		bar.Children(func() {
-			row1 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Align(s.Center), s.Wrap(true))
-			row1.Children(func() {
-				toolBtn := func(id, label string) {
-					opts := []ant.ControlOption{ant.OnClick(func() {
-						ed.tool = id
-						ed.redraw()
-					})}
-					if ed.tool == id {
-						opts = append(opts, ant.Primary())
-					} else {
-						opts = append(opts, ant.ButtonText())
-					}
-					ant.Button(label, opts...)
-				}
-				toolBtn("select", tr("recipe.op.text_trim"))
-				toolBtn("rect", "□ "+tr("shot.title"))
-				toolBtn("ellipse", "○")
-				toolBtn("arrow", "→")
-				toolBtn("pen", "✎")
-				toolBtn("mosaic", "▦")
-				toolBtn("number", "①")
-				toolBtn("text", "A")
-				ant.TextInput(ed.text, ant.AriaLabel("text"), ant.Placeholder("TEXT"))
-				for _, col := range shotColors {
-					col := col
-					ant.Button("■", ant.OnClick(func() {
-						ed.color = col
-						ed.redraw()
-					}))
-				}
-				ant.Button("1", ant.ButtonText(), ant.OnClick(func() { ed.width = 2; ed.redraw() }))
-				ant.Button("3", ant.ButtonText(), ant.OnClick(func() { ed.width = 3; ed.redraw() }))
-				ant.Button("6", ant.ButtonText(), ant.OnClick(func() { ed.width = 6; ed.redraw() }))
-			})
-			row2 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true))
-			row2.Children(func() {
-				ant.Button("↶ "+tr("common.clear"), ant.ButtonText(), ant.OnClick(ed.undo))
-				ant.Button("↷", ant.ButtonText(), ant.OnClick(ed.redoLast))
-				ant.Button(tr("qr.decode_btn"), ant.ButtonText(), ant.OnClick(func() { ed.confirm(false) }))
-				ant.Button(tr("image.save"), ant.ButtonText(), ant.OnClick(func() { ed.confirm(true) }))
-				ant.Button("Esc", ant.ButtonText(), ant.OnClick(ed.close))
-				mgo.Dynamic(func() {
-					if st := ed.status.Get(); st != "" {
-						ant.Paragraph(st, ant.TextStrong())
-					}
-				})
-			})
-		})
-
-		// 画布
-		canvas := mgo.Box().Style(s.Width(s.Fill), s.Grow(1), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)))
+		// 画布铺满整个覆盖层（图像按 1:1 物理像素显示），工具栏浮在上方。
+		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)))
 		canvas.Draw(func(p *mgo.Painter, r mgo.Rect) {
 			_ = ed.rev.Peek()
 			p.Image(ed.bm, r, mgo.FillBox)
-			sx := r.W / float32(ed.imgW)
-			sy := r.H / float32(ed.imgH)
+			scale := float32(ed.scaleX)
+			if scale <= 0 {
+				scale = 1
+			}
 			pos := func(x, y float64) (float32, float32) {
-				return r.X + float32(x)*sx, r.Y + float32(y)*sy
+				return r.X + float32(x)/scale, r.Y + float32(y)/float32(ed.scaleY)
 			}
 			dark := s.RGBA(0, 0, 0, 0.5)
 			if !ed.hasSel {
 				p.Fill(r, dark, 0)
 			} else {
-				x1, y1 := pos(ed.sel[0], ed.sel[1])
-				x2, y2 := pos(ed.sel[2], ed.sel[3])
-				if x2 < x1 {
-					x1, x2 = x2, x1
-				}
-				if y2 < y1 {
-					y1, y2 = y2, y1
-				}
-				p.Fill(mgo.Rect{X: r.X, Y: r.Y, W: r.W, H: y1 - r.Y}, dark, 0)
-				p.Fill(mgo.Rect{X: r.X, Y: y2, W: r.W, H: r.Y + r.H - y2}, dark, 0)
-				p.Fill(mgo.Rect{X: r.X, Y: y1, W: x1 - r.X, H: y2 - y1}, dark, 0)
-				p.Fill(mgo.Rect{X: x2, Y: y1, W: r.X + r.W - x2, H: y2 - y1}, dark, 0)
+				x1, y1, x2, y2 := ed.selRect()
+				dx1, dy1 := pos(x1, y1)
+				dx2, dy2 := pos(x2, y2)
+				p.Fill(mgo.Rect{X: r.X, Y: r.Y, W: r.W, H: dy1 - r.Y}, dark, 0)
+				p.Fill(mgo.Rect{X: r.X, Y: dy2, W: r.W, H: r.Y + r.H - dy2}, dark, 0)
+				p.Fill(mgo.Rect{X: r.X, Y: dy1, W: dx1 - r.X, H: dy2 - dy1}, dark, 0)
+				p.Fill(mgo.Rect{X: dx2, Y: dy1, W: r.X + r.W - dx2, H: dy2 - dy1}, dark, 0)
 				accent := s.RGB(0, 174, 255)
-				p.Border(mgo.Rect{X: x1, Y: y1, W: x2 - x1, H: y2 - y1}, accent, 2, 0)
-				// 尺寸提示
-				label := fmt.Sprintf("%d x %d", int(math.Round((ed.sel[2] - ed.sel[0]))), int(math.Round(ed.sel[3]-ed.sel[1])))
-				if ed.sel[2] < ed.sel[0] {
-					label = fmt.Sprintf("%d x %d", int(math.Round(ed.sel[0]-ed.sel[2])), int(math.Round(ed.sel[1]-ed.sel[3])))
+				p.Border(mgo.Rect{X: dx1, Y: dy1, W: dx2 - dx1, H: dy2 - dy1}, accent, 2, 0)
+				// 尺寸提示（物理像素）
+				label := fmt.Sprintf("%d × %d", int(math.Round(x2-x1)), int(math.Round(y2-y1)))
+				layout := p.ShapeText(label, s.FontSize(13), 0)
+				lx := dx1
+				ly := dy1 - layout.Height - 10
+				if ly < r.Y+4 {
+					ly = dy1 + 8
 				}
-				_ = label
+				lx = clampf(lx, r.X+4, r.X+r.W-layout.Width-16)
+				p.Fill(mgo.Rect{X: lx - 6, Y: ly - 4, W: layout.Width + 12, H: layout.Height + 8}, s.RGBA(0, 0, 0, 0.78), 4)
+				p.Text(layout, lx, ly, s.RGB(255, 255, 255))
+			}
+			// 十字辅助线：未框选或正在框选时跟随指针
+			if (!ed.hasSel || ed.dragging == 1) && ed.hoverX >= 0 {
+				hx, hy := pos(ed.hoverX, ed.hoverY)
+				guide := s.RGBA(255, 255, 255, 0.55)
+				p.Fill(mgo.Rect{X: hx, Y: r.Y, W: 1, H: r.H}, guide, 0)
+				p.Fill(mgo.Rect{X: r.X, Y: hy, W: r.W, H: 1}, guide, 0)
 			}
 			draw := func(an shotx.Annotation) {
 				col := shotxColor(an.Color)
 				x1, y1 := pos(an.X1, an.Y1)
 				x2, y2 := pos(an.X2, an.Y2)
-				w := float32(math.Max(1, an.Width*float64(sx)))
+				w := float32(math.Max(1, an.Width*float64(scale)))
 				switch an.Tool {
 				case "rect":
 					p.Border(mgo.Rect{X: minf(x1, x2), Y: minf(y1, y2), W: absf(x2 - x1), H: absf(y2 - y1)}, col, w, 0)
@@ -259,12 +523,23 @@ func (ed *shotEditor) view() {
 						strokeSeg(p, ax, ay, bx, by, w, col)
 					}
 				case "mosaic":
-					p.Border(mgo.Rect{X: minf(x1, x2), Y: minf(y1, y2), W: absf(x2 - x1), H: absf(y2 - y1)}, col, 1, 0)
+					ed.drawMosaicCanvas(p, r, an, pos)
 				case "number":
-					rr := float32(math.Max(10, an.Width*4))
-					p.Fill(mgo.Rect{X: x1 - rr, Y: y1 - rr, W: rr * 2, H: rr * 2}, col, rr)
+					rImg := math.Max(10, an.Width*4)
+					radDIP := float32(rImg / ed.scaleX)
+					p.Fill(mgo.Rect{X: x1 - radDIP, Y: y1 - radDIP, W: radDIP * 2, H: radDIP * 2}, col, radDIP)
+					num := fmt.Sprintf("%d", an.Number)
+					sizeDIP := float32(math.Max(10, rImg*1.15) / ed.scaleX)
+					layout := p.ShapeText(num, s.FontSize(sizeDIP), 0)
+					p.Text(layout, x1-layout.Width/2, y1-layout.Height/2, s.RGB(255, 255, 255))
 				case "text":
-					p.Fill(mgo.Rect{X: x1, Y: y1, W: float32(len(an.Text)) * 8 * sx, H: 14 * sy}, col, 0)
+					sizeDIP := float32(shotx.TextFontSize(an.Width) / ed.scaleX)
+					if sizeDIP < 9 {
+						sizeDIP = 9
+					}
+					layout := p.ShapeText(an.Text, s.FontSize(sizeDIP), 0)
+					p.Text(layout, x1+1.5, y1+1.5, s.RGBA(0, 0, 0, 0.6))
+					p.Text(layout, x1, y1, col)
 				}
 			}
 			for _, an := range ed.anns {
@@ -276,101 +551,103 @@ func (ed *shotEditor) view() {
 		})
 		canvas.OnPointer(func(ev mgo.PointerEvent) {
 			x, y := ed.toImg(ev.X, ev.Y)
+			shift := ev.Mods&mgo.Shift != 0
 			switch ev.Kind {
 			case mgo.PointerPress:
 				if ev.Button != 0 {
 					return
 				}
-				if !ed.hasSel {
-					ed.dragging = 1
-					ed.sel = [4]float64{x, y, x, y}
-					ed.rev.Set(ed.rev.Get() + 1)
-					return
-				}
-				if ev.Clicks >= 2 {
-					ed.confirm(false)
-					return
-				}
-				if ed.tool == "select" {
-					return
-				}
-				if ed.tool == "number" {
-					ed.anns = append(ed.anns, shotx.Annotation{Tool: "number", X1: x, Y1: y, Number: len(ed.anns) + 1, Color: ed.color, Width: ed.width})
-					ed.redo = nil
-					ed.rev.Set(ed.rev.Get() + 1)
-					return
-				}
-				if ed.tool == "text" {
-					txt := ed.text.Peek()
-					if txt == "" {
-						txt = "TEXT"
-					}
-					ed.anns = append(ed.anns, shotx.Annotation{Tool: "text", X1: x, Y1: y, Text: txt, Color: ed.color, Width: 2})
-					ed.redo = nil
-					ed.rev.Set(ed.rev.Get() + 1)
-					return
-				}
-				ed.dragging = 2
-				ed.active = &shotx.Annotation{Tool: ed.tool, X1: x, Y1: y, X2: x, Y2: y, Color: ed.color, Width: ed.width}
-				if ed.tool == "pen" {
-					ed.active.Points = [][2]float64{{x, y}}
-				}
-				ed.rev.Set(ed.rev.Get() + 1)
+				ed.hoverX, ed.hoverY = x, y
+				ed.press(x, y, ev.Clicks)
 			case mgo.PointerMove:
-				switch ed.dragging {
-				case 1:
-					ed.sel[2], ed.sel[3] = x, y
-					ed.rev.Set(ed.rev.Get() + 1)
-				case 2:
-					if ed.active != nil {
-						ed.active.X2, ed.active.Y2 = x, y
-						if ed.active.Tool == "pen" {
-							ed.active.Points = append(ed.active.Points, [2]float64{x, y})
-						}
-						ed.rev.Set(ed.rev.Get() + 1)
-					}
-				}
+				ed.move(x, y, shift)
 			case mgo.PointerRelease:
-				switch ed.dragging {
-				case 1:
-					ed.dragging = 0
-					ed.sel[2], ed.sel[3] = x, y
-					x1, x2 := minf64(ed.sel[0], ed.sel[2]), maxf64(ed.sel[0], ed.sel[2])
-					y1, y2 := minf64(ed.sel[1], ed.sel[3]), maxf64(ed.sel[1], ed.sel[3])
-					ed.sel = [4]float64{x1, y1, x2, y2}
-					if x2-x1 < 4 || y2-y1 < 4 {
-						ed.hasSel = false
-					} else {
-						ed.hasSel = true
-					}
-					ed.rev.Set(ed.rev.Get() + 1)
-				case 2:
-					ed.dragging = 0
-					if ed.active != nil {
-						x1, x2 := minf64(ed.active.X1, ed.active.X2), maxf64(ed.active.X1, ed.active.X2)
-						y1, y2 := minf64(ed.active.Y1, ed.active.Y2), maxf64(ed.active.Y1, ed.active.Y2)
-						keep := true
-						switch ed.active.Tool {
-						case "pen":
-							keep = len(ed.active.Points) > 1
-						case "number":
-							keep = true
-						default:
-							keep = (x2-x1) >= 2 || (y2-y1) >= 2
-						}
-						if keep {
-							ed.anns = append(ed.anns, *ed.active)
-							ed.redo = nil
-						}
-						ed.active = nil
-						ed.rev.Set(ed.rev.Get() + 1)
-					}
+				if ev.Button != 0 {
+					return
 				}
+				ed.release(x, y, shift)
 			}
 		})
 		mgo.Effect(func() {
 			ed.rev.Get()
 			canvas.Repaint()
+		})
+
+		// 浮动工具栏（两行，自动换行）
+		bar := mgo.Column().Style(
+			s.Position(s.Absolute),
+			s.Top(t.Space(8)),
+			s.Left(t.Space(8)),
+			s.Right(t.Space(8)),
+			s.Background(s.RGB(28, 28, 30)),
+			s.Radius(8),
+			s.Padding(t.Space(1), t.Space(2)),
+			s.Gap(t.Space(1)),
+		)
+		bar.Children(func() {
+			row1 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Align(s.Center), s.Wrap(true))
+			row1.Children(func() {
+				toolBtn := func(id, label string) {
+					opts := []ant.ControlOption{ant.OnClick(func() {
+						ed.tool = id
+						ed.redraw()
+					})}
+					if ed.tool == id {
+						opts = append(opts, ant.Primary())
+					} else {
+						opts = append(opts, ant.ButtonText())
+					}
+					ant.Button(label, opts...)
+				}
+				toolBtn("select", "✥ "+tr("shot.tool.select"))
+				toolBtn("rect", "□ "+tr("shot.tool.rect"))
+				toolBtn("ellipse", "○ "+tr("shot.tool.ellipse"))
+				toolBtn("arrow", "→ "+tr("shot.tool.arrow"))
+				toolBtn("pen", "✎ "+tr("shot.tool.pen"))
+				toolBtn("mosaic", "▦ "+tr("shot.tool.mosaic"))
+				toolBtn("number", "① "+tr("shot.tool.number"))
+				toolBtn("text", "A "+tr("shot.tool.text"))
+				ant.TextInput(ed.text, ant.AriaLabel(tr("shot.tool.text")), ant.Placeholder(tr("shot.text_placeholder")))
+				for _, col := range shotColors {
+					col := col
+					opts := []ant.ControlOption{ant.OnClick(func() {
+						ed.color = col
+						ed.redraw()
+					})}
+					if ed.color == col {
+						opts = append(opts, ant.Primary())
+					} else {
+						opts = append(opts, ant.ButtonText())
+					}
+					ant.Button("■", opts...)
+				}
+				widthBtn := func(label string, w float64) {
+					opts := []ant.ControlOption{ant.OnClick(func() { ed.width = w; ed.redraw() })}
+					if ed.width == w {
+						opts = append(opts, ant.Primary())
+					} else {
+						opts = append(opts, ant.ButtonText())
+					}
+					ant.Button(label, opts...)
+				}
+				widthBtn("1", 1)
+				widthBtn("3", 3)
+				widthBtn("6", 6)
+			})
+			row2 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true))
+			row2.Children(func() {
+				ant.Button("↶ "+tr("shot.tool.undo"), ant.ButtonText(), ant.OnClick(ed.undo))
+				ant.Button("↷ "+tr("shot.tool.redo"), ant.ButtonText(), ant.OnClick(ed.redoLast))
+				ant.Button(tr("shot.attach"), ant.ButtonText(), ant.OnClick(ed.attach))
+				ant.Button(tr("shot.copy"), ant.ButtonText(), ant.OnClick(func() { ed.confirm(false) }))
+				ant.Button(tr("image.save"), ant.ButtonText(), ant.OnClick(func() { ed.confirm(true) }))
+				ant.Button("Esc", ant.ButtonText(), ant.OnClick(ed.close))
+				mgo.Dynamic(func() {
+					if st := ed.status.Get(); st != "" {
+						ant.Paragraph(st, ant.TextStrong())
+					}
+				})
+			})
 		})
 	})
 }
@@ -378,6 +655,67 @@ func (ed *shotEditor) view() {
 func shotxColor(hex string) s.Color {
 	c := shotx.ParseColor(hex)
 	return s.RGB(c.R, c.G, c.B)
+}
+
+// drawMosaicCanvas 在覆盖层上按源图像像素实时绘制马赛克（与导出使用同一块大小）。
+func (ed *shotEditor) drawMosaicCanvas(p *mgo.Painter, r mgo.Rect, an shotx.Annotation, pos func(x, y float64) (float32, float32)) {
+	x1, y1 := minf64(an.X1, an.X2), minf64(an.Y1, an.Y2)
+	x2, y2 := maxf64(an.X1, an.X2), maxf64(an.Y1, an.Y2)
+	x1 = clamp64(x1, 0, float64(ed.imgW))
+	x2 = clamp64(x2, 0, float64(ed.imgW))
+	y1 = clamp64(y1, 0, float64(ed.imgH))
+	y2 = clamp64(y2, 0, float64(ed.imgH))
+	if x2 <= x1 || y2 <= y1 {
+		return
+	}
+	block := shotx.MosaicBlock(an.Width)
+	// 大选区时适当合并块，避免单帧绘制次数过多导致掉帧。
+	for {
+		cols := int(math.Ceil((x2 - x1) / float64(block)))
+		rows := int(math.Ceil((y2 - y1) / float64(block)))
+		if cols*rows <= 4000 {
+			break
+		}
+		block *= 2
+	}
+	for by := y1; by < y2; by += float64(block) {
+		ey := math.Min(by+float64(block), y2)
+		for bx := x1; bx < x2; bx += float64(block) {
+			ex := math.Min(bx+float64(block), x2)
+			var sr, sg, sb, n int
+			ystep := int(math.Ceil(ey - by))
+			if ystep > 4 {
+				ystep = int(math.Ceil((ey - by) / 4))
+			}
+			xstep := int(math.Ceil(ex - bx))
+			if xstep > 4 {
+				xstep = int(math.Ceil((ex - bx) / 4))
+			}
+			if xstep < 1 {
+				xstep = 1
+			}
+			if ystep < 1 {
+				ystep = 1
+			}
+			for y := int(by); y < int(ey); y += ystep {
+				for x := int(bx); x < int(ex); x += xstep {
+					cr, cg, cb, _ := ed.img.At(x, y).RGBA()
+					sr += int(cr >> 8)
+					sg += int(cg >> 8)
+					sb += int(cb >> 8)
+					n++
+				}
+			}
+			if n == 0 {
+				continue
+			}
+			col := s.RGB(uint8(sr/n), uint8(sg/n), uint8(sb/n))
+			ax, ay := pos(bx, by)
+			bx2, by2 := pos(ex, ey)
+			p.Fill(mgo.Rect{X: ax, Y: ay, W: bx2 - ax + 0.5, H: by2 - ay + 0.5}, col, 0)
+		}
+	}
+	_ = r
 }
 
 func strokeSeg(p *mgo.Painter, x1, y1, x2, y2, w float32, c s.Color) {
@@ -410,26 +748,45 @@ func (ed *shotEditor) redoLast() {
 	ed.redraw()
 }
 
-func (ed *shotEditor) confirm(save bool) {
+func (ed *shotEditor) composePNG() ([]byte, bool) {
 	if !ed.hasSel {
 		ed.status.Set(ed.app.t("shot.hint"))
-		return
+		return nil, false
 	}
+	x1, y1, x2, y2 := ed.selRect()
 	crop := shotx.Rect(
-		image.Pt(int(math.Round(ed.sel[0])), int(math.Round(ed.sel[1]))),
-		image.Pt(int(math.Round(ed.sel[2])), int(math.Round(ed.sel[3]))),
+		image.Pt(int(math.Round(x1)), int(math.Round(y1))),
+		image.Pt(int(math.Round(x2)), int(math.Round(y2))),
 	)
 	out := shotx.Compose(ed.img, crop, ed.anns)
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, out); err != nil {
 		ed.status.Set(ed.app.t("shot.capture_failed", err))
+		return nil, false
+	}
+	return buf.Bytes(), true
+}
+
+func (ed *shotEditor) confirm(save bool) {
+	data, ok := ed.composePNG()
+	if !ok {
 		return
 	}
-	data := buf.Bytes()
 	if save {
-		if _, err := platform.SaveFile(ed.app.t("common.save_result"), "screenshot.png", data); err != nil {
+		defaultPath := "screenshot.png"
+		if dir, ok := platform.StoreGet("shot.saveDir"); ok && dir != "" {
+			defaultPath = filepath.Join(dir, defaultPath)
+		}
+		saved, err := platform.SaveFile(ed.app.t("common.save_result"), defaultPath, data)
+		if err != nil {
 			ed.status.Set(ed.app.t("shot.capture_failed", err))
 			return
+		}
+		if saved == "" {
+			return // 用户取消保存，保持覆盖层
+		}
+		if dir := filepath.Dir(saved); dir != "" && dir != "." {
+			_ = platform.StoreSet("shot.saveDir", dir)
 		}
 		ed.app.shotMsg.Set(ed.app.t("shot.saved"))
 	} else {
@@ -442,7 +799,48 @@ func (ed *shotEditor) confirm(save bool) {
 	ed.close()
 }
 
-var _ = i18n.T
+// attach 把合成后的截图贴到 TOL 主窗口的图片工具中预览。
+func (ed *shotEditor) attach() {
+	data, ok := ed.composePNG()
+	if !ok {
+		return
+	}
+	ed.close()
+	ed.app.setImageBytes(data, "screenshot.png")
+	ed.app.navigate("image")
+	if ed.app.mainWin != nil {
+		ed.app.mainWin.Show()
+		ed.app.mainWin.Restore()
+		ed.app.mainWin.Focus()
+	}
+	ed.app.shotMsg.Set(ed.app.t("shot.pinned"))
+}
+
+func clamp64(v, lo, hi float64) float64 {
+	if hi < lo {
+		hi = lo
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func clampf(v, lo, hi float32) float32 {
+	if hi < lo {
+		hi = lo
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
 
 func minf(a, b float32) float32 {
 	if a < b {

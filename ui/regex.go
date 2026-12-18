@@ -50,6 +50,15 @@ func (a *App) regexPage() {
 			}))
 		})
 
+		mgo.Dynamic(func() {
+			ant.Checkbox(a.rePCRE, tr("regex.pcre"), ant.OnChange(a.rerunRegex))
+			if a.rePCRE.Get() {
+				ant.Paragraph(tr("regex.pcre_on_hint"), ant.TextSecondary())
+			} else {
+				ant.Paragraph(tr("regex.pcre_off_hint"), ant.TextSecondary())
+			}
+		})
+
 		ant.Card(tr("regex.presets_title"), func() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 				for _, p := range regexx.Presets {
@@ -80,9 +89,10 @@ func (a *App) runRegex(mode string) {
 	input := a.reInput.Peek()
 	a.lastRegex = mode
 	a.reErr.Set("")
+	pcre := a.rePCRE.Peek()
 	switch mode {
 	case "find":
-		res, err := regexx.Find(pattern, input)
+		res, err := regexx.FindOpt(pattern, input, pcre)
 		if err != nil {
 			a.reErr.Set(a.errText(err))
 			a.reOut.Set("")
@@ -109,7 +119,7 @@ func (a *App) runRegex(mode string) {
 		}
 		a.reOut.Set(strings.TrimRight(b.String(), "\n"))
 	case "replace":
-		out, err := regexx.Replace(pattern, input, a.reRepl.Peek())
+		out, err := regexx.ReplaceOpt(pattern, input, a.reRepl.Peek(), pcre)
 		if err != nil {
 			a.reErr.Set(a.errText(err))
 			a.reOut.Set("")
@@ -118,6 +128,18 @@ func (a *App) runRegex(mode string) {
 		a.reOut.Set(out)
 	}
 	a.pushHistory("regex", input)
+}
+
+func (a *App) rerunRegex() {
+	if a.lastRegex == "" {
+		return
+	}
+	if a.reOut.Peek() == "" && a.reErr.Peek() == "" {
+		return
+	}
+	a.suppressHis = true
+	a.runRegex(a.lastRegex)
+	a.suppressHis = false
 }
 
 func (a *App) genRegexCode(lang string) {

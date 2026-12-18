@@ -42,6 +42,21 @@ func (a *App) timePage() {
 
 		a.resultCard(tr("time.result_title"), a.timeOut)
 
+		ant.Card(tr("time.zone_card"), func() {
+			ant.Paragraph(tr("time.zone_hint"), ant.TextSecondary())
+			zones := timex.Zones()
+			a.inlineFieldRow(t, func() {
+				items := make([]ant.SelectItem[int], 0, len(zones))
+				for i, z := range zones {
+					items = append(items, ant.SelectItem[int]{Label: tr(z.NameKey), Value: i})
+				}
+				ant.SelectOf(a.timeZone, items, ant.AriaLabel(tr("time.zone_aria")))
+			}, func() {
+				ant.Button(tr("time.zone_btn"), ant.Primary(), ant.OnClick(a.runTimeZones))
+			})
+			a.resultCard(tr("time.zone_result"), a.timeZoneOut)
+		})
+
 		ant.Card(tr("time.snow_card"), func() {
 			a.inlineFieldRow(t, func() {
 				ant.TextInput(a.snowIn,
@@ -94,6 +109,42 @@ func (a *App) timePage() {
 			a.resultCard(tr("time.date_result"), a.dateOut)
 		})
 	})
+}
+
+// runTimeZones 把输入的时间（复用上方输入框）同时按 UTC、本地与所选时区列出。
+func (a *App) runTimeZones() {
+	in := strings.TrimSpace(a.timeIn.Peek())
+	if in == "" {
+		a.timeZoneOut.Set("")
+		return
+	}
+	zones := timex.Zones()
+	idx := a.timeZone.Peek()
+	if idx < 0 || idx >= len(zones) {
+		idx = 0
+	}
+	z := zones[idx]
+	loc, ok := timex.LoadZone(z.ID)
+	var b strings.Builder
+	for _, raw := range strings.Split(strings.ReplaceAll(in, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		parsed, _, err := timex.ParseLoose(line)
+		if err != nil {
+			fmt.Fprintf(&b, "%s  →  %s\n", line, a.errText(err))
+			continue
+		}
+		fmt.Fprintf(&b, "%s\n", line)
+		fmt.Fprintf(&b, "  UTC ｜ %s\n", parsed.UTC().Format("2006-01-02 15:04:05"))
+		fmt.Fprintf(&b, "  %s ｜ %s\n", a.t("time.zone_local", timex.LocalZoneID()), parsed.In(time.Local).Format("2006-01-02 15:04:05 MST"))
+		if ok {
+			fmt.Fprintf(&b, "  %s ｜ %s\n", a.t(z.NameKey), parsed.In(loc).Format("2006-01-02 15:04:05 MST"))
+		}
+	}
+	a.timeZoneOut.Set(strings.TrimRight(b.String(), "\n"))
+	a.pushHistory("time", in)
 }
 
 func (a *App) runTime() {

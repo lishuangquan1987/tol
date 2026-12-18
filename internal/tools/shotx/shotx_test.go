@@ -51,3 +51,60 @@ func TestParseColor(t *testing.T) {
 		t.Fatalf("fallback: %+v", c)
 	}
 }
+
+func TestMosaicStrengthAndChineseText(t *testing.T) {
+	if MosaicBlock(1) >= MosaicBlock(3) || MosaicBlock(3) >= MosaicBlock(6) {
+		t.Fatalf("mosaic blocks should grow with width: %d %d %d", MosaicBlock(1), MosaicBlock(3), MosaicBlock(6))
+	}
+	if TextFontSize(1) >= TextFontSize(3) || TextFontSize(3) >= TextFontSize(6) {
+		t.Fatalf("font sizes should grow with width: %v %v %v", TextFontSize(1), TextFontSize(3), TextFontSize(6))
+	}
+	src := image.NewRGBA(image.Rect(0, 0, 120, 80))
+	for y := 0; y < 80; y++ {
+		for x := 0; x < 120; x++ {
+			src.SetRGBA(x, y, color.RGBA{0, 0, 0, 255})
+		}
+	}
+	// 中文文字标注：系统字体可用时应有大量非黑像素（回退点阵只画 '?' 也会留下像素）
+	out := Compose(src, src.Bounds(), []Annotation{
+		{Tool: "text", X1: 10, Y1: 10, Text: "你好 TOL", Color: "#ffffff", Width: 3},
+		{Tool: "number", X1: 40, Y1: 55, Number: 12, Color: "#ff3b30", Width: 3},
+	})
+	white := 0
+	for y := 0; y < 80; y++ {
+		for x := 0; x < 120; x++ {
+			c := out.RGBAAt(x, y)
+			if c.R > 200 && c.G > 200 && c.B > 200 {
+				white++
+			}
+		}
+	}
+	if white < 40 {
+		t.Fatalf("text annotation drew too few bright pixels: %d", white)
+	}
+	if systemFont() != nil && white < 120 {
+		t.Fatalf("chinese text with system font drew too few pixels: %d", white)
+	}
+	// 马赛克强度：不同块大小导致输出不同
+	base := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for y := 0; y < 64; y++ {
+		for x := 0; x < 64; x++ {
+			v := uint8((x/3 + y/2) % 2 * 255)
+			base.SetRGBA(x, y, color.RGBA{v, uint8(x * 4), uint8(y * 4), 255})
+		}
+	}
+	weak := Compose(base, base.Bounds(), []Annotation{{Tool: "mosaic", X1: 4, Y1: 4, X2: 60, Y2: 60, Width: 1}})
+	strong := Compose(base, base.Bounds(), []Annotation{{Tool: "mosaic", X1: 4, Y1: 4, X2: 60, Y2: 60, Width: 6}})
+	same := true
+	for y := 0; y < 64 && same; y++ {
+		for x := 0; x < 64; x++ {
+			if weak.RGBAAt(x, y) != strong.RGBAAt(x, y) {
+				same = false
+				break
+			}
+		}
+	}
+	if same {
+		t.Fatal("mosaic strength has no effect")
+	}
+}

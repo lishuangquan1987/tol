@@ -13,7 +13,7 @@ import (
 // 不把文档构建成对象树，适合几十 MB 的大 JSON 格式化 / 压缩。
 // writeJSONString 按 JSON 规则写出字符串字面量（不使用 Go 的 strconv.Quote，
 // 因为后者会输出 \a、\v、\xNN 等 JSON 不接受的转义）。
-func writeJSONString(b *strings.Builder, s string) {
+func writeJSONString(b *strings.Builder, s string, esc bool) {
 	b.WriteByte('"')
 	for _, r := range s {
 		switch r {
@@ -37,6 +37,8 @@ func writeJSONString(b *strings.Builder, s string) {
 				b.WriteString(`\u00`)
 				b.WriteByte(hex[byte(r)>>4])
 				b.WriteByte(hex[byte(r)&0xf])
+			} else if esc && r >= 0x80 {
+				writeUnicodeEscape(b, r)
 			} else {
 				b.WriteRune(r)
 			}
@@ -45,7 +47,7 @@ func writeJSONString(b *strings.Builder, s string) {
 	b.WriteByte('"')
 }
 
-func streamValue(dec *json.Decoder, b *strings.Builder, indent string, depth int, first *bool) error {
+func streamValue(dec *json.Decoder, b *strings.Builder, indent string, depth int, first *bool, esc bool) error {
 	tok, err := dec.Token()
 	if err != nil {
 		return err
@@ -78,7 +80,7 @@ func streamValue(dec *json.Decoder, b *strings.Builder, indent string, depth int
 				if !ok {
 					return i18n.E("err.json.syntax", "object key must be a string")
 				}
-				writeJSONString(b, key)
+				writeJSONString(b, key, esc)
 				if indent != "" {
 					b.WriteString(": ")
 				} else {
@@ -86,7 +88,7 @@ func streamValue(dec *json.Decoder, b *strings.Builder, indent string, depth int
 				}
 			}
 			innerFirst := true
-			if err := streamValue(dec, b, indent, depth+1, &innerFirst); err != nil {
+			if err := streamValue(dec, b, indent, depth+1, &innerFirst, esc); err != nil {
 				return err
 			}
 			count++
@@ -104,7 +106,7 @@ func streamValue(dec *json.Decoder, b *strings.Builder, indent string, depth int
 		}
 		b.WriteByte(closeCh)
 	case string:
-		writeJSONString(b, v)
+		writeJSONString(b, v, esc)
 	case json.Number:
 		b.WriteString(v.String())
 	case bool:
@@ -130,7 +132,7 @@ func streamJSON(src string, opt Options) (string, error) {
 		b.Grow(len(src) * 2)
 	}
 	first := true
-	if err := streamValue(dec, &b, opt.Indent, 0, &first); err != nil {
+	if err := streamValue(dec, &b, opt.Indent, 0, &first, opt.EscapeNonASCII); err != nil {
 		return "", streamErr(src, dec, err)
 	}
 	var extra any
@@ -176,7 +178,7 @@ func ValidateStream(src string) error {
 	dec.UseNumber()
 	var b strings.Builder
 	first := true
-	if err := streamValue(dec, &b, "", 0, &first); err != nil {
+	if err := streamValue(dec, &b, "", 0, &first, false); err != nil {
 		return streamErr(src, dec, err)
 	}
 	var extra any

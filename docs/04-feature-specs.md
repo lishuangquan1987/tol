@@ -27,7 +27,7 @@
 
 依赖候选：`encoding/json`、`tidwall/gjson` + `sjson`、`itchyny/gojq`、`santhosh-tekuri/jsonschema`、`tailscale/hujson`（JSONC）。
 
-**当前状态（v0.2.0）**：格式化 / 压缩 / 校验 / JSONC / jq / Go 结构体 / TS 接口已上线；新增流式格式化、流式压缩与 NDJSON 逐行格式化（基于 `json.Decoder` token 流，不构建完整对象树，保留数字原文与键顺序）；JSON 流式输出已正确转义控制字符。尚未实现：JSON→TOML、query string 转换、结构 diff、JSON Schema 校验。
+**当前状态（v0.2.2）**：格式化 / 压缩 / 校验 / JSONC / jq / Go 结构体 / TS 接口 / 流式格式化 / 流式压缩 / NDJSON 逐行格式化已上线；新增“转义非 ASCII”开关（输出 `\uXXXX`，非 BMP 字符输出 UTF-16 代理对，流式 / 压缩 / NDJSON 一致）；新增 JSON → TOML 与 JSON ↔ query string 转换（对象 `[a.b]` 子表、对象数组 `[[items]]`、嵌套 `a[b]` / 数组 `a[0]`）；新增按路径的结构 diff（增 / 删 / 改，长值截断显示）；新增内置 JSON Schema 校验（type / required / properties / additionalProperties / items / additionalItems / enum / const / minimum / maximum / exclusiveMinimum / exclusiveMaximum / multipleOf / minLength / maxLength / pattern / minItems / maxItems / uniqueItems / minProperties / maxProperties / allOf / anyOf / oneOf / not 与本地 `$defs` `$ref`，错误按路径本地化）。
 
 ## 4.2 转义 / 编码链
 
@@ -38,7 +38,7 @@
 | Base64：自动嗅探标准 / URL-safe / 无填充 / 带 data URI；图片转 data URI；hex / base32 互转 | 不知道编码变体也能直接用 |
 | 字符集：UTF-8 ↔ GBK 乱码双向修复；HTML 实体、`\u4e2d`、Hex 转义 | “锟斤拷”这类直接还原 |
 
-**当前状态（v0.2.0）**：多轮去转义、JSON / URL / HTML 实体 / Base64 编解码已上线；新增 UTF-8 ↔ GBK 转换与乱码修复（`escape_gbk.go`，使用 `internal/gbk` 自包含映射表，不引入 x/text 以控制 wasm 体积）；URL 支持组件 / 表单两种空格编码切换，Base64 支持 URL-safe 与自动剥离 `data:` 前缀，新增 Hex / Base32 编解码；GBK 解码可自动识别 Hex / Base64 / 原始字节输入，GBK 编码同时输出 Hex 与 Base64。尚未实现：query 参数表格化编辑、图片转 data URI。
+**当前状态（v0.2.2）**：多轮去转义、JSON / URL / HTML 实体 / Base64 编解码已上线；新增 UTF-8 ↔ GBK 转换与乱码修复（`escape_gbk.go`，使用 `internal/gbk` 自包含映射表，不引入 x/text 以控制 wasm 体积）；URL 支持组件 / 表单两种空格编码切换，Base64 支持 URL-safe 与自动剥离 `data:` 前缀，新增 Hex / Base32 编解码；GBK 解码可自动识别 Hex / Base64 / 原始字节输入，GBK 编码同时输出 Hex 与 Base64。新增 URL query 参数表格化编辑与重拼（解析为键值行，支持增行 / 删行 / 在线修改，保留 `#fragment` 与 `tags[0]` 等方括号键名，空格按表单 `+` 编码）；新增图片转 Data URI（桌面与 Web 文件选择，按扩展名 / 魔数识别 PNG / JPEG / GIF / WebP / BMP / ICO / SVG 的 MIME）。
 
 ## 4.3 时间
 
@@ -50,7 +50,7 @@
 
 依赖候选：`time`、`robfig/cron/v3`。时区数据避免全量 `time/tzdata`（约 +450 KB），改从常用时区清单内嵌。
 
-**当前状态（v0.2.0）**：时间戳 / 日期文本 / 纯时间 / 相对时间 / cron（5/6 段、宏、步长）/ 雪花 ID 与 ObjectId 反解已上线；新增雪花 ID 生成、日期计算（相差天数、加减天数、星期显示）与纯时间（`15:04:05`）自动补当天日期；cron `a/n` 步长语义与不可能表达式的搜索上限已修正（不会长时间卡住）。尚未实现：自选时区并列。
+**当前状态（v0.2.2）**：时间戳 / 日期文本 / 纯时间 / 相对时间 / cron（5/6 段、宏、步长）/ 雪花 ID 与 ObjectId 反解已上线；新增雪花 ID 生成、日期计算（相差天数、加减天数、星期显示）与纯时间（`15:04:05`）自动补当天日期；cron `a/n` 步长语义与不可能表达式的搜索上限已修正（不会长时间卡住）。新增多时区并列：支持单行或多行批量输入，同时输出 UTC、本地时区与自选时区（内置 14 个常用时区，内嵌 tzdata 约 60 KB，不引入全量时区库；夏令时随日期正确切换）。
 
 ## 4.4 哈希 / 密码 / JWT
 
@@ -71,7 +71,7 @@
 | 默认 RE2（标准库 `regexp`）；界面明确标注“不支持前后瞻 / 反向引用”，需要时可切 PCRE 兼容模式（`dlclark/regexp2`） | 用户知道为什么 `(?<=a)` 在默认模式下报错 |
 | 分组表格、替换预览（`$1` / 命名组）、多行样本、常用正则库、生成 Go / JS / Python 代码 | 10 MB 日志匹配设超时，不卡死 |
 
-**当前状态（v0.2.0）**：RE2 匹配 / 替换 / 分组表格已上线；新增 10 个常用预设（邮箱、手机号、URL、IPv4、日期、时间、身份证、十六进制颜色、HTML 标签、连续中文）与 Go / JavaScript / Python 代码生成；界面明确提示不支持前后瞻与反向引用。尚未实现：PCRE 兼容模式。
+**当前状态（v0.2.2）**：RE2 匹配 / 替换 / 分组表格已上线；新增 10 个常用预设（邮箱、手机号、URL、IPv4、日期、时间、身份证、十六进制颜色、HTML 标签、连续中文）与 Go / JavaScript / Python 代码生成；界面明确提示不支持前后瞻与反向引用。新增 PCRE 兼容模式开关（`dlclark/regexp2`）：支持前后瞻、反向引用与 `(?<name>…)` 命名分组，带 2 秒超时保护；默认仍为 RE2，切换后自动重跑上次匹配并提示语法差异。
 
 ## 4.6 二维码
 
@@ -137,9 +137,10 @@
 - 双屏 + 150% 缩放下选区与输出像素完全对齐，文字不发虚。
 - 缺少权限 / 捕获后端时给出可操作指引（如 macOS 跳转系统设置、Wayland 说明限制），不静默失败、不产出空白图。
 
-**当前状态（v0.2.0，桌面 MVP）**：
-- 已实现：桌面端注册全局热键 `CmdOrCtrl+Shift+A`（`GlobalShortcut.RegisterWith`）；捕获主屏后弹出无边框、置顶、全屏覆盖层显示冻结图；拖动框选 + 选区外 50% 压暗 + 尺寸提示；矩形 / 椭圆 / 箭头 / 画笔 / 马赛克 / 序号 / 文字标注；撤销 / 重做；Enter / 双击或 Ctrl+C 复制 PNG 到剪贴板，Ctrl+S 保存，Esc 取消；Web 端说明仅桌面可用并提供桌面版下载链接。捕获后端按平台薄适配：macOS `screencapture`、Windows PowerShell（System.Drawing）、Linux X11 `import` / `gnome-screenshot` / `scrot`、Wayland 优先 `grim`，缺失时给出可操作提示。
-- 已知限制（后续迭代）：覆盖层固定使用主屏；多屏 / 非整数缩放下的跨屏坐标与 1:1 物理像素对齐仍需实机校准；选区拖动 / 方向键微调 / Shift 等比 / 贴到 TOL 窗口未实现；文字标注使用内置 5×7 点阵字体（ASCII 大写），不支持中文；未做“记住上次保存目录”。
+**当前状态（v0.2.2，桌面）**：
+- 已实现：桌面端注册全局热键 `CmdOrCtrl+Shift+A`（`GlobalShortcut.RegisterWith`）；触发时按光标所在显示器抓取整屏（`platform.CaptureScreenAt`：macOS `screencapture -R`、Windows PowerShell 开启 DPI 感知并按 `Screen.DeviceName` 物理像素抓取、Linux X11 整屏抓取后按物理像素裁剪、Wayland 优先 `grim -g` 区域抓取），覆盖层按显示器 Bounds 定位（支持负坐标虚拟桌面）；由抓取图像实际尺寸与显示器 DIP 尺寸反推缩放比，非整数缩放（125% / 150%）下选区与输出 1:1 物理像素对齐；拖动框选 + Shift 等比 + 选区外 50% 压暗 + 实时尺寸（物理像素）与十字辅助线；切到“移动”工具可拖动选区，方向键微调（1px，Shift 10px）；矩形 / 椭圆（Shift 正方形 / 圆）/ 箭头（Shift 45°）/ 画笔 / 马赛克（块大小随线宽可调，覆盖层实时像素化）/ 序号（绘制数字）/ 文字（支持中文，画布使用系统字体）；撤销 / 重做（Ctrl+Z / Ctrl+Shift+Z）；Enter / 双击或 Ctrl+C 复制 PNG 到剪贴板，Ctrl+S 保存（记住上次保存目录，取消保存保留覆盖层），“贴到窗口”切到图片工具预览并聚焦主窗，Esc 取消；Web 端说明仅桌面可用并提供桌面版下载链接。
+- 文字导出：优先使用系统字体（Windows 微软雅黑、macOS 苹方、Linux Noto Sans CJK / 文泉驿 / DejaVu）；找不到可用字体时回退内置 5×7 点阵（ASCII 大写）。
+- 当前边界：一次覆盖光标所在显示器，不支持跨显示器拖拽选区；Wayland 与系统截屏权限遵循系统限制；缺少捕获后端时给出可操作提示。
 
 **不做（后续单独立项）**：OCR 识图与翻译（模型体积与成本高，系统/微信已内置）、滚动长截图（需滚动检测与拼接，Wayland 不可行）、录屏。
 

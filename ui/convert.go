@@ -36,6 +36,9 @@ func (a *App) convertPage() {
 			ant.Button(tr("convert.from_ini"), ant.OnClick(func() { a.runConvert("from_ini") }))
 			ant.Button(tr("convert.to_env"), ant.OnClick(func() { a.runConvert("to_env") }))
 			ant.Button(tr("convert.from_env"), ant.OnClick(func() { a.runConvert("from_env") }))
+			ant.Button(tr("convert.to_toml"), ant.OnClick(func() { a.runConvert("to_toml") }))
+			ant.Button(tr("convert.to_query"), ant.OnClick(func() { a.runConvert("to_query") }))
+			ant.Button(tr("convert.from_query"), ant.OnClick(func() { a.runConvert("from_query") }))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.convIn.Set(tr("convert.sample")) }))
 		})
 
@@ -73,6 +76,12 @@ func (a *App) runConvert(op string) {
 		out, err = convertx.JSONToENV(src)
 	case "from_env":
 		out, err = convertx.ENVToJSON(src)
+	case "to_toml":
+		out, err = convertx.JSONToTOML(src)
+	case "to_query":
+		out, err = convertx.JSONToQuery(src)
+	case "from_query":
+		out, err = convertx.QueryToJSON(src)
 	}
 	if err != nil {
 		a.convErr.Set(a.errText(err))

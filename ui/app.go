@@ -46,16 +46,22 @@ type App struct {
 	mobileNow  bool          // 当前是否单栏布局（由窗口宽度决定，只在布局重建时更新）
 	navOpen    *mgo.Signal[bool]
 
+	// 桌面端主窗口（截图“贴到 TOL 窗口”时显示并聚焦）
+	mainWin  *mygo.Window
+	shotOpen bool // 截图覆盖层是否已打开（只在 UI 线程读写）
+
 	homeIn *mgo.Signal[string]
 
 	// JSON 工作台
-	jsonIn     *mgo.Signal[string]
-	jsonOut    *mgo.Signal[string]
-	jsonErr    *mgo.Signal[string]
-	jsonJQ     *mgo.Signal[string]
-	jsonIndent *mgo.Signal[int]
-	jsonSort   *mgo.Signal[bool]
-	jsonGen    *mgo.Signal[int] // 0 普通结果 / 1 Go 结构体 / 2 TS 接口
+	jsonIn          *mgo.Signal[string]
+	jsonOut         *mgo.Signal[string]
+	jsonErr         *mgo.Signal[string]
+	jsonJQ          *mgo.Signal[string]
+	jsonIndent      *mgo.Signal[int]
+	jsonSort        *mgo.Signal[bool]
+	jsonEscapeASCII *mgo.Signal[bool]
+	jsonInB         *mgo.Signal[string]
+	jsonGen         *mgo.Signal[int] // 0 普通结果 / 1 Go 结构体 / 2 TS 接口 / 3 结构对比 / 4 Schema 校验
 
 	// 转义与编解码
 	escIn      *mgo.Signal[string]
@@ -63,6 +69,13 @@ type App struct {
 	escErr     *mgo.Signal[string]
 	escURLComp *mgo.Signal[bool]
 	escB64URL  *mgo.Signal[bool]
+
+	// URL query 参数表
+	escQueryIn *mgo.Signal[string]
+	queryRev   *mgo.Signal[int]
+	queryOut   *mgo.Signal[string]
+	queryBase  string     // 不含 query 的 URL 前缀（含 #fragment），仅 UI 线程读写
+	queryRows  []queryRow // 当前参数行，仅 UI 线程读写
 
 	// 格式转换
 	convIn  *mgo.Signal[string]
@@ -140,18 +153,20 @@ type App struct {
 	jwtStatus     *mgo.Signal[string]
 
 	// 时间
-	timeIn     *mgo.Signal[string]
-	timeOut    *mgo.Signal[string]
-	snowIn     *mgo.Signal[string]
-	snowOut    *mgo.Signal[string]
-	cronIn     *mgo.Signal[string]
-	cronOut    *mgo.Signal[string]
-	cronErr    *mgo.Signal[string]
-	dateA      *mgo.Signal[string]
-	dateB      *mgo.Signal[string]
-	dateOffset *mgo.Signal[string]
-	dateOut    *mgo.Signal[string]
-	dateErr    *mgo.Signal[string]
+	timeIn      *mgo.Signal[string]
+	timeOut     *mgo.Signal[string]
+	snowIn      *mgo.Signal[string]
+	snowOut     *mgo.Signal[string]
+	cronIn      *mgo.Signal[string]
+	cronOut     *mgo.Signal[string]
+	cronErr     *mgo.Signal[string]
+	dateA       *mgo.Signal[string]
+	dateB       *mgo.Signal[string]
+	dateOffset  *mgo.Signal[string]
+	dateOut     *mgo.Signal[string]
+	dateErr     *mgo.Signal[string]
+	timeZone    *mgo.Signal[int]
+	timeZoneOut *mgo.Signal[string]
 
 	// 哈希与生成
 	hashIn  *mgo.Signal[string]
@@ -174,6 +189,7 @@ type App struct {
 	reOut     *mgo.Signal[string]
 	reErr     *mgo.Signal[string]
 	reCode    *mgo.Signal[string]
+	rePCRE    *mgo.Signal[bool]
 
 	// 文本对比
 	diffA           *mgo.Signal[string]
@@ -287,19 +303,25 @@ func NewApp(version string) *App {
 
 		homeIn: mgo.NewSignal(""),
 
-		jsonIn:     mgo.NewSignal(""),
-		jsonOut:    mgo.NewSignal(""),
-		jsonErr:    mgo.NewSignal(""),
-		jsonJQ:     mgo.NewSignal(""),
-		jsonIndent: mgo.NewSignal(0),
-		jsonSort:   mgo.NewSignal(false),
-		jsonGen:    mgo.NewSignal(0),
+		jsonIn:          mgo.NewSignal(""),
+		jsonOut:         mgo.NewSignal(""),
+		jsonErr:         mgo.NewSignal(""),
+		jsonJQ:          mgo.NewSignal(""),
+		jsonIndent:      mgo.NewSignal(0),
+		jsonSort:        mgo.NewSignal(false),
+		jsonEscapeASCII: mgo.NewSignal(false),
+		jsonInB:         mgo.NewSignal(""),
+		jsonGen:         mgo.NewSignal(0),
 
 		escIn:      mgo.NewSignal(""),
 		escOut:     mgo.NewSignal(""),
 		escErr:     mgo.NewSignal(""),
 		escURLComp: mgo.NewSignal(false),
 		escB64URL:  mgo.NewSignal(false),
+
+		escQueryIn: mgo.NewSignal(""),
+		queryRev:   mgo.NewSignal(0),
+		queryOut:   mgo.NewSignal(""),
 
 		convIn:  mgo.NewSignal(""),
 		convOut: mgo.NewSignal(""),
@@ -365,18 +387,20 @@ func NewApp(version string) *App {
 		jwtExtra:   mgo.NewSignal(""),
 		jwtStatus:  mgo.NewSignal(""),
 
-		timeIn:     mgo.NewSignal(""),
-		timeOut:    mgo.NewSignal(""),
-		snowIn:     mgo.NewSignal(""),
-		snowOut:    mgo.NewSignal(""),
-		cronIn:     mgo.NewSignal(""),
-		cronOut:    mgo.NewSignal(""),
-		cronErr:    mgo.NewSignal(""),
-		dateA:      mgo.NewSignal(""),
-		dateB:      mgo.NewSignal(""),
-		dateOffset: mgo.NewSignal(""),
-		dateOut:    mgo.NewSignal(""),
-		dateErr:    mgo.NewSignal(""),
+		timeIn:      mgo.NewSignal(""),
+		timeOut:     mgo.NewSignal(""),
+		snowIn:      mgo.NewSignal(""),
+		snowOut:     mgo.NewSignal(""),
+		cronIn:      mgo.NewSignal(""),
+		cronOut:     mgo.NewSignal(""),
+		cronErr:     mgo.NewSignal(""),
+		dateA:       mgo.NewSignal(""),
+		dateB:       mgo.NewSignal(""),
+		dateOffset:  mgo.NewSignal(""),
+		dateOut:     mgo.NewSignal(""),
+		dateErr:     mgo.NewSignal(""),
+		timeZone:    mgo.NewSignal(1),
+		timeZoneOut: mgo.NewSignal(""),
 
 		hashIn:  mgo.NewSignal(""),
 		hashOut: mgo.NewSignal(""),
@@ -397,6 +421,7 @@ func NewApp(version string) *App {
 		reOut:     mgo.NewSignal(""),
 		reErr:     mgo.NewSignal(""),
 		reCode:    mgo.NewSignal(""),
+		rePCRE:    mgo.NewSignal(false),
 
 		diffA:           mgo.NewSignal(""),
 		diffB:           mgo.NewSignal(""),

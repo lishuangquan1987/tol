@@ -16,6 +16,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if win == nil {
 		return
 	}
+	a.mainWin = win
 	win.OnFileDrop(func(e *mygo.FileDropEvent) {
 		if e == nil || len(e.Paths) == 0 {
 			return
