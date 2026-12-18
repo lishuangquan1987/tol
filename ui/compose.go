@@ -19,7 +19,7 @@ func (a *App) composePage() {
 		ant.Title(tr("compose.title"), ant.H3)
 		ant.Paragraph(tr("compose.desc"))
 
-		ant.TextArea(a.compIn,
+		textArea(a.compIn,
 			ant.Placeholder(tr("compose.placeholder")),
 			ant.TextAreaRows(12),
 			ant.AriaLabel(tr("compose.input_aria")))

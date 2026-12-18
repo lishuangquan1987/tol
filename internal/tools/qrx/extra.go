@@ -60,9 +60,53 @@ func validHexColor(s string) bool {
 	return true
 }
 
+// hexToRGBA 解析 #rgb 或 #rrggbb（大小写均可），透明通道固定为 255。
+func hexToRGBA(v string) (color.RGBA, bool) {
+	if !validHexColor(v) {
+		return color.RGBA{}, false
+	}
+	digit := func(c byte) uint8 {
+		switch {
+		case c >= '0' && c <= '9':
+			return c - '0'
+		case c >= 'a' && c <= 'f':
+			return c - 'a' + 10
+		default:
+			return c - 'A' + 10
+		}
+	}
+	if len(v) == 4 {
+		return color.RGBA{R: digit(v[1]) * 17, G: digit(v[2]) * 17, B: digit(v[3]) * 17, A: 255}, true
+	}
+	return color.RGBA{
+		R: digit(v[1])<<4 | digit(v[2]),
+		G: digit(v[3])<<4 | digit(v[4]),
+		B: digit(v[5])<<4 | digit(v[6]),
+		A: 255,
+	}, true
+}
+
 // EncodePNG 生成二维码 PNG。size 为期望的边像素（0 时取矩阵边长 × 8，至少 256）；
 // logo 非空时在中心叠加带圆角白底的 Logo（建议配合 H 级纠错）。
 func EncodePNG(content, level string, size int, logo []byte) ([]byte, error) {
+	return encodePNG(content, level, size, logo, color.RGBA{0, 0, 0, 255}, color.RGBA{255, 255, 255, 255})
+}
+
+// EncodePNGStyled 与 EncodePNG 相同，但可指定前景 / 背景色（#rgb 或 #rrggbb）。
+// 颜色无效时返回 err.qr.color 错误。
+func EncodePNGStyled(content, level string, size int, logo []byte, dark, light string) ([]byte, error) {
+	d, ok := hexToRGBA(dark)
+	if !ok {
+		return nil, i18n.E("err.qr.color", dark)
+	}
+	l, ok := hexToRGBA(light)
+	if !ok {
+		return nil, i18n.E("err.qr.color", light)
+	}
+	return encodePNG(content, level, size, logo, d, l)
+}
+
+func encodePNG(content, level string, size int, logo []byte, dark, light color.RGBA) ([]byte, error) {
 	m, err := Matrix(content, level)
 	if err != nil {
 		return nil, err
@@ -83,10 +127,10 @@ func EncodePNG(content, level string, size int, logo []byte) ([]byte, error) {
 	}
 	dim := n * scale
 	img := image.NewRGBA(image.Rect(0, 0, dim, dim))
-	white := color.RGBA{255, 255, 255, 255}
-	black := color.RGBA{0, 0, 0, 255}
-	for i := range img.Pix {
-		img.Pix[i] = 255
+	for y := 0; y < dim; y++ {
+		for x := 0; x < dim; x++ {
+			img.SetRGBA(x, y, light)
+		}
 	}
 	for y, row := range m {
 		for x, on := range row {
@@ -95,7 +139,7 @@ func EncodePNG(content, level string, size int, logo []byte) ([]byte, error) {
 			}
 			for dy := 0; dy < scale; dy++ {
 				for dx := 0; dx < scale; dx++ {
-					img.SetRGBA(x*scale+dx, y*scale+dy, black)
+					img.SetRGBA(x*scale+dx, y*scale+dy, dark)
 				}
 			}
 		}
@@ -105,7 +149,7 @@ func EncodePNG(content, level string, size int, logo []byte) ([]byte, error) {
 		if err != nil {
 			return nil, i18n.E("err.qr.logo_decode", err)
 		}
-		if err := drawLogo(img, src, white); err != nil {
+		if err := drawLogo(img, src, color.RGBA{255, 255, 255, 255}); err != nil {
 			return nil, err
 		}
 	}
@@ -157,12 +201,14 @@ func drawLogo(dst *image.RGBA, src image.Image, bg color.RGBA) error {
 			if a == 0 {
 				continue
 			}
-			// 预乘 alpha 源图直接覆盖在白色底板上
-			px := image.RGBA{
-				Pix: []uint8{uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8), 255},
-			}
-			_ = px
-			dst.SetRGBA(cx+x, cy+y, color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8), 255})
+			// 源图 RGBA() 为预乘 alpha；与白色底板合成后输出不透明像素。
+			inv := uint32(65535) - uint32(a)
+			dst.SetRGBA(cx+x, cy+y, color.RGBA{
+				R: uint8((uint32(r) + inv) / 257),
+				G: uint8((uint32(g) + inv) / 257),
+				B: uint8((uint32(bl) + inv) / 257),
+				A: 255,
+			})
 		}
 	}
 	return nil

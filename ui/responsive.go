@@ -24,6 +24,12 @@ func (a *App) pageColumn(t *mgo.Theme) mgo.Element {
 	return mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(5)), s.Gap(t.Space(4)))
 }
 
+// textArea 在 ant.TextArea 基础上让内层文本域撑满外层容器高度：
+// 否则内层只占首行高度，点击多行输入框下方空白区域不会聚焦。
+func textArea(sig *mgo.Signal[string], opts ...ant.ControlOption) mgo.Element {
+	return ant.TextArea(sig, opts...).Style(s.Align(s.Stretch))
+}
+
 // codeBlock 渲染代码块（长文本由文本排版在窄屏自动折行）。
 func (a *App) codeBlock(text string) mgo.Element {
 	return ant.CodeBlock(text)
@@ -53,7 +59,7 @@ func (a *App) shell(lang i18n.Lang) {
 		bg = ant.Dark().BgLayout
 	}
 	content := func() {
-		mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+		mgo.ScrollView().TrackScroll(a.scroll).Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
 			mgo.DynamicOn(a.selected.Get, func(id string) {
 				a.page(id)
 			})
@@ -119,16 +125,24 @@ func (a *App) sidebar(lang i18n.Lang) {
 			ant.Paragraph(tr("common.tagline"), ant.TextSecondary())
 		}
 		mgo.Divider()
-		mgo.Dynamic(func() {
-			sel := a.selected.Get()
-			a.navItem(sel, pageHome, tr("common.home_nav"))
-			for _, g := range registry.Groups() {
-				ant.Paragraph(tr(g), ant.TextStrong())
-				for _, e := range registry.ByGroup(g) {
-					a.navItem(sel, e.ID, tr(e.NameKey))
+		navList := func() {
+			mgo.Dynamic(func() {
+				sel := a.selected.Get()
+				a.navItem(sel, pageHome, tr("common.home_nav"))
+				for _, g := range registry.Groups() {
+					ant.Paragraph(tr(g), ant.TextStrong())
+					for _, e := range registry.ByGroup(g) {
+						a.navItem(sel, e.ID, tr(e.NameKey))
+					}
 				}
-			}
-		})
+			})
+		}
+		if mobile {
+			navList()
+		} else {
+			// 桌面端工具较多，导航区独立滚动，避免底部条目被裁掉。
+			mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(navList)
+		}
 		if mobile {
 			mgo.Divider()
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -149,10 +163,7 @@ func (a *App) sidebar(lang i18n.Lang) {
 func (a *App) navItem(selected, id, label string) {
 	opts := []ant.ControlOption{
 		ant.Block(),
-		ant.OnClick(func() {
-			a.selected.Set(id)
-			a.navOpen.Set(false)
-		}),
+		ant.OnClick(func() { a.navigate(id) }),
 	}
 	if selected == id {
 		opts = append(opts, ant.Primary())

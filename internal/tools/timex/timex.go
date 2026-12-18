@@ -70,6 +70,13 @@ func ParseLoose(s string) (time.Time, Unit, error) {
 		"2006-01-02",
 		"15:04:05",
 	}
+	// 只有时间（15:04:05）：补上今天的日期，避免解析出公元 0 年。
+	if strings.Count(s, ":") == 2 && !strings.ContainsAny(s, "-/T ") {
+		if t, err := time.ParseInLocation("15:04:05", s, time.Local); err == nil {
+			now := time.Now().In(time.Local)
+			return time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.Local), UnitDate, nil
+		}
+	}
 	for _, l := range layouts {
 		if t, err := time.ParseInLocation(l, s, time.Local); err == nil {
 			return t, UnitDate, nil
@@ -243,4 +250,63 @@ func DecodeObjectID(s string) (time.Time, error) {
 	}
 	sec := int64(b[0])<<24 | int64(b[1])<<16 | int64(b[2])<<8 | int64(b[3])
 	return time.Unix(sec, 0), nil
+}
+
+// EncodeSnowflake 把时间、机器号、序列号编码为雪花 ID；参数超出位宽时返回错误。
+func EncodeSnowflake(t time.Time, machine, seq int64, opt SnowflakeOptions) (uint64, error) {
+	if opt.SeqBits == 0 && opt.WorkerBits == 0 {
+		opt = DefaultSnowflake()
+	}
+	if opt.WorkerBits+opt.SeqBits >= 41 {
+		return 0, i18n.E("err.time.snow_range", "worker+seq bits must be < 41")
+	}
+	seqMax := int64(1)<<opt.SeqBits - 1
+	machineMax := int64(1)<<opt.WorkerBits - 1
+	if seq < 0 || seq > seqMax || machine < 0 || machine > machineMax {
+		return 0, i18n.E("err.time.snow_range", "machine or sequence out of range")
+	}
+	ms := t.UnixMilli() - opt.EpochMS
+	if ms < 0 {
+		return 0, i18n.E("err.time.snow_range", "time is before epoch")
+	}
+	maxMS := int64(1)<<(63-opt.WorkerBits-opt.SeqBits) - 1
+	if ms > maxMS {
+		return 0, i18n.E("err.time.snow_range", "timestamp does not fit")
+	}
+	id := (uint64(ms) << (opt.WorkerBits + opt.SeqBits)) | (uint64(machine) << opt.SeqBits) | uint64(seq)
+	return id, nil
+}
+
+// ParseDate 解析日期文本（2006-01-02、2006/01/02 或带时间的格式），返回当地时间当天零点。
+func ParseDate(s string, loc *time.Location) (time.Time, error) {
+	if loc == nil {
+		loc = time.Local
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, i18n.E("err.time.date", s)
+	}
+	layouts := []string{"2006-01-02", "2006/01/02", "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02T15:04:05"}
+	for _, l := range layouts {
+		if t, err := time.ParseInLocation(l, s, loc); err == nil {
+			return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc), nil
+		}
+	}
+	return time.Time{}, i18n.E("err.time.date", s)
+}
+
+// DateDiffDays 返回 b 比起始日期 a 相差的天数（按日历日计算，不受夏令时影响）。
+func DateDiffDays(a, b time.Time, loc *time.Location) int {
+	if loc == nil {
+		loc = time.Local
+	}
+	ua := time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, time.UTC)
+	ub := time.Date(b.Year(), b.Month(), b.Day(), 0, 0, 0, 0, time.UTC)
+	_ = loc
+	return int(ub.Sub(ua).Hours() / 24)
+}
+
+// WeekdayName 返回星期的本地化名称。
+func WeekdayName(w time.Weekday, lang i18n.Lang) string {
+	return i18n.T(lang, "time.weekday."+strconv.Itoa(int(w)))
 }

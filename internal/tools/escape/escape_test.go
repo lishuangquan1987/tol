@@ -1,6 +1,8 @@
 package escape
 
 import (
+	"encoding/base64"
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -126,5 +128,49 @@ func TestGBKAndMojibake(t *testing.T) {
 	}
 	if _, err := GBKToUTF8(""); err == nil {
 		t.Fatal("empty gbk should error")
+	}
+}
+
+func TestGBKInputAndDataURI(t *testing.T) {
+	raw := []byte{0xc4, 0xe3, 0xba, 0xc3} // “你好”的 GBK 编码
+	if out, err := DecodeGBKInput("c4e3bac3"); err != nil || out != "你好" {
+		t.Fatalf("hex decode: %q %v", out, err)
+	}
+	if out, err := DecodeGBKInput("c4 e3 ba c3"); err != nil || out != "你好" {
+		t.Fatalf("spaced hex decode: %q %v", out, err)
+	}
+	if out, err := DecodeGBKInput(base64.StdEncoding.EncodeToString(raw)); err != nil || out != "你好" {
+		t.Fatalf("base64 decode: %q %v", out, err)
+	}
+	if out, err := Base64Decode("data:text/plain;base64,aGVsbG8="); err != nil || out != "hello" {
+		t.Fatalf("data uri: %q %v", out, err)
+	}
+}
+
+func TestURLComponentAndHexBase32(t *testing.T) {
+	if got := URLEncodeComponent("a b+c"); got != "a%20b%2Bc" {
+		t.Fatalf("component: %q", got)
+	}
+	if got, err := URLDecodeComponent("a%20b+c"); err != nil || got != "a b+c" {
+		t.Fatalf("decode component: %q %v", got, err)
+	}
+	if got := Base64URLEncode("\xfb\xff"); strings.ContainsAny(got, "+/=") {
+		t.Fatalf("urlsafe b64: %q", got)
+	}
+	if got := HexEncode("Hi"); got != "4869" {
+		t.Fatalf("hex: %q", got)
+	}
+	if got, err := HexDecode("48 69"); err != nil || got != "Hi" {
+		t.Fatalf("hex decode: %q %v", got, err)
+	}
+	if _, err := HexDecode("zz"); err == nil {
+		t.Fatal("bad hex should error")
+	}
+	enc := Base32Encode("hello world")
+	if got, err := Base32Decode(strings.ToLower(enc)); err != nil || got != "hello world" {
+		t.Fatalf("base32: %q %v", got, err)
+	}
+	if _, err := Base32Decode("!!!"); err == nil {
+		t.Fatal("bad base32 should error")
 	}
 }

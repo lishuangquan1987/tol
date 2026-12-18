@@ -9,7 +9,7 @@
 
 - 形态：**桌面窗口 + Web（WebAssembly）+ CLI 子命令**，同一份 Go 源码复用 `internal/tools`。
 - 技术：**Go 1.27.3+** + **MyGo v1.x**（`github.com/egoist/mygo v1.0.0-beta.13`）+ **mygo-antdesign v2**（`github.com/lishuangquan1987/mygo-antdesign/v2/ant`）。
-- 当前状态：**M1–M3 已实现**（16 个工具入口、粘贴即识别、Recipe、CLI、桌面拖拽/剪贴板/截图、Homebrew/Scoop 清单生成），发布流水线见 `.github/workflows/`；已知限制见 `docs/04` §4.9。
+- 当前状态：**M1–M4 已实现**（18 个工具入口、粘贴即识别、Recipe、CLI、桌面拖拽/剪贴板/截图、Homebrew/Scoop 清单生成），发布流水线见 `.github/workflows/`；已知限制见 `docs/04` §4.9。
 
 ## 2. 必须遵守的硬规则
 

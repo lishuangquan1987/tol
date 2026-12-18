@@ -200,3 +200,37 @@ func myersLimited(a, b []string, l *limiter) ([]Line, bool) {
 	}
 	return rev, false
 }
+
+// LinesGuardOpt 是带资源上限且支持忽略大小写 / 空白的行级对比。
+func LinesGuardOpt(a, b string, opt Options, lim Limit) ([]Line, bool) {
+	if !opt.IgnoreCase && !opt.IgnoreSpace {
+		return LinesGuard(a, b, lim)
+	}
+	al, bl := splitLines(a), splitLines(b)
+	ka := make([]string, len(al))
+	for i, l := range al {
+		ka[i] = normalizeLine(l, opt)
+	}
+	kb := make([]string, len(bl))
+	for i, l := range bl {
+		kb[i] = normalizeLine(l, opt)
+	}
+	ops, limited := diffSlicesGuard(ka, kb, lim)
+	ia, ib := 0, 0
+	out := make([]Line, 0, len(ops))
+	for _, op := range ops {
+		switch op.Kind {
+		case Equal:
+			out = append(out, Line{Equal, al[ia]})
+			ia++
+			ib++
+		case Del:
+			out = append(out, Line{Del, al[ia]})
+			ia++
+		case Add:
+			out = append(out, Line{Add, bl[ib]})
+			ib++
+		}
+	}
+	return out, limited
+}

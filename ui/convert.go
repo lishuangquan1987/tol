@@ -19,7 +19,7 @@ func (a *App) convertPage() {
 		ant.Title(tr("convert.title"), ant.H3)
 		ant.Paragraph(tr("convert.desc"))
 
-		ant.TextArea(a.convIn,
+		textArea(a.convIn,
 			ant.Placeholder(tr("convert.placeholder")),
 			ant.TextAreaRows(10),
 			ant.AriaLabel(tr("convert.aria")))

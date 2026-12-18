@@ -38,7 +38,7 @@ func (a *App) handleFileDrop(path string) {
 	lower := strings.ToLower(path)
 	if strings.HasSuffix(lower, ".png") || strings.HasSuffix(lower, ".jpg") || strings.HasSuffix(lower, ".jpeg") || strings.HasSuffix(lower, ".gif") {
 		a.setImageBytes(data, path)
-		a.selected.Set("image")
+		a.navigate("image")
 		return
 	}
 	if !isTextBytes(data) {
@@ -46,7 +46,7 @@ func (a *App) handleFileDrop(path string) {
 		return
 	}
 	a.homeIn.Set(string(data))
-	a.selected.Set(pageHome)
+	a.navigate(pageHome)
 }
 
 func isTextBytes(data []byte) bool {

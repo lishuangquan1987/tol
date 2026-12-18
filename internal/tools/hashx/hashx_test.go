@@ -76,3 +76,15 @@ func TestUUID(t *testing.T) {
 		t.Fatalf("bad uuid: %s", u)
 	}
 }
+
+func TestStrengthOrdering(t *testing.T) {
+	_, low := Strength("abc")
+	_, high := Strength("A9!zQ2#kLm7@Xy4$")
+	if low == "" || high == "" || low == high {
+		t.Fatalf("low=%q high=%q", low, high)
+	}
+	pw, err := Password(PasswordOptions{Length: 24, Upper: true, Lower: true, Digits: true, Symbols: true})
+	if err != nil || len(pw) != 24 {
+		t.Fatalf("pw=%q err=%v", pw, err)
+	}
+}

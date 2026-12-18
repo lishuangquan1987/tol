@@ -87,3 +87,27 @@ docker run --name db -e POSTGRES_PASSWORD=secret postgres:16`
 		t.Fatal("unterminated quote should error")
 	}
 }
+
+func TestRunToComposeMultilineAndFlags(t *testing.T) {
+	src := `docker run -d --name app -m 512m --cpus 1.5 --pull always \
+  -e NOTE='docker run inside' --platform linux/amd64 -p 8080:80 \
+  nginx:alpine
+
+docker run --read-only --security-opt no-new-privileges redis:7`
+	out, err := RunToCompose(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"container_name: app", "image: nginx:alpine", "mem_limit: 512m",
+		"pull_policy: always", "platform: linux/amd64", "read_only: true",
+		"no-new-privileges", "NOTE=docker run inside", "image: redis:7",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "docker run inside'") || strings.Count(out, "image:") != 2 {
+		t.Fatalf("unexpected split:\n%s", out)
+	}
+}

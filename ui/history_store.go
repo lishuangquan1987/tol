@@ -12,6 +12,7 @@ const historyStoreKey = "history.v1"
 type storedHistory struct {
 	ToolID  string `json:"tool_id"`
 	Preview string `json:"preview"`
+	Text    string `json:"text,omitempty"`
 	At      int64  `json:"at"`
 }
 
@@ -33,7 +34,7 @@ func loadHistory() []historyItem {
 		if it.ToolID == "" || it.Preview == "" {
 			continue
 		}
-		out = append(out, historyItem{ToolID: it.ToolID, Preview: it.Preview, At: time.Unix(it.At, 0)})
+		out = append(out, historyItem{ToolID: it.ToolID, Preview: it.Preview, Text: it.Text, At: time.Unix(it.At, 0)})
 	}
 	return out
 }
@@ -44,7 +45,7 @@ func saveHistory(items []historyItem) {
 	}
 	raw := make([]storedHistory, 0, len(items))
 	for _, it := range items {
-		raw = append(raw, storedHistory{ToolID: it.ToolID, Preview: it.Preview, At: it.At.Unix()})
+		raw = append(raw, storedHistory{ToolID: it.ToolID, Preview: it.Preview, Text: it.Text, At: it.At.Unix()})
 	}
 	b, err := json.Marshal(raw)
 	if err != nil {

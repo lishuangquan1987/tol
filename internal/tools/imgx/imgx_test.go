@@ -73,3 +73,14 @@ func TestInfoResizeAndFavicon(t *testing.T) {
 		t.Fatal("bad size should error")
 	}
 }
+
+func TestSampleImage(t *testing.T) {
+	data := Sample()
+	info, err := Info(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Format != "png" || info.Width != 320 || info.Height != 200 || info.Bytes != len(data) {
+		t.Fatalf("info=%+v", info)
+	}
+}

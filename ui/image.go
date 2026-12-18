@@ -27,11 +27,9 @@ func (a *App) imagePage() {
 
 		ant.Card(tr("image.original"), func() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("image.pick"), ant.Primary(), ant.Disabled(!platform.IsDesktop()), ant.OnClick(a.pickImageFile))
-				ant.Button(tr("image.clip"), ant.Disabled(!platform.IsDesktop()), ant.OnClick(a.pickImageClip))
-				if !platform.IsDesktop() {
-					ant.Paragraph(tr("common.desktop_only"), ant.TextSecondary())
-				}
+				ant.Button(tr("image.pick"), ant.Primary(), ant.OnClick(a.pickImageFile))
+				ant.Button(tr("image.clip"), ant.OnClick(a.pickImageClip))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.loadImageSample))
 			})
 			mgo.Dynamic(func() {
 				_ = a.imgRev.Get()
@@ -47,22 +45,26 @@ func (a *App) imagePage() {
 		})
 
 		ant.Card(tr("image.result_title"), func() {
+			fieldStyle := s.Grow(1)
+			if a.isMobile() {
+				fieldStyle = s.Width(s.Fill)
+			}
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
-				mgo.Column().Style(s.Gap(t.Space(1))).Children(func() {
+				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.format"), ant.TextStrong())
 					mgo.Dynamic(func() {
 						ant.Segmented(a.imgFmt, []string{tr("image.keep"), "PNG", "JPEG"})
 					})
 				})
-				mgo.Column().Style(s.Width(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
+				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.quality"), ant.TextStrong())
 					ant.TextInput(a.imgQuality, ant.AriaLabel(tr("image.quality")))
 				})
-				mgo.Column().Style(s.Width(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
+				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.maxw"), ant.TextStrong())
 					ant.TextInput(a.imgMaxW, ant.AriaLabel(tr("image.maxw")))
 				})
-				mgo.Column().Style(s.Width(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
+				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.maxh"), ant.TextStrong())
 					ant.TextInput(a.imgMaxH, ant.AriaLabel(tr("image.maxh")))
 				})
@@ -70,13 +72,24 @@ func (a *App) imagePage() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("image.process"), ant.Primary(), ant.OnClick(func() { a.runImage("process") }))
 				ant.Button(tr("image.favicon"), ant.OnClick(func() { a.runImage("favicon") }))
-				ant.Button(tr("image.save"), ant.Disabled(len(a.imgResult) == 0), ant.OnClick(a.saveImageResult))
+				mgo.Dynamic(func() {
+					_ = a.imgRev.Get()
+					ant.Button(tr("image.save"), ant.Disabled(len(a.imgResult) == 0), ant.OnClick(a.saveImageResult))
+				})
 			})
 			a.errorAlert(a.imgErr)
+			mgo.Dynamic(func() {
+				if name := a.imgMsg.Get(); name != "" {
+					ant.Alert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", name)))
+				}
+			})
 			mgo.Dynamic(func() {
 				_ = a.imgRev.Get()
 				if len(a.imgResult) == 0 {
 					return
+				}
+				if info := a.imgResInfo.Get(); info != "" {
+					ant.Paragraph(info, ant.TextStrong())
 				}
 				ant.Paragraph(tr("image.preview"), ant.TextStrong())
 				if bm, err := mgo.DecodeBitmap(a.imgResult); err == nil {
@@ -88,49 +101,82 @@ func (a *App) imagePage() {
 }
 
 func (a *App) pickImageFile() {
-	path, err := platform.PickFile(a.t("image.pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif", "ico"}}})
-	if err != nil {
-		a.imgErr.Set(a.errText(err))
-		return
-	}
-	if path == "" {
-		return
-	}
-	data, err := platform.ReadFile(path)
-	if err != nil {
-		a.imgErr.Set(a.errText(err))
-		return
-	}
-	a.setImageBytes(data, path)
+	platform.PickFileData(a.t("image.pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif", "ico"}}}, func(name string, data []byte, err error) {
+		if err != nil {
+			a.imgErr.Set(a.errText(err))
+			return
+		}
+		if len(data) == 0 {
+			return
+		}
+		a.setImageBytes(data, name)
+	})
 }
 
 func (a *App) pickImageClip() {
-	data := platform.ReadClipboardImage()
-	if len(data) == 0 {
-		a.imgErr.Set(a.t("image.empty"))
-		return
-	}
-	a.setImageBytes(data, "clipboard.png")
+	platform.ReadClipboardImageAsync(func(data []byte, err error) {
+		if err != nil {
+			a.imgErr.Set(a.errText(err))
+			return
+		}
+		if len(data) == 0 {
+			a.imgErr.Set(a.t("image.empty"))
+			return
+		}
+		a.setImageBytes(data, "clipboard.png")
+	})
+}
+
+func (a *App) loadImageSample() {
+	a.setImageBytes(imgx.Sample(), "sample.png")
 }
 
 func (a *App) setImageBytes(data []byte, name string) {
 	a.imgErr.Set("")
-	a.imgBytes = data
-	a.imgName = name
+	a.imgMsg.Set("")
 	a.imgResult = nil
+	a.imgOrigFmt, a.imgOrigW, a.imgOrigH, a.imgOrigBytes = "", 0, 0, 0
+	a.imgResFmt, a.imgResFav = "", false
+	a.imgRev.Set(a.imgRev.Peek() + 1)
 	info, err := imgx.Info(data)
 	if err != nil {
-		a.imgInfo.Set("")
+		a.imgBytes = nil
+		a.imgName = ""
+		a.refreshImageInfo()
 		a.imgErr.Set(a.errText(err))
-		a.imgRev.Set(a.imgRev.Peek() + 1)
 		return
 	}
-	a.imgInfo.Set(a.t("image.info", strings.ToUpper(info.Format), info.Width, info.Height, info.Bytes))
+	a.imgBytes = data
+	a.imgName = name
+	a.imgOrigFmt = info.Format
+	a.imgOrigW, a.imgOrigH, a.imgOrigBytes = info.Width, info.Height, info.Bytes
+	a.refreshImageInfo()
 	a.imgRev.Set(a.imgRev.Peek() + 1)
+}
+
+func (a *App) refreshImageInfo() {
+	if a.imgOrigBytes > 0 {
+		a.imgInfo.Set(a.t("image.info", strings.ToUpper(a.imgOrigFmt), a.imgOrigW, a.imgOrigH, a.imgOrigBytes))
+	} else {
+		a.imgInfo.Set("")
+	}
+	if len(a.imgResult) > 0 {
+		format := a.imgResFmt
+		if a.imgResFav {
+			format = "ICO"
+		}
+		if format == "" {
+			format = "PNG"
+		}
+		a.imgResInfo.Set(a.t("image.result", strings.ToUpper(format), len(a.imgResult)))
+	} else {
+		a.imgResInfo.Set("")
+	}
 }
 
 func (a *App) runImage(op string) {
 	a.imgErr.Set("")
+	a.imgMsg.Set("")
 	if len(a.imgBytes) == 0 {
 		a.imgErr.Set(a.t("image.empty"))
 		return
@@ -143,13 +189,21 @@ func (a *App) runImage(op string) {
 		}
 		a.imgResult = out
 		a.imgResName = "favicon.ico"
-		a.imgInfo.Set(a.t("image.result", "ICO", len(out)))
+		a.imgResFmt = "ICO"
+		a.imgResFav = true
+		a.refreshImageInfo()
 		a.imgRev.Set(a.imgRev.Peek() + 1)
 		a.pushHistory("image", a.imgName)
 		return
 	}
 	opt := imgx.Options{Format: imgFormats[a.imgFmt.Peek()], Quality: 82}
 	if q, err := strconv.Atoi(strings.TrimSpace(a.imgQuality.Peek())); err == nil {
+		if q < 1 {
+			q = 1
+		}
+		if q > 100 {
+			q = 100
+		}
 		opt.Quality = q
 	}
 	if w, err := strconv.Atoi(strings.TrimSpace(a.imgMaxW.Peek())); err == nil {
@@ -169,11 +223,14 @@ func (a *App) runImage(op string) {
 		ext = ".jpg"
 	}
 	a.imgResName = "output" + ext
-	if info, err := imgx.Info(out); err == nil {
-		a.imgInfo.Set(a.t("image.result", strings.ToUpper(info.Format), len(out)))
-	} else {
-		a.imgInfo.Set(a.t("image.result", "PNG", len(out)))
+	info, infoErr := imgx.Info(out)
+	format := "PNG"
+	if infoErr == nil {
+		format = strings.ToUpper(info.Format)
 	}
+	a.imgResFmt = format
+	a.imgResFav = false
+	a.refreshImageInfo()
 	a.imgRev.Set(a.imgRev.Peek() + 1)
 	a.pushHistory("image", a.imgName)
 }
@@ -182,11 +239,18 @@ func (a *App) saveImageResult() {
 	if len(a.imgResult) == 0 {
 		return
 	}
+	a.imgErr.Set("")
+	a.imgMsg.Set("")
 	name := a.imgResName
 	if name == "" {
 		name = "output.png"
 	}
-	if _, err := platform.SaveFile(a.t("common.save_result"), name, a.imgResult); err != nil {
+	saved, err := platform.SaveFile(a.t("common.save_result"), name, a.imgResult)
+	if err != nil {
 		a.imgErr.Set(a.errText(err))
+		return
+	}
+	if saved != "" {
+		a.imgMsg.Set(saved)
 	}
 }

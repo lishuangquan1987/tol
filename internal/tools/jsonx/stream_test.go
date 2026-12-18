@@ -79,3 +79,17 @@ func TestFormatNDJSON(t *testing.T) {
 		t.Fatalf("want line 2 error, got %#v", err)
 	}
 }
+
+func TestStreamControlCharsJSON(t *testing.T) {
+	src := `{"x":"a\u0007b","y":"line\nbreak\"quote\\"}`
+	out, err := FormatStream(src, Options{Indent: "  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(out); err != nil {
+		t.Fatalf("stream output is not valid JSON: %v\n%s", err, out)
+	}
+	if err := ValidateStream(out); err != nil {
+		t.Fatalf("stream output rejected by ValidateStream: %v\n%s", err, out)
+	}
+}

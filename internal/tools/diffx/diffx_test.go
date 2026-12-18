@@ -168,3 +168,34 @@ func TestLinesGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestLinesOptionsAndWords(t *testing.T) {
+	a := "Hello   World\nkeep\nfoo bar"
+	b := "hello world\nkeep\nfoo baz"
+	lines := LinesOpt(a, b, Options{IgnoreCase: true, IgnoreSpace: true})
+	st := Count(lines)
+	if st.Added != 1 || st.Removed != 1 {
+		t.Fatalf("ignore options should only change line 3: %+v %v", st, lines)
+	}
+	if lines[0].Kind != Equal || lines[0].Text != "Hello   World" {
+		t.Fatalf("display should preserve original text: %v", lines[0])
+	}
+	// 不忽略时应识别为 3 个变更
+	plain := Count(LinesOpt(a, b, Options{}))
+	if plain.Added != 2 || plain.Removed != 2 {
+		t.Fatalf("plain diff stats=%+v", plain)
+	}
+	w := Words("foo bar", "foo baz", Options{})
+	inline := RenderInline(w)
+	if !strings.Contains(inline, "[-bar-]") || !strings.Contains(inline, "{+baz+}") || !strings.HasPrefix(inline, "foo ") {
+		t.Fatalf("inline=%q", inline)
+	}
+	wu := Words("FOO", "foo", Options{IgnoreCase: true})
+	if Count(wu).Added != 0 || Count(wu).Removed != 0 {
+		t.Fatalf("ignore case words: %v", wu)
+	}
+	uni := UnifiedOpt("a b", "a c", "a.txt", "b.txt", Options{IgnoreSpace: true})
+	if !strings.Contains(uni, "-a b") || !strings.Contains(uni, "+a c") {
+		t.Fatalf("unified:\n%s", uni)
+	}
+}

@@ -92,3 +92,35 @@ func TestPNGLogoAndBatch(t *testing.T) {
 		t.Fatal("empty batch should error")
 	}
 }
+
+func TestEncodePNGStyled(t *testing.T) {
+	data, err := EncodePNGStyled("hello", "M", 200, nil, "#ff0000", "#ffff00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, b, _ := img.At(0, 0).RGBA()
+	if r>>8 != 255 || g>>8 != 255 || b>>8 != 0 {
+		t.Fatalf("corner color = %d,%d,%d", r>>8, g>>8, b>>8)
+	}
+	foundRed := false
+	bd := img.Bounds()
+	for y := bd.Min.Y; y < bd.Max.Y && !foundRed; y++ {
+		for x := bd.Min.X; x < bd.Max.X; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if r>>8 == 255 && g>>8 == 0 && b>>8 == 0 {
+				foundRed = true
+				break
+			}
+		}
+	}
+	if !foundRed {
+		t.Fatal("no red module pixel found")
+	}
+	if _, err := EncodePNGStyled("hello", "M", 200, nil, "bad", "#ffffff"); err == nil {
+		t.Fatal("invalid color should error")
+	}
+}

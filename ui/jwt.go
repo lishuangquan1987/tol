@@ -33,12 +33,12 @@ func (a *App) jwtPage() {
 		ant.Title(tr("jwt.title"), ant.H3)
 		ant.Paragraph(tr("jwt.desc"))
 
-		ant.TextArea(a.jwtIn,
+		textArea(a.jwtIn,
 			ant.Placeholder(tr("jwt.placeholder")),
 			ant.TextAreaRows(5),
 			ant.AriaLabel(tr("jwt.aria")))
 
-		ant.TextArea(a.jwtSecret,
+		textArea(a.jwtSecret,
 			ant.Placeholder(tr("jwt.secret_placeholder")),
 			ant.TextAreaRows(4),
 			ant.AriaLabel(tr("jwt.secret_aria")))
@@ -56,13 +56,15 @@ func (a *App) jwtPage() {
 				ant.Alert(tr("jwt.status_expired"), ant.AlertType(ant.StatusError))
 			case "valid":
 				ant.Paragraph(tr("jwt.status_valid"), ant.TextStrong())
+			case "unknown":
+				ant.Paragraph(tr("jwt.status_unknown"), ant.TextSecondary())
 			}
 		})
 		a.resultCard(tr("jwt.result_title"), a.jwtOut)
 
 		ant.Card(tr("jwt.sign_title"), func() {
 			ant.Paragraph(tr("jwt.sign_desc"))
-			ant.TextArea(a.jwtClaims,
+			textArea(a.jwtClaims,
 				ant.Placeholder(tr("jwt.claims_placeholder")),
 				ant.TextAreaRows(4),
 				ant.AriaLabel(tr("jwt.claims_aria")))
@@ -78,7 +80,7 @@ func (a *App) jwtPage() {
 				ant.Button(tr("jwt.keygen"), ant.OnClick(a.runJWTKeygen))
 				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
 			})
-			ant.TextArea(a.jwtPriv,
+			textArea(a.jwtPriv,
 				ant.Placeholder(tr("jwt.priv_placeholder")),
 				ant.TextAreaRows(6),
 				ant.AriaLabel(tr("jwt.priv_aria")))
@@ -111,7 +113,7 @@ func (a *App) jwtPage() {
 			})
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr("jwt.f_extra"), ant.TextStrong())
-				ant.TextArea(a.jwtExtra,
+				textArea(a.jwtExtra,
 					ant.Placeholder(`{"role":"admin","scope":["read","write"]}`),
 					ant.TextAreaRows(2),
 					ant.AriaLabel(tr("jwt.f_extra")))
@@ -174,10 +176,13 @@ func (a *App) runJWT(mode string) {
 
 	switch tok.Status(time.Now()) {
 	case jwtx.ExpiryExpired:
-		a.jwtStatus.Set(tr("jwt.status_expired"))
+		a.jwtStatus.Set("expired")
 		b.WriteString("\n" + tr("jwt.expired_banner", timex.TimeAgo(time.Unix(*tok.Exp, 0), lang)) + "\n")
 	case jwtx.ExpiryValid:
+		a.jwtStatus.Set("valid")
 		b.WriteString("\n" + tr("jwt.valid_banner", timex.TimeAgo(time.Unix(*tok.Exp, 0), lang)) + "\n")
+	default:
+		a.jwtStatus.Set("unknown")
 	}
 
 	if mode == "verify" {

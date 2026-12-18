@@ -52,3 +52,20 @@ func TestCIDR(t *testing.T) {
 		t.Fatal("bad check ip should error")
 	}
 }
+
+func TestCIDRIPv6Edge(t *testing.T) {
+	info, err := ParseCIDR("2001:db8::1/128")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.RangeFrom != "2001:db8::1" || info.RangeTo != "2001:db8::1" || info.Hosts != "1" {
+		t.Fatalf("/128: %+v", info)
+	}
+	info2, err := ParseCIDR("2001:db8::/127")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info2.RangeFrom != "2001:db8::1" || info2.RangeTo != "2001:db8::1" || info2.Hosts != "2" {
+		t.Fatalf("/127: %+v", info2)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
@@ -31,7 +32,7 @@ func (a *App) regexPage() {
 			ant.Placeholder(tr("regex.pattern_placeholder")),
 			ant.AriaLabel(tr("regex.pattern_aria")))
 
-		ant.TextArea(a.reInput,
+		textArea(a.reInput,
 			ant.Placeholder(tr("regex.input_placeholder")),
 			ant.TextAreaRows(6),
 			ant.AriaLabel(tr("regex.input_aria")))
@@ -47,6 +48,26 @@ func (a *App) regexPage() {
 				a.rePattern.Set(sampleRegexPattern)
 				a.reInput.Set(sampleRegexInput)
 			}))
+		})
+
+		ant.Card(tr("regex.presets_title"), func() {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+				for _, p := range regexx.Presets {
+					p := p
+					ant.Button(tr("regex.preset."+p.Key), ant.OnClick(func() {
+						a.rePattern.Set(p.Pattern)
+					}))
+				}
+			})
+		})
+
+		ant.Card(tr("regex.code_title"), func() {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+				ant.Button(tr("regex.code_go"), ant.OnClick(func() { a.genRegexCode("go") }))
+				ant.Button(tr("regex.code_js"), ant.OnClick(func() { a.genRegexCode("js") }))
+				ant.Button(tr("regex.code_python"), ant.OnClick(func() { a.genRegexCode("python") }))
+			})
+			a.resultCard(tr("regex.code_result"), a.reCode)
 		})
 
 		a.errorAlert(a.reErr)
@@ -97,4 +118,15 @@ func (a *App) runRegex(mode string) {
 		a.reOut.Set(out)
 	}
 	a.pushHistory("regex", input)
+}
+
+func (a *App) genRegexCode(lang string) {
+	a.reErr.Set("")
+	code, err := regexx.Code(lang, a.rePattern.Peek(), a.reInput.Peek(), a.reRepl.Peek())
+	if err != nil {
+		a.reErr.Set(a.errText(err))
+		a.reCode.Set("")
+		return
+	}
+	a.reCode.Set(code)
 }

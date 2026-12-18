@@ -79,7 +79,7 @@ func (a *App) recipePage() {
 		ant.Title(tr("recipe.title"), ant.H3)
 		ant.Paragraph(tr("recipe.desc"))
 
-		ant.TextArea(a.recipeIn,
+		textArea(a.recipeIn,
 			ant.Placeholder(tr("recipe.placeholder")),
 			ant.TextAreaRows(5),
 			ant.AriaLabel(tr("recipe.input_aria")),
@@ -130,7 +130,7 @@ func (a *App) recipePage() {
 
 		ant.Card(tr("recipe.share_title"), func() {
 			ant.Paragraph(tr("recipe.share_desc"), ant.TextSecondary())
-			ant.TextArea(a.recipeShare,
+			textArea(a.recipeShare,
 				ant.Placeholder(tr("recipe.share_placeholder")),
 				ant.TextAreaRows(2),
 				ant.AriaLabel(tr("recipe.share_aria")))

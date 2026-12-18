@@ -1,6 +1,8 @@
 package escape
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"strings"
 	"unicode/utf8"
 
@@ -90,4 +92,74 @@ func looksChinese(s string) bool {
 		}
 	}
 	return false
+}
+
+// DecodeGBKInput 从界面输入还原 GBK 字节并解码为 UTF-8：依次尝试十六进制
+// （如 c4e3bac3 或 c4 e3 ba c3）、Base64，最后把输入本身当作 GBK 字节串。
+func DecodeGBKInput(src string) (string, error) {
+	trimmed := strings.TrimSpace(src)
+	if trimmed == "" {
+		return "", i18n.E("err.escape.empty")
+	}
+	if raw, ok := parseHexBytes(trimmed); ok {
+		if !gbk.ValidGBK(raw) {
+			return "", i18n.E("err.escape.utf8_invalid")
+		}
+		return string(gbk.Decode(raw)), nil
+	}
+	clean := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+			return -1
+		}
+		return r
+	}, trimmed)
+	if clean != "" && isBase64Chars(clean) {
+		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+			if raw, err := enc.DecodeString(clean); err == nil && len(raw) > 0 && gbk.ValidGBK(raw) {
+				return string(gbk.Decode(raw)), nil
+			}
+		}
+	}
+	return GBKToUTF8(src)
+}
+
+func parseHexBytes(s string) ([]byte, bool) {
+	if strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") {
+		s = s[2:]
+	}
+	noSpace := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+			return -1
+		}
+		return r
+	}, s)
+	clean := strings.Map(func(r rune) rune {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F') {
+			return r
+		}
+		return -1
+	}, noSpace)
+	if len(clean) < 2 || len(clean)%2 != 0 || len(clean) != len(noSpace) {
+		return nil, false
+	}
+	b, err := hex.DecodeString(clean)
+	if err != nil {
+		return nil, false
+	}
+	return b, true
+}
+
+func isBase64Chars(s string) bool {
+	if len(s) < 4 {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case r == '+', r == '/', r == '=', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }

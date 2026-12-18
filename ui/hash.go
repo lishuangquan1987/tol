@@ -22,7 +22,7 @@ func (a *App) hashPage() {
 		ant.Title(tr("hash.title"), ant.H3)
 		ant.Paragraph(tr("hash.desc"))
 
-		ant.TextArea(a.hashIn,
+		textArea(a.hashIn,
 			ant.Placeholder(tr("hash.placeholder")),
 			ant.TextAreaRows(6),
 			ant.AriaLabel(tr("hash.aria")))
@@ -37,22 +37,20 @@ func (a *App) hashPage() {
 		a.resultCard(tr("hash.uuid_result"), a.uuidOut)
 
 		ant.Card(tr("hash.pw_card"), func() {
-			row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true))
-			row.Children(func() {
-				ant.Paragraph(tr("hash.length"))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				ant.Paragraph(tr("hash.length"), ant.TextStrong())
 				mgo.Column().Style(s.Width(t.Space(24))).Children(func() {
 					ant.NumberInput(a.pwLen, ant.NumberRange(4, 128), ant.NumberStep(1), ant.AriaLabel(tr("hash.len_aria")))
 				})
+				ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
 			})
-			opts := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true))
-			opts.Children(func() {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(func() {
 				ant.Checkbox(a.pwUpper, tr("hash.opt_upper"))
 				ant.Checkbox(a.pwLower, tr("hash.opt_lower"))
 				ant.Checkbox(a.pwDigit, tr("hash.opt_digit"))
 				ant.Checkbox(a.pwSym, tr("hash.opt_sym"))
 				ant.Checkbox(a.pwNoAmb, tr("hash.opt_noamb"))
 			})
-			ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
 
 			mgo.Dynamic(func() {
 				pw := a.pwOut.Get()
@@ -65,10 +63,22 @@ func (a *App) hashPage() {
 					return
 				}
 				score := tr(scoreKey)
+				actions := func() {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+						ant.Tag(tr("hash.strength", score))
+						ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { copyText(a.pwOut.Peek()) }))
+					})
+				}
+				if a.isMobile() {
+					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+						a.codeBlock(pw)
+						actions()
+					})
+					return
+				}
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					a.codeBlock(pw)
-					ant.Tag(tr("hash.strength", score))
-					ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { copyText(a.pwOut.Peek()) }))
+					actions()
 				})
 			})
 		})

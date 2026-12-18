@@ -16,3 +16,16 @@ type FileFilter struct {
 	Name string
 	Exts []string
 }
+
+// PickFileData 选择本地文件并读出字节。桌面端同步弹系统对话框；Web 端弹出浏览器
+// 文件选择器并在选中后异步回调（用户取消时 name 与 data 为空且 err 为 nil）。
+// done 在 UI 线程（Web 为事件回调线程）执行。
+func PickFileData(title string, filters []FileFilter, done func(name string, data []byte, err error)) {
+	pickFileData(title, filters, done)
+}
+
+// ReadClipboardImageAsync 读取剪贴板图片（PNG/JPEG 等字节）。没有图片时返回空切片，
+// 平台不支持或浏览器拒绝权限时返回 err。done 完成后调用。
+func ReadClipboardImageAsync(done func(data []byte, err error)) {
+	readClipboardImageAsync(done)
+}

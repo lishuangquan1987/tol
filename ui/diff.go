@@ -31,7 +31,7 @@ func (a *App) diffPage() {
 		pane := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
 			mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(2))).Children(func() {
 				ant.Paragraph(tr(labelKey), ant.TextStrong())
-				ant.TextArea(sig, ant.Placeholder(tr(phKey)), ant.TextAreaRows(rows), ant.AriaLabel(tr(ariaKey)))
+				textArea(sig, ant.Placeholder(tr(phKey)), ant.TextAreaRows(rows), ant.AriaLabel(tr(ariaKey)))
 			})
 		}
 		if a.isMobile() {
@@ -46,6 +46,11 @@ func (a *App) diffPage() {
 				pane("diff.right_label", "diff.right_ph", "diff.right_aria", a.diffB)
 			})
 		}
+
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.rerunDiff))
+			ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.rerunDiff))
+		})
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 			ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
@@ -62,15 +67,28 @@ func (a *App) diffPage() {
 		})
 		a.errorAlert(a.diffNote)
 
+		a.resultCard(tr("diff.word_title"), a.diffWord)
 		a.resultCard(tr("diff.lines_title"), a.diffOut)
 		a.resultCard(tr("diff.unified_title"), a.diffUni)
 	})
 }
 
+func (a *App) rerunDiff() {
+	if a.diffSum.Peek() != "" || a.diffOut.Peek() != "" {
+		a.suppressHis = true
+		a.runDiff()
+		a.suppressHis = false
+	}
+}
+
 func (a *App) runDiff() {
 	left := a.diffA.Peek()
 	right := a.diffB.Peek()
-	lines, limited := diffx.LinesGuard(left, right, diffx.DefaultLimit())
+	opt := diffx.Options{
+		IgnoreSpace: a.diffIgnoreSpace.Peek(),
+		IgnoreCase:  a.diffIgnoreCase.Peek(),
+	}
+	lines, limited := diffx.LinesGuardOpt(left, right, opt, diffx.DefaultLimit())
 	if limited {
 		a.diffNote.Set(a.t("diff.guard_note"))
 	} else {
@@ -78,12 +96,17 @@ func (a *App) runDiff() {
 	}
 	st := diffx.Count(lines)
 	a.diffSum.Set(a.t("diff.sum", st.Added, st.Removed, st.Same))
+	if len(left)+len(right) > 200*1024 {
+		a.diffWord.Set(a.t("diff.word_too_large"))
+	} else {
+		a.diffWord.Set(diffx.RenderInline(diffx.Words(left, right, opt)))
+	}
 	if len(lines) > 20000 {
 		a.diffOut.Set(a.t("diff.too_many"))
 		a.diffUni.Set("")
 		return
 	}
 	a.diffOut.Set(diffx.Render(lines))
-	a.diffUni.Set(diffx.Unified(left, right, "a.txt", "b.txt"))
+	a.diffUni.Set(diffx.UnifiedOpt(left, right, "a.txt", "b.txt", opt))
 	a.pushHistory("diff", left)
 }

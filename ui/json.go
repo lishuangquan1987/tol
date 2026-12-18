@@ -29,7 +29,7 @@ func (a *App) jsonPage() {
 		ant.Title(tr("json.title"), ant.H3)
 		ant.Paragraph(tr("json.desc"))
 
-		ant.TextArea(a.jsonIn,
+		textArea(a.jsonIn,
 			ant.Placeholder(tr("json.placeholder")),
 			ant.TextAreaRows(10),
 			ant.AriaLabel(tr("json.aria")))

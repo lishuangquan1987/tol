@@ -180,8 +180,17 @@ func hostInfo(p netip.Prefix) (hosts, from, to string) {
 		last4[3]--
 		return h.String(), netip.AddrFrom4(first4).String(), netip.AddrFrom4(last4).String()
 	}
-	// IPv6：可用地址数为 2^(hostBits)（不含网络地址则减 1 取决于实现；这里给总地址数）
+	// IPv6：给总地址数（/128 是单主机；/127 两个地址；其余从网络地址 +1 到末地址）
 	hosts = total.String()
+	if p.Bits() >= 127 {
+		first := netAddr.String()
+		if p.Bits() == 127 {
+			first16 := netAddr.As16()
+			first16[15]++
+			first = netip.AddrFrom16(first16).String()
+		}
+		return hosts, first, last.String()
+	}
 	first16 := netAddr.As16()
 	first16[15]++
 	return hosts, netip.AddrFrom16(first16).String(), last.String()

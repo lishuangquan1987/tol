@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash/crc32"
+	"math"
 	"math/big"
 	"strings"
 
@@ -181,7 +182,7 @@ func Strength(pw string) (int, string) {
 		return 0, "strength.weak"
 	}
 	// 粗略熵：长度 × log2(字符池)
-	entropy := float64(len([]rune(pw))) * log2(float64(pool))
+	entropy := float64(len([]rune(pw))) * math.Log2(float64(pool))
 	// 连续相同字符、重复模式降低评分
 	if hasRepeat(pw) {
 		entropy *= 0.7
@@ -196,22 +197,6 @@ func Strength(pw string) (int, string) {
 	default:
 		return 4, "strength.strong"
 	}
-}
-
-func log2(x float64) float64 {
-	if x <= 0 {
-		return 0
-	}
-	var r float64
-	for x >= 2 {
-		x /= 2
-		r++
-	}
-	for x < 1 {
-		x *= 2
-		r--
-	}
-	return r + (x-1)*0.5
 }
 
 func hasRepeat(s string) bool {

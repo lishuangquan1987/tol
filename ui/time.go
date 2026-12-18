@@ -26,7 +26,7 @@ func (a *App) timePage() {
 		ant.Title(tr("time.title"), ant.H3)
 		ant.Paragraph(tr("time.desc"))
 
-		ant.TextArea(a.timeIn,
+		textArea(a.timeIn,
 			ant.Placeholder(tr("time.placeholder")),
 			ant.TextAreaRows(6),
 			ant.AriaLabel(tr("time.aria")))
@@ -35,6 +35,7 @@ func (a *App) timePage() {
 			ant.Button(tr("time.convert"), ant.Primary(), ant.OnClick(a.runTime))
 			ant.Button(tr("time.now_btn"), ant.OnClick(func() {
 				a.timeIn.Set(strconv.FormatInt(time.Now().Unix(), 10))
+				a.runTime()
 			}))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.timeIn.Set(sampleTime) }))
 		})
@@ -48,6 +49,7 @@ func (a *App) timePage() {
 					ant.AriaLabel(tr("time.snow_aria")))
 			}, func() {
 				ant.Button(tr("time.snow_btn"), ant.OnClick(a.runSnow))
+				ant.Button(tr("time.snow_gen"), ant.OnClick(a.genSnow))
 			})
 			a.resultCard(tr("time.snow_result_title"), a.snowOut)
 		})
@@ -62,6 +64,34 @@ func (a *App) timePage() {
 			})
 			a.errorAlert(a.cronErr)
 			a.resultCard(tr("time.cron_result"), a.cronOut)
+		})
+
+		ant.Card(tr("time.date_card"), func() {
+			fieldStyle := s.Grow(1)
+			if a.isMobile() {
+				fieldStyle = s.Width(s.Fill)
+			}
+			field := func(labelKey string, sig *mgo.Signal[string], ph string) {
+				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
+					ant.Paragraph(tr(labelKey), ant.TextStrong())
+					ant.TextInput(sig, ant.Placeholder(ph), ant.AriaLabel(tr(labelKey)))
+				})
+			}
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
+				field("time.date_start", a.dateA, "2024-01-01")
+				field("time.date_end", a.dateB, "2024-12-31")
+				field("time.date_offset", a.dateOffset, "30")
+			})
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("time.date_btn"), ant.Primary(), ant.OnClick(a.runDate))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.dateA.Set("2024-01-01")
+					a.dateB.Set("2024-12-31")
+					a.dateOffset.Set("30")
+				}))
+			})
+			a.errorAlert(a.dateErr)
+			a.resultCard(tr("time.date_result"), a.dateOut)
 		})
 	})
 }
@@ -125,4 +155,54 @@ func (a *App) runCron() {
 	}
 	a.cronOut.Set(strings.TrimRight(b.String(), "\n"))
 	a.pushHistory("time", expr)
+}
+
+func (a *App) genSnow() {
+	now := time.Now()
+	id, err := timex.EncodeSnowflake(now, 1, int64(now.UnixNano()&0xfff), timex.DefaultSnowflake())
+	if err != nil {
+		a.snowOut.Set(a.errText(err))
+		return
+	}
+	a.snowIn.Set(strconv.FormatUint(id, 10))
+	a.runSnow()
+}
+
+func (a *App) runDate() {
+	a.dateErr.Set("")
+	a.dateOut.Set("")
+	lang := a.lang.Peek()
+	tr := a.t
+	startRaw := strings.TrimSpace(a.dateA.Peek())
+	if startRaw == "" {
+		a.dateOut.Set("")
+		return
+	}
+	start, err := timex.ParseDate(startRaw, time.Local)
+	if err != nil {
+		a.dateErr.Set(a.errText(err))
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n", tr("time.date_line", tr("time.date_start"), start.Format("2006-01-02"), timex.WeekdayName(start.Weekday(), lang)))
+	if endRaw := strings.TrimSpace(a.dateB.Peek()); endRaw != "" {
+		end, err := timex.ParseDate(endRaw, time.Local)
+		if err != nil {
+			a.dateErr.Set(a.errText(err))
+			return
+		}
+		fmt.Fprintf(&b, "%s\n", tr("time.date_line", tr("time.date_end"), end.Format("2006-01-02"), timex.WeekdayName(end.Weekday(), lang)))
+		fmt.Fprintf(&b, "%s\n", tr("time.date_diff", timex.DateDiffDays(start, end, time.Local)))
+	}
+	if offRaw := strings.TrimSpace(a.dateOffset.Peek()); offRaw != "" {
+		off, err := strconv.Atoi(offRaw)
+		if err != nil {
+			a.dateErr.Set(tr("err.time.offset", offRaw))
+			return
+		}
+		target := start.AddDate(0, 0, off)
+		fmt.Fprintf(&b, "%s\n", tr("time.date_offset_line", off, target.Format("2006-01-02"), timex.WeekdayName(target.Weekday(), lang)))
+	}
+	a.dateOut.Set(strings.TrimRight(b.String(), "\n"))
+	a.pushHistory("time", startRaw)
 }

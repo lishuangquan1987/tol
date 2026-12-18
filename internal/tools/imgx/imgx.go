@@ -236,3 +236,25 @@ func FaviconSizes(data []byte, sizes []int) ([]byte, error) {
 	}
 	return out.Bytes(), nil
 }
+
+// Sample 生成一张 320×200 的示例 PNG（渐变底色 + 几何图形），用于在界面上快速试用。
+func Sample() []byte {
+	const w, h = 320, 200
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, color.RGBA{
+				R: uint8(30 + 180*x/w),
+				G: uint8(60 + 120*y/h),
+				B: uint8(200 - 120*x/w),
+				A: 255,
+			})
+		}
+	}
+	// 中央白色圆与深色方块，缩放后可对比清晰度。
+	draw.Draw(img, image.Rect(120, 60, 200, 140), &image.Uniform{C: color.RGBA{255, 255, 255, 255}}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(136, 76, 184, 124), &image.Uniform{C: color.RGBA{24, 90, 219, 255}}, image.Point{}, draw.Src)
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
+}

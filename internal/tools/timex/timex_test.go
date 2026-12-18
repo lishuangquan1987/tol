@@ -128,3 +128,71 @@ func TestCronNext(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTimeOnly(t *testing.T) {
+	tm, unit, err := ParseLoose("15:04:05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unit != UnitDate {
+		t.Fatalf("unit=%s", unit)
+	}
+	now := time.Now()
+	if tm.Year() != now.Year() || tm.Month() != now.Month() || tm.Day() != now.Day() ||
+		tm.Hour() != 15 || tm.Minute() != 4 || tm.Second() != 5 {
+		t.Fatalf("got %v", tm)
+	}
+}
+
+func TestCronStepAndImpossible(t *testing.T) {
+	sch, err := ParseCron("5/10 * * * *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	runs := sch.Next(base, 3)
+	if len(runs) != 3 || runs[0].Minute() != 5 || runs[1].Minute() != 15 || runs[2].Minute() != 25 {
+		t.Fatalf("runs=%v", runs)
+	}
+	impossible, err := ParseCron("0 0 31 2 *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if got := impossible.Next(base, 5); len(got) != 0 {
+		t.Fatalf("expected no runs, got %v", got)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("impossible cron took %v", d)
+	}
+}
+
+func TestDateAndSnowflakeEncode(t *testing.T) {
+	a, err := ParseDate("2024-01-01", time.Local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := ParseDate("2024/01/10", time.Local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := DateDiffDays(a, b, time.Local); d != 9 {
+		t.Fatalf("days=%d", d)
+	}
+	if _, err := ParseDate("bad", time.Local); err == nil {
+		t.Fatal("bad date should error")
+	}
+	opt := DefaultSnowflake()
+	now := time.Now().Truncate(time.Millisecond)
+	id, err := EncodeSnowflake(now, 5, 7, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := DecodeSnowflake(id, opt)
+	if !info.Time.Truncate(time.Millisecond).Equal(now) || info.Machine != 5 || info.Seq != 7 {
+		t.Fatalf("info=%+v", info)
+	}
+	if _, err := EncodeSnowflake(now, 9999, 0, opt); err == nil {
+		t.Fatal("out of range machine should error")
+	}
+}

@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 	"syscall/js"
@@ -136,4 +137,151 @@ func WriteClipboardImage([]byte) error { return ErrUnsupported }
 func ViewportWidth() int {
 	defer func() { _ = recover() }()
 	return js.Global().Get("innerWidth").Int()
+}
+
+func pickFileData(_ string, filters []FileFilter, done func(name string, data []byte, err error)) {
+	safeDone := func(name string, data []byte, err error) {
+		defer func() { _ = recover() }()
+		done(name, data, err)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			safeDone("", nil, ErrUnsupported)
+		}
+	}()
+	doc := js.Global().Get("document")
+	if doc.IsUndefined() || doc.IsNull() {
+		safeDone("", nil, ErrUnsupported)
+		return
+	}
+	input := doc.Call("createElement", "input")
+	input.Set("type", "file")
+	var exts []string
+	for _, f := range filters {
+		for _, e := range f.Exts {
+			exts = append(exts, "."+strings.TrimPrefix(strings.ToLower(e), "."))
+		}
+	}
+	if len(exts) > 0 {
+		input.Set("accept", strings.Join(exts, ","))
+	}
+	input.Set("style", "display:none")
+	var onChange js.Func
+	onChange = js.FuncOf(func(this js.Value, args []js.Value) any {
+		defer onChange.Release()
+		files := input.Get("files")
+		if files.IsUndefined() || files.IsNull() || files.Length() == 0 {
+			input.Call("remove")
+			safeDone("", nil, nil)
+			return nil
+		}
+		file := files.Index(0)
+		name := file.Get("name").String()
+		input.Call("remove")
+		var onOK, onFail js.Func
+		onOK = js.FuncOf(func(this js.Value, args []js.Value) any {
+			defer onOK.Release()
+			defer onFail.Release()
+			if len(args) == 0 {
+				safeDone(name, nil, ErrUnsupported)
+				return nil
+			}
+			u8 := js.Global().Get("Uint8Array").New(args[0])
+			data := make([]byte, u8.Length())
+			js.CopyBytesToGo(data, u8)
+			safeDone(name, data, nil)
+			return nil
+		})
+		onFail = js.FuncOf(func(this js.Value, args []js.Value) any {
+			defer onOK.Release()
+			defer onFail.Release()
+			err := errors.New("file read failed")
+			if len(args) > 0 {
+				if msg := args[0].Get("message"); msg.Type() == js.TypeString {
+					err = errors.New(msg.String())
+				}
+			}
+			safeDone(name, nil, err)
+			return nil
+		})
+		file.Call("arrayBuffer").Call("then", onOK, onFail)
+		return nil
+	})
+	input.Set("onchange", onChange)
+	doc.Get("body").Call("appendChild", input)
+	input.Call("click")
+}
+
+func readClipboardImageAsync(done func(data []byte, err error)) {
+	safeDone := func(data []byte, err error) {
+		defer func() { _ = recover() }()
+		done(data, err)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			safeDone(nil, ErrUnsupported)
+		}
+	}()
+	nav := js.Global().Get("navigator")
+	if nav.IsUndefined() || nav.IsNull() {
+		safeDone(nil, ErrUnsupported)
+		return
+	}
+	clip := nav.Get("clipboard")
+	if clip.IsUndefined() || clip.IsNull() || !clip.Get("read").Truthy() {
+		safeDone(nil, ErrUnsupported)
+		return
+	}
+	var onRead, onReadFail js.Func
+	onRead = js.FuncOf(func(this js.Value, args []js.Value) any {
+		defer onRead.Release()
+		defer onReadFail.Release()
+		if len(args) == 0 {
+			safeDone(nil, nil)
+			return nil
+		}
+		items := args[0]
+		for i := 0; i < items.Length(); i++ {
+			item := items.Index(i)
+			types := item.Get("types")
+			for j := 0; j < types.Length(); j++ {
+				typ := types.Index(j).String()
+				if !strings.HasPrefix(typ, "image/") {
+					continue
+				}
+				blob := item.Call("getType", typ)
+				var onBuf, onBufFail js.Func
+				onBuf = js.FuncOf(func(this js.Value, args []js.Value) any {
+					defer onBuf.Release()
+					defer onBufFail.Release()
+					if len(args) == 0 {
+						safeDone(nil, ErrUnsupported)
+						return nil
+					}
+					u8 := js.Global().Get("Uint8Array").New(args[0])
+					data := make([]byte, u8.Length())
+					js.CopyBytesToGo(data, u8)
+					safeDone(data, nil)
+					return nil
+				})
+				onBufFail = js.FuncOf(func(this js.Value, args []js.Value) any {
+					defer onBuf.Release()
+					defer onBufFail.Release()
+					safeDone(nil, errors.New("clipboard read failed"))
+					return nil
+				})
+				blob.Call("arrayBuffer").Call("then", onBuf, onBufFail)
+				return nil
+			}
+		}
+		safeDone(nil, nil)
+		return nil
+	})
+	onReadFail = js.FuncOf(func(this js.Value, args []js.Value) any {
+		defer onRead.Release()
+		defer onReadFail.Release()
+		safeDone(nil, errors.New("clipboard permission denied"))
+		return nil
+	})
+	clip.Call("read").Call("then", onRead, onReadFail)
 }

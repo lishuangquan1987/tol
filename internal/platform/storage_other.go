@@ -5,6 +5,7 @@ package platform
 import (
 	"errors"
 	"os"
+	"path/filepath"
 
 	mygo "github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/preferences"
@@ -93,3 +94,25 @@ func SaveFile(title, defaultName string, data []byte) (string, error) {
 
 // ViewportWidth 在桌面端没有“视口宽度”概念，返回 0（由窗口内容尺寸决定布局）。
 func ViewportWidth() int { return 0 }
+
+func pickFileData(title string, filters []FileFilter, done func(name string, data []byte, err error)) {
+	path, err := PickFile(title, filters)
+	if err != nil {
+		done("", nil, err)
+		return
+	}
+	if path == "" {
+		done("", nil, nil)
+		return
+	}
+	data, err := ReadFile(path)
+	if err != nil {
+		done(filepath.Base(path), nil, err)
+		return
+	}
+	done(filepath.Base(path), data, nil)
+}
+
+func readClipboardImageAsync(done func(data []byte, err error)) {
+	done(ReadClipboardImage(), nil)
+}

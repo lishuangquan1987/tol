@@ -24,6 +24,7 @@ func (a *App) shotPage() {
 		if !platform.IsDesktop() {
 			ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("shot.web_only")))
 			ant.Paragraph(tr("common.desktop_hint"), ant.TextSecondary())
+			ant.Link(tr("shot.desktop_download"), "https://github.com/lishuangquan1987/tol/releases/latest")
 			return
 		}
 

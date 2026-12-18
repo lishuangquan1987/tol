@@ -11,6 +11,40 @@ import (
 
 // streamValue 从 dec 读一个完整 JSON 值并写入 b。使用 Token 逐个消费，
 // 不把文档构建成对象树，适合几十 MB 的大 JSON 格式化 / 压缩。
+// writeJSONString 按 JSON 规则写出字符串字面量（不使用 Go 的 strconv.Quote，
+// 因为后者会输出 \a、\v、\xNN 等 JSON 不接受的转义）。
+func writeJSONString(b *strings.Builder, s string) {
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				const hex = "0123456789abcdef"
+				b.WriteString(`\u00`)
+				b.WriteByte(hex[byte(r)>>4])
+				b.WriteByte(hex[byte(r)&0xf])
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+}
+
 func streamValue(dec *json.Decoder, b *strings.Builder, indent string, depth int, first *bool) error {
 	tok, err := dec.Token()
 	if err != nil {
@@ -44,7 +78,7 @@ func streamValue(dec *json.Decoder, b *strings.Builder, indent string, depth int
 				if !ok {
 					return i18n.E("err.json.syntax", "object key must be a string")
 				}
-				b.WriteString(strconv.Quote(key))
+				writeJSONString(b, key)
 				if indent != "" {
 					b.WriteString(": ")
 				} else {
@@ -70,7 +104,7 @@ func streamValue(dec *json.Decoder, b *strings.Builder, indent string, depth int
 		}
 		b.WriteByte(closeCh)
 	case string:
-		b.WriteString(strconv.Quote(v))
+		writeJSONString(b, v)
 	case json.Number:
 		b.WriteString(v.String())
 	case bool:

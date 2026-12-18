@@ -3,7 +3,9 @@ package escape
 
 import (
 	"bytes"
+	"encoding/base32"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"html"
 	"net/url"
@@ -148,6 +150,71 @@ func URLDecodePath(s string) (string, error) {
 	return out, nil
 }
 
+// URLEncodeComponent 按组件编码：空格编码为 %20（而非 +）。
+func URLEncodeComponent(s string) string {
+	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
+}
+
+// URLDecodeComponent 解码组件编码：+ 保留为加号，仅解码 %XX。
+func URLDecodeComponent(s string) (string, error) {
+	out, err := url.PathUnescape(s)
+	if err != nil {
+		return "", i18n.E("err.escape.url", err)
+	}
+	return out, nil
+}
+
+// Base64URLEncode 使用 URL 安全字母表编码（无填充，- 与 _）。
+func Base64URLEncode(s string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(s))
+}
+
+// HexEncode 把字节编码为小写十六进制。
+func HexEncode(s string) string { return hex.EncodeToString([]byte(s)) }
+
+// HexDecode 解码十六进制文本（容忍空白与 0x 前缀）。
+func HexDecode(s string) (string, error) {
+	clean := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(s))
+	clean = strings.TrimPrefix(strings.TrimPrefix(clean, "0x"), "0X")
+	if clean == "" {
+		return "", i18n.E("err.escape.hex")
+	}
+	b, err := hex.DecodeString(clean)
+	if err != nil {
+		return "", i18n.E("err.escape.hex", err)
+	}
+	return string(b), nil
+}
+
+// Base32Encode 使用 RFC 4648 Base32 标准字母表编码（带 = 填充）。
+func Base32Encode(s string) string {
+	return base32.StdEncoding.EncodeToString([]byte(s))
+}
+
+// Base32Decode 解码 Base32 文本（容忍空白、大小写与缺少填充）。
+func Base32Decode(s string) (string, error) {
+	clean := strings.ToUpper(strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(s)))
+	clean = strings.TrimRight(clean, "=")
+	if clean == "" {
+		return "", i18n.E("err.escape.b32")
+	}
+	b, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(clean)
+	if err != nil {
+		return "", i18n.E("err.escape.b32", err)
+	}
+	return string(b), nil
+}
+
 // Base64Encode 编码为 Base64：urlSafe 用 URL 安全字母表，无填充。
 func Base64Encode(s string, urlSafe bool) string {
 	data := []byte(s)
@@ -159,6 +226,10 @@ func Base64Encode(s string, urlSafe bool) string {
 
 // Base64Decode 解码 Base64，自动兼容标准 / URL 安全、带填充 / 无填充与空白换行。
 func Base64Decode(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, ","); strings.HasPrefix(strings.ToLower(s), "data:") && i >= 0 {
+		s = s[i+1:]
+	}
 	clean := strings.Map(func(r rune) rune {
 		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
 			return -1

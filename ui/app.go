@@ -26,6 +26,7 @@ const pageHome = "home"
 type historyItem struct {
 	ToolID  string
 	Preview string
+	Text    string // 输入原文（截断保存），用于点击“重新打开”时恢复
 	At      time.Time
 }
 
@@ -38,6 +39,7 @@ type App struct {
 	lang       *mgo.Signal[i18n.Lang]
 	themeRev   *mgo.Signal[int]
 	selected   *mgo.Signal[string]
+	scroll     *mgo.ScrollState
 	pal        *command.State
 	historyRev *mgo.Signal[int]
 	history    []historyItem // 只在 UI 线程读写；变更后 bump historyRev
@@ -56,9 +58,11 @@ type App struct {
 	jsonGen    *mgo.Signal[int] // 0 普通结果 / 1 Go 结构体 / 2 TS 接口
 
 	// 转义与编解码
-	escIn  *mgo.Signal[string]
-	escOut *mgo.Signal[string]
-	escErr *mgo.Signal[string]
+	escIn      *mgo.Signal[string]
+	escOut     *mgo.Signal[string]
+	escErr     *mgo.Signal[string]
+	escURLComp *mgo.Signal[bool]
+	escB64URL  *mgo.Signal[bool]
 
 	// 格式转换
 	convIn  *mgo.Signal[string]
@@ -106,9 +110,11 @@ type App struct {
 	qrLogo    []byte // 仅 UI 线程读写
 	qrLogoN   int
 	qrPNG     []byte
+	qrPNGFor  string
 	qrPNGN    int
 	qrPNGErr  *mgo.Signal[string]
 	qrPNGSig  *mgo.Signal[int]
+	qrSave    *mgo.Signal[string]
 	qrDecB64  *mgo.Signal[string]
 	qrDecOut  *mgo.Signal[string]
 	qrDecErr  *mgo.Signal[string]
@@ -134,13 +140,18 @@ type App struct {
 	jwtStatus     *mgo.Signal[string]
 
 	// 时间
-	timeIn  *mgo.Signal[string]
-	timeOut *mgo.Signal[string]
-	snowIn  *mgo.Signal[string]
-	snowOut *mgo.Signal[string]
-	cronIn  *mgo.Signal[string]
-	cronOut *mgo.Signal[string]
-	cronErr *mgo.Signal[string]
+	timeIn     *mgo.Signal[string]
+	timeOut    *mgo.Signal[string]
+	snowIn     *mgo.Signal[string]
+	snowOut    *mgo.Signal[string]
+	cronIn     *mgo.Signal[string]
+	cronOut    *mgo.Signal[string]
+	cronErr    *mgo.Signal[string]
+	dateA      *mgo.Signal[string]
+	dateB      *mgo.Signal[string]
+	dateOffset *mgo.Signal[string]
+	dateOut    *mgo.Signal[string]
+	dateErr    *mgo.Signal[string]
 
 	// 哈希与生成
 	hashIn  *mgo.Signal[string]
@@ -162,13 +173,17 @@ type App struct {
 	reRepl    *mgo.Signal[string]
 	reOut     *mgo.Signal[string]
 	reErr     *mgo.Signal[string]
+	reCode    *mgo.Signal[string]
 
 	// 文本对比
-	diffA   *mgo.Signal[string]
-	diffB   *mgo.Signal[string]
-	diffOut *mgo.Signal[string]
-	diffUni *mgo.Signal[string]
-	diffSum *mgo.Signal[string]
+	diffA           *mgo.Signal[string]
+	diffB           *mgo.Signal[string]
+	diffOut         *mgo.Signal[string]
+	diffUni         *mgo.Signal[string]
+	diffSum         *mgo.Signal[string]
+	diffWord        *mgo.Signal[string]
+	diffIgnoreSpace *mgo.Signal[bool]
+	diffIgnoreCase  *mgo.Signal[bool]
 
 	// 流水线
 	recipeIn      *mgo.Signal[string]
@@ -193,18 +208,38 @@ type App struct {
 	compErr    *mgo.Signal[string]
 	lastCompOp string
 
+	// 单位换算
+	unitCat   *mgo.Signal[int]
+	unitFrom  *mgo.Signal[int]
+	unitValue *mgo.Signal[string]
+	unitOut   *mgo.Signal[string]
+	unitErr   *mgo.Signal[string]
+
+	// 颜色转换
+	colorIn  *mgo.Signal[string]
+	colorOut *mgo.Signal[string]
+	colorErr *mgo.Signal[string]
+
 	// 图片处理
-	imgInfo    *mgo.Signal[string]
-	imgErr     *mgo.Signal[string]
-	imgFmt     *mgo.Signal[int]
-	imgQuality *mgo.Signal[string]
-	imgMaxW    *mgo.Signal[string]
-	imgMaxH    *mgo.Signal[string]
-	imgRev     *mgo.Signal[int]
-	imgBytes   []byte
-	imgName    string
-	imgResult  []byte
-	imgResName string
+	imgInfo      *mgo.Signal[string]
+	imgResInfo   *mgo.Signal[string]
+	imgMsg       *mgo.Signal[string]
+	imgErr       *mgo.Signal[string]
+	imgFmt       *mgo.Signal[int]
+	imgQuality   *mgo.Signal[string]
+	imgMaxW      *mgo.Signal[string]
+	imgMaxH      *mgo.Signal[string]
+	imgRev       *mgo.Signal[int]
+	imgBytes     []byte
+	imgName      string
+	imgResult    []byte
+	imgResName   string
+	imgOrigFmt   string
+	imgOrigW     int
+	imgOrigH     int
+	imgOrigBytes int
+	imgResFmt    string
+	imgResFav    bool
 
 	// diff 保护提示
 	diffNote *mgo.Signal[string]
@@ -229,15 +264,23 @@ func NewApp(version string) *App {
 		ant.SetLocale(antLocaleEn())
 	}
 	vw := platform.ViewportWidth()
+	darkInit, compactInit := false, false
+	if v, ok := platform.StoreGet("theme"); ok && v == "dark" {
+		darkInit = true
+	}
+	if v, ok := platform.StoreGet("density"); ok && v == "compact" {
+		compactInit = true
+	}
 	a := &App{
 		Version:   version,
 		mobileNow: vw > 0 && float32(vw) < mobileBreakpoint,
 
-		dark:       mgo.NewSignal(false),
-		compact:    mgo.NewSignal(false),
+		dark:       mgo.NewSignal(darkInit),
+		compact:    mgo.NewSignal(compactInit),
 		lang:       mgo.NewSignal(i18n.Parse(mygo.App.Locale())),
 		themeRev:   mgo.NewSignal(0),
 		selected:   mgo.NewSignal(pageHome),
+		scroll:     mgo.NewScrollState(),
 		pal:        command.NewState(),
 		historyRev: mgo.NewSignal(0),
 		navOpen:    mgo.NewSignal(false),
@@ -252,9 +295,11 @@ func NewApp(version string) *App {
 		jsonSort:   mgo.NewSignal(false),
 		jsonGen:    mgo.NewSignal(0),
 
-		escIn:  mgo.NewSignal(""),
-		escOut: mgo.NewSignal(""),
-		escErr: mgo.NewSignal(""),
+		escIn:      mgo.NewSignal(""),
+		escOut:     mgo.NewSignal(""),
+		escErr:     mgo.NewSignal(""),
+		escURLComp: mgo.NewSignal(false),
+		escB64URL:  mgo.NewSignal(false),
 
 		convIn:  mgo.NewSignal(""),
 		convOut: mgo.NewSignal(""),
@@ -297,6 +342,7 @@ func NewApp(version string) *App {
 		qrLng:     mgo.NewSignal(""),
 		qrPNGErr:  mgo.NewSignal(""),
 		qrPNGSig:  mgo.NewSignal(0),
+		qrSave:    mgo.NewSignal(""),
 		qrDecB64:  mgo.NewSignal(""),
 		qrDecOut:  mgo.NewSignal(""),
 		qrDecErr:  mgo.NewSignal(""),
@@ -319,13 +365,18 @@ func NewApp(version string) *App {
 		jwtExtra:   mgo.NewSignal(""),
 		jwtStatus:  mgo.NewSignal(""),
 
-		timeIn:  mgo.NewSignal(""),
-		timeOut: mgo.NewSignal(""),
-		snowIn:  mgo.NewSignal(""),
-		snowOut: mgo.NewSignal(""),
-		cronIn:  mgo.NewSignal(""),
-		cronOut: mgo.NewSignal(""),
-		cronErr: mgo.NewSignal(""),
+		timeIn:     mgo.NewSignal(""),
+		timeOut:    mgo.NewSignal(""),
+		snowIn:     mgo.NewSignal(""),
+		snowOut:    mgo.NewSignal(""),
+		cronIn:     mgo.NewSignal(""),
+		cronOut:    mgo.NewSignal(""),
+		cronErr:    mgo.NewSignal(""),
+		dateA:      mgo.NewSignal(""),
+		dateB:      mgo.NewSignal(""),
+		dateOffset: mgo.NewSignal(""),
+		dateOut:    mgo.NewSignal(""),
+		dateErr:    mgo.NewSignal(""),
 
 		hashIn:  mgo.NewSignal(""),
 		hashOut: mgo.NewSignal(""),
@@ -345,12 +396,16 @@ func NewApp(version string) *App {
 		reRepl:    mgo.NewSignal(""),
 		reOut:     mgo.NewSignal(""),
 		reErr:     mgo.NewSignal(""),
+		reCode:    mgo.NewSignal(""),
 
-		diffA:   mgo.NewSignal(""),
-		diffB:   mgo.NewSignal(""),
-		diffOut: mgo.NewSignal(""),
-		diffUni: mgo.NewSignal(""),
-		diffSum: mgo.NewSignal(""),
+		diffA:           mgo.NewSignal(""),
+		diffB:           mgo.NewSignal(""),
+		diffOut:         mgo.NewSignal(""),
+		diffUni:         mgo.NewSignal(""),
+		diffSum:         mgo.NewSignal(""),
+		diffWord:        mgo.NewSignal(""),
+		diffIgnoreSpace: mgo.NewSignal(false),
+		diffIgnoreCase:  mgo.NewSignal(false),
 
 		recipeIn:    mgo.NewSignal(""),
 		recipeRev:   mgo.NewSignal(0),
@@ -368,7 +423,19 @@ func NewApp(version string) *App {
 		compOut: mgo.NewSignal(""),
 		compErr: mgo.NewSignal(""),
 
+		unitCat:   mgo.NewSignal(0),
+		unitFrom:  mgo.NewSignal(0),
+		unitValue: mgo.NewSignal("100"),
+		unitOut:   mgo.NewSignal(""),
+		unitErr:   mgo.NewSignal(""),
+
+		colorIn:  mgo.NewSignal("#2563eb"),
+		colorOut: mgo.NewSignal(""),
+		colorErr: mgo.NewSignal(""),
+
 		imgInfo:    mgo.NewSignal(""),
+		imgResInfo: mgo.NewSignal(""),
+		imgMsg:     mgo.NewSignal(""),
 		imgErr:     mgo.NewSignal(""),
 		imgFmt:     mgo.NewSignal(0),
 		imgQuality: mgo.NewSignal("82"),
@@ -431,12 +498,22 @@ func (a *App) applyTheme() {
 
 func (a *App) toggleTheme() {
 	a.dark.Set(!a.dark.Peek())
+	if a.dark.Peek() {
+		_ = platform.StoreSet("theme", "dark")
+	} else {
+		_ = platform.StoreSet("theme", "light")
+	}
 	a.applyTheme()
 	a.themeRev.Set(a.themeRev.Peek() + 1)
 }
 
 func (a *App) toggleDensity() {
 	a.compact.Set(!a.compact.Peek())
+	if a.compact.Peek() {
+		_ = platform.StoreSet("density", "compact")
+	} else {
+		_ = platform.StoreSet("density", "comfortable")
+	}
 	a.applyTheme()
 	a.themeRev.Set(a.themeRev.Peek() + 1)
 }
@@ -486,11 +563,8 @@ func (a *App) refreshOutputs() {
 	if a.cidrOut.Peek() != "" || a.cidrErr.Peek() != "" {
 		a.runCIDR()
 	}
-	if a.qrOut.Peek() != "" || a.qrErr.Peek() != "" {
+	if a.qrOut.Peek() != "" || a.qrErr.Peek() != "" || a.qrPNGErr.Peek() != "" {
 		a.runQR()
-	}
-	if v := a.qrPNGErr.Peek(); v != "" {
-		a.qrPNGErr.Set(a.t("common.error_title"))
 	}
 	if a.mockOut.Peek() != "" || a.mockErr.Peek() != "" {
 		if a.mockRan {
@@ -532,6 +606,15 @@ func (a *App) refreshOutputs() {
 	if a.diffSum.Peek() != "" {
 		a.runDiff()
 	}
+	if len(a.imgBytes) > 0 || len(a.imgResult) > 0 {
+		a.refreshImageInfo()
+	}
+	if a.unitOut.Peek() != "" || a.unitErr.Peek() != "" {
+		a.runUnit()
+	}
+	if a.colorOut.Peek() != "" || a.colorErr.Peek() != "" {
+		a.runColor(false)
+	}
 }
 
 // root 构建根布局：根据窗口宽度在桌面双栏（侧栏 + 内容）与移动单栏之间切换。
@@ -571,6 +654,8 @@ var toolKeywords = map[string]string{
 	"recipe":  "recipe pipeline 流水线 配方 串联 链 chain workflow liushuixian peifang",
 	"mock":    "mock fake data 假数据 测试数据 姓名 手机号 身份证 邮箱 random faker jiashuju ceshi",
 	"compose": "docker compose dockerfile docker run 容器 container yaml rongqi",
+	"unit":    "unit converter 单位 换算 长度 重量 温度 面积 存储 danwei huansuan",
+	"color":   "color hex rgb hsl hsv 颜色 色值 调色 取色 yanse sezhi",
 	"image":   "image 图片 压缩 缩放 favicon ico jpeg png resize compress tupian yasuo",
 	"shot":    "screenshot 截图 截屏 标注 抓屏 微信式 jietu jieping",
 }
@@ -602,7 +687,7 @@ func (a *App) commandPalette() {
 	command.Palette(a.pal, items, func(id string) {
 		switch {
 		case strings.HasPrefix(id, "nav:"):
-			a.selected.Set(strings.TrimPrefix(id, "nav:"))
+			a.navigate(strings.TrimPrefix(id, "nav:"))
 		case id == "action:theme":
 			a.toggleTheme()
 		case id == "action:density":
@@ -644,6 +729,10 @@ func (a *App) page(id string) {
 		a.mockPage()
 	case "compose":
 		a.composePage()
+	case "unit":
+		a.unitPage()
+	case "color":
+		a.colorPage()
 	case "image":
 		a.imagePage()
 	case "shot":
@@ -680,16 +769,23 @@ func (a *App) openWith(toolID, text string) {
 		a.reInput.Set(text)
 	case "diff":
 		a.diffA.Set(text)
-	case "mock":
-		a.mockOut.Set(text)
 	case "compose":
 		a.compIn.Set(text)
-	case "image":
-		a.imgErr.Set(text)
-	case "shot":
-		a.homeIn.Set(text)
+	case "unit":
+		a.unitValue.Set(strings.TrimSpace(text))
+	case "color":
+		a.colorIn.Set(strings.TrimSpace(text))
+	default:
+		// image / mock / shot 等页面不接受任意文本作为输入，切换到该页即可。
 	}
-	a.selected.Set(toolID)
+	a.navigate(toolID)
+}
+
+// navigate 切换页面并回到内容顶部，避免从长页面切换后停在中途。
+func (a *App) navigate(id string) {
+	a.selected.Set(id)
+	a.navOpen.Set(false)
+	a.scroll.ScrollTo(0, 0)
 }
 
 // pushHistory 记录一次处理（只保留最近 100 条，会话内）。
@@ -707,9 +803,13 @@ func (a *App) pushHistory(toolID, input string) {
 	if r := []rune(trimmed); len(r) > 80 {
 		trimmed = string(r[:80]) + "…"
 	}
+	text := trimmed
+	if r := []rune(text); len(r) > 4096 {
+		text = string(r[:4096]) + "…"
+	}
 	cur := a.history
 	next := make([]historyItem, 0, len(cur)+1)
-	next = append(next, historyItem{ToolID: toolID, Preview: trimmed, At: time.Now()})
+	next = append(next, historyItem{ToolID: toolID, Preview: trimmed, Text: text, At: time.Now()})
 	if len(cur) >= 99 {
 		cur = cur[:99]
 	}

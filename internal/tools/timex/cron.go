@@ -101,6 +101,7 @@ func parseCronField(field string, min, max, idx int) (uint64, bool, error) {
 			return 0, false, i18n.E("err.cron.value", idx, field)
 		}
 		step := 1
+		hasStep := false
 		rangePart := part
 		if strings.Contains(part, "/") {
 			sp := strings.SplitN(part, "/", 2)
@@ -110,6 +111,7 @@ func parseCronField(field string, min, max, idx int) (uint64, bool, error) {
 				return 0, false, i18n.E("err.cron.step", idx, part)
 			}
 			step = n
+			hasStep = true
 		}
 		var lo, hi int
 		switch {
@@ -129,6 +131,10 @@ func parseCronField(field string, min, max, idx int) (uint64, bool, error) {
 				return 0, false, i18n.E("err.cron.value", idx, part)
 			}
 			lo, hi = n, n
+			// 标准 cron 语义：a/n 表示从 a 到最大值，每 n 一次（如 5/10 → 5,15,...,55）。
+			if hasStep {
+				hi = max
+			}
 		}
 		if lo < min || hi > max || lo > hi {
 			return 0, false, i18n.E("err.cron.range", idx, part)
@@ -153,7 +159,8 @@ func (s *CronSchedule) Next(from time.Time, n int) []time.Time {
 		cur = time.Date(from.Year(), from.Month(), from.Day(), from.Hour(), from.Minute(), 0, 0, loc).Add(time.Minute)
 	}
 	out := make([]time.Time, 0, n)
-	for attempts := 0; attempts < 3_000_000 && len(out) < n; attempts++ {
+	limitYear := from.Year() + 100
+	for attempts := 0; attempts < 3_000_000 && len(out) < n && cur.Year() <= limitYear; attempts++ {
 		if s.month&(1<<uint(cur.Month())) == 0 {
 			cur = time.Date(cur.Year(), cur.Month()+1, 1, 0, 0, 0, 0, loc)
 			continue

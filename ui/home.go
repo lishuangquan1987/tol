@@ -32,7 +32,7 @@ func (a *App) homePage() {
 		ant.Paragraph(tr("home.desc"))
 		ant.Paragraph(tr("home.drop_hint"), ant.TextSecondary())
 
-		ant.TextArea(a.homeIn,
+		textArea(a.homeIn,
 			ant.Placeholder(tr("home.placeholder")),
 			ant.TextAreaRows(8),
 			ant.AriaLabel(tr("home.aria")))
@@ -94,6 +94,7 @@ func (a *App) historyCard(lang i18n.Lang) {
 				}))
 			})
 			for _, it := range items {
+				it := it
 				row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true))
 				row.Children(func() {
 					nameKey := ""
@@ -106,6 +107,13 @@ func (a *App) historyCard(lang i18n.Lang) {
 					}
 					ant.Tag(label)
 					ant.Paragraph(it.Preview, ant.TextSecondary())
+					text := it.Text
+					if text == "" {
+						text = it.Preview
+					}
+					ant.Button(tr("home.history_open"), ant.ButtonText(), ant.OnClick(func() {
+						a.openWith(it.ToolID, text)
+					}))
 				})
 			}
 		})

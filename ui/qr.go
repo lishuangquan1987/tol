@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/base64"
+	"fmt"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -26,7 +27,7 @@ func (a *App) qrPage() {
 		ant.Title(tr("qr.title"), ant.H3)
 		ant.Paragraph(tr("qr.desc"))
 
-		ant.TextArea(a.qrIn,
+		textArea(a.qrIn,
 			ant.Placeholder(tr("qr.placeholder")),
 			ant.TextAreaRows(3),
 			ant.AriaLabel(tr("qr.aria")))
@@ -38,16 +39,40 @@ func (a *App) qrPage() {
 			mgo.Dynamic(func() {
 				ant.Segmented(a.qrLevel, qrx.Levels)
 			})
-			colorCol := t.Space(18)
-			if a.isMobile() {
-				colorCol = t.Space(24)
-			}
-			mgo.Column().Style(s.Width(colorCol), s.Gap(t.Space(1))).Children(func() {
-				ant.TextInput(a.qrDark, ant.AriaLabel(tr("qr.dark")), ant.Placeholder(tr("qr.dark")))
+		})
+		colorWidth := t.Space(24)
+		if a.isMobile() {
+			colorWidth = t.Space(30)
+		}
+		colorField := func(labelKey string, sig *mgo.Signal[string], fallback string) {
+			mgo.Column().Style(s.Width(colorWidth), s.Gap(t.Space(1))).Children(func() {
+				ant.Paragraph(tr(labelKey), ant.TextStrong())
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
+					mgo.Dynamic(func() {
+						v := strings.TrimSpace(sig.Get())
+						if v == "" {
+							v = fallback
+						}
+						c := s.Palette.Border
+						border := s.Palette.BorderStrong
+						if cc, err := s.ParseHex(v); err == nil {
+							c = cc
+						} else {
+							border = s.Palette.Danger
+						}
+						mgo.Box().Style(s.Width(t.Space(5)), s.Height(t.Space(5)), s.Background(c), s.BorderWidth(1), s.BorderColor(border), s.Radius(4))
+					})
+					mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+						ant.TextInput(sig, ant.AriaLabel(tr(labelKey)), ant.Placeholder(fallback))
+					})
+				})
 			})
-			mgo.Column().Style(s.Width(colorCol), s.Gap(t.Space(1))).Children(func() {
-				ant.TextInput(a.qrLight, ant.AriaLabel(tr("qr.light")), ant.Placeholder(tr("qr.light")))
-			})
+		}
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			colorField("qr.dark", a.qrDark, "#000000")
+			colorField("qr.light", a.qrLight, "#ffffff")
+		})
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.qrIn.Set(tr("qr.sample")) }))
 			ant.Button(tr("qr.generate"), ant.Primary(), ant.OnClick(a.runQR))
 			ant.Button(tr("qr.batch_zip"), ant.OnClick(a.runQRBatch))
@@ -55,54 +80,66 @@ func (a *App) qrPage() {
 
 		a.errorAlert(a.qrErr)
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(func() {
-			mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-				mgo.Dynamic(func() {
-					text := a.qrIn.Get()
-					_ = a.qrPNGSig.Get()
-					ant.Card(tr("qr.preview_title"), func() {
-						if strings.TrimSpace(text) == "" {
-							ant.Paragraph(tr("qr.empty"), ant.TextSecondary())
+		previewCard := func() {
+			mgo.Dynamic(func() {
+				text := a.qrIn.Get()
+				_ = a.qrPNGSig.Get()
+				ant.Card(tr("qr.preview_title"), func() {
+					if strings.TrimSpace(text) == "" {
+						ant.Paragraph(tr("qr.empty"), ant.TextSecondary())
+						return
+					}
+					if len(a.qrPNG) > 0 && a.qrPNGFor == strings.TrimSpace(text) {
+						if bm, err := mgo.DecodeBitmap(a.qrPNG); err == nil {
+							ant.Image(bm, ant.ImageWidth(56), ant.ImagePreview(true))
 							return
 						}
-						if len(a.qrLogo) > 0 && len(a.qrPNG) > 0 {
-							if bm, err := mgo.DecodeBitmap(a.qrPNG); err == nil {
-								ant.Image(bm, ant.ImageWidth(56), ant.ImagePreview(true))
-								return
-							}
-						}
-						ant.QRCode(text, ant.QRCodeSizeDIP(200))
-					})
-				})
-			})
-			mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-				ant.Card(tr("qr.logo_title"), func() {
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-						ant.Button(tr("qr.logo_pick"), ant.Disabled(!platform.IsDesktop()), ant.OnClick(a.pickQRLogoFile))
-						ant.Button(tr("qr.logo_clip"), ant.Disabled(!platform.IsDesktop()), ant.OnClick(a.pickQRLogoClip))
-						ant.Button(tr("qr.logo_clear"), ant.ButtonText(), ant.OnClick(func() {
-							a.qrLogo = nil
-							a.qrPNG = nil
-							a.qrPNGErr.Set("")
-							a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
-						}))
-						ant.Button(tr("qr.save_png"), ant.OnClick(a.saveQRPNG))
-					})
-					if !platform.IsDesktop() {
-						ant.Paragraph(tr("common.desktop_only"), ant.TextSecondary())
 					}
-					mgo.Dynamic(func() {
-						_ = a.qrPNGSig.Get()
-						if len(a.qrLogo) > 0 {
-							ant.Paragraph(tr("qr.logo_loaded", len(a.qrLogo)), ant.TextSecondary())
-						}
-						if e := a.qrPNGErr.Get(); e != "" {
-							ant.Paragraph(e, ant.TextSecondary())
-						}
-					})
+					ant.QRCode(text, ant.QRCodeSizeDIP(200))
 				})
 			})
-		})
+		}
+		logoCard := func() {
+			ant.Card(tr("qr.logo_title"), func() {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+					ant.Button(tr("qr.logo_pick"), ant.OnClick(a.pickQRLogoFile))
+					ant.Button(tr("qr.logo_clip"), ant.OnClick(a.pickQRLogoClip))
+					ant.Button(tr("qr.logo_clear"), ant.ButtonText(), ant.OnClick(func() {
+						a.qrLogo = nil
+						a.qrPNG = nil
+						a.qrPNGFor = ""
+						a.qrPNGErr.Set("")
+						a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+					}))
+					ant.Button(tr("qr.save_png"), ant.OnClick(a.saveQRPNG))
+				})
+				mgo.Dynamic(func() {
+					if name := a.qrSave.Get(); name != "" {
+						ant.Alert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", name)))
+					}
+				})
+				mgo.Dynamic(func() {
+					_ = a.qrPNGSig.Get()
+					if len(a.qrLogo) > 0 {
+						ant.Paragraph(tr("qr.logo_loaded", len(a.qrLogo)), ant.TextSecondary())
+					}
+					if e := a.qrPNGErr.Get(); e != "" {
+						ant.Paragraph(e, ant.TextSecondary())
+					}
+				})
+			})
+		}
+		if a.isMobile() {
+			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
+				previewCard()
+				logoCard()
+			})
+		} else {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(func() {
+				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(previewCard)
+				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(logoCard)
+			})
+		}
 
 		a.resultCard(tr("qr.svg_title"), a.qrOut)
 
@@ -127,14 +164,14 @@ func (a *App) qrPage() {
 		// 反向解码
 		ant.Card(tr("qr.decode_title"), func() {
 			ant.Paragraph(tr("qr.decode_desc"), ant.TextSecondary())
-			ant.TextArea(a.qrDecB64,
+			textArea(a.qrDecB64,
 				ant.Placeholder(tr("qr.decode_placeholder")),
 				ant.TextAreaRows(3),
 				ant.AriaLabel(tr("qr.decode_placeholder")))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("qr.decode_btn"), ant.Primary(), ant.OnClick(a.decodeQRFromText))
-				ant.Button(tr("qr.decode_pick"), ant.Disabled(!platform.IsDesktop()), ant.OnClick(a.decodeQRFromFile))
-				ant.Button(tr("qr.decode_clip"), ant.Disabled(!platform.IsDesktop()), ant.OnClick(a.decodeQRFromClip))
+				ant.Button(tr("qr.decode_pick"), ant.OnClick(a.decodeQRFromFile))
+				ant.Button(tr("qr.decode_clip"), ant.OnClick(a.decodeQRFromClip))
 			})
 			a.errorAlert(a.qrDecErr)
 			a.resultCard(tr("qr.decode_result"), a.qrDecOut)
@@ -149,39 +186,68 @@ func (a *App) qrLevelName() string {
 	return "M"
 }
 
+// normalizeQRColor 校验并规范化颜色为 #rrggbb；空输入返回 fallback。
+func normalizeQRColor(v, fallback string) (string, bool) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return fallback, true
+	}
+	c, err := s.ParseHex(v)
+	if err != nil {
+		return "", false
+	}
+	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B), true
+}
+
 func (a *App) runQR() {
 	content := a.qrIn.Peek()
 	level := a.qrLevelName()
 	a.qrErr.Set("")
 	a.qrPNGErr.Set("")
-	dark := strings.TrimSpace(a.qrDark.Peek())
-	light := strings.TrimSpace(a.qrLight.Peek())
-	if dark == "" {
-		dark = "#000000"
+	a.qrSave.Set("")
+	dark, ok := normalizeQRColor(a.qrDark.Peek(), "#000000")
+	if !ok {
+		a.qrErr.Set(a.t("err.qr.color", a.qrDark.Peek()))
+		a.qrOut.Set("")
+		a.qrPNG = nil
+		a.qrPNGFor = ""
+		a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+		return
 	}
-	if light == "" {
-		light = "#ffffff"
+	light, ok := normalizeQRColor(a.qrLight.Peek(), "#ffffff")
+	if !ok {
+		a.qrErr.Set(a.t("err.qr.color", a.qrLight.Peek()))
+		a.qrOut.Set("")
+		a.qrPNG = nil
+		a.qrPNGFor = ""
+		a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+		return
 	}
 	svg, err := qrx.SVGColor(strings.TrimSpace(content), level, dark, light)
 	if err != nil {
 		a.qrErr.Set(a.errText(err))
 		a.qrOut.Set("")
 		a.qrPNG = nil
+		a.qrPNGFor = ""
+		a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
 		return
 	}
 	a.qrOut.Set(svg)
-	pngData, err := qrx.EncodePNG(strings.TrimSpace(content), level, 480, a.qrLogo)
+	pngData, err := qrx.EncodePNGStyled(strings.TrimSpace(content), level, 480, a.qrLogo, dark, light)
 	if err != nil {
 		a.qrPNG = nil
+		a.qrPNGFor = ""
 		a.qrPNGErr.Set(a.errText(err))
 	} else {
 		a.qrPNG = pngData
+		a.qrPNGFor = strings.TrimSpace(content)
 	}
 	a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
 	a.pushHistory("qr", content)
 }
 
 func (a *App) runQRBatch() {
+	a.qrSave.Set("")
 	lines := strings.Split(a.qrIn.Peek(), "\n")
 	data, err := qrx.BatchZIP(lines, a.qrLevelName(), 480, a.qrLogo)
 	if err != nil {
@@ -189,48 +255,65 @@ func (a *App) runQRBatch() {
 		return
 	}
 	a.qrErr.Set("")
-	if _, err := platform.SaveFile(a.t("qr.batch_zip"), "qr-batch.zip", data); err != nil {
+	saved, err := platform.SaveFile(a.t("qr.batch_zip"), "qr-batch.zip", data)
+	if err != nil {
 		a.qrErr.Set(a.errText(err))
+		return
+	}
+	if saved != "" {
+		a.qrSave.Set(saved)
 	}
 }
 
 func (a *App) pickQRLogoFile() {
-	path, err := platform.PickFile(a.t("qr.logo_pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif"}}})
-	if err != nil {
-		a.qrErr.Set(a.errText(err))
-		return
-	}
-	if path == "" {
-		return
-	}
-	data, err := platform.ReadFile(path)
-	if err != nil {
-		a.qrErr.Set(a.errText(err))
-		return
-	}
-	a.qrLogo = data
-	a.runQR()
+	platform.PickFileData(a.t("qr.logo_pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif"}}}, func(name string, data []byte, err error) {
+		if err != nil {
+			a.qrErr.Set(a.errText(err))
+			return
+		}
+		if len(data) == 0 {
+			return
+		}
+		a.qrLogo = data
+		a.runQR()
+	})
 }
 
 func (a *App) pickQRLogoClip() {
-	data := platform.ReadClipboardImage()
-	if len(data) == 0 {
-		a.qrErr.Set(a.t("qr.decode_empty"))
-		return
-	}
-	a.qrLogo = data
-	a.runQR()
+	platform.ReadClipboardImageAsync(func(data []byte, err error) {
+		if err != nil {
+			a.qrErr.Set(a.errText(err))
+			return
+		}
+		if len(data) == 0 {
+			a.qrErr.Set(a.t("qr.logo_empty"))
+			return
+		}
+		a.qrLogo = data
+		a.runQR()
+	})
 }
 
 func (a *App) saveQRPNG() {
+	if a.qrIn.Peek() == "" {
+		a.qrErr.Set(a.t("err.qr.empty"))
+		return
+	}
 	if len(a.qrPNG) == 0 {
 		a.runQR()
 	}
 	if len(a.qrPNG) == 0 {
 		return
 	}
-	if _, err := platform.SaveFile(a.t("qr.save_png"), "qr.png", a.qrPNG); err != nil {
+	a.qrErr.Set("")
+	a.qrSave.Set("")
+	saved, err := platform.SaveFile(a.t("qr.save_png"), "qr.png", a.qrPNG)
+	if err != nil {
 		a.qrErr.Set(a.errText(err))
+		return
+	}
+	if saved != "" {
+		a.qrSave.Set(saved)
 	}
 }
 
@@ -370,27 +453,28 @@ func (a *App) decodeQRFromText() {
 }
 
 func (a *App) decodeQRFromFile() {
-	path, err := platform.PickFile(a.t("qr.decode_pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif"}}})
-	if err != nil {
-		a.qrDecErr.Set(a.errText(err))
-		return
-	}
-	if path == "" {
-		return
-	}
-	data, err := platform.ReadFile(path)
-	if err != nil {
-		a.qrDecErr.Set(a.errText(err))
-		return
-	}
-	a.decodeQRBytes(data)
+	platform.PickFileData(a.t("qr.decode_pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif"}}}, func(name string, data []byte, err error) {
+		if err != nil {
+			a.qrDecErr.Set(a.errText(err))
+			return
+		}
+		if len(data) == 0 {
+			return
+		}
+		a.decodeQRBytes(data)
+	})
 }
 
 func (a *App) decodeQRFromClip() {
-	data := platform.ReadClipboardImage()
-	if len(data) == 0 {
-		a.qrDecErr.Set(a.t("err.qr.decode_empty"))
-		return
-	}
-	a.decodeQRBytes(data)
+	platform.ReadClipboardImageAsync(func(data []byte, err error) {
+		if err != nil {
+			a.qrDecErr.Set(a.errText(err))
+			return
+		}
+		if len(data) == 0 {
+			a.qrDecErr.Set(a.t("err.qr.decode_empty"))
+			return
+		}
+		a.decodeQRBytes(data)
+	})
 }

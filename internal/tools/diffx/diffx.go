@@ -4,6 +4,7 @@ package diffx
 import (
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // Kind 是差异行的类型。
@@ -36,6 +37,142 @@ func Lines(a, b string) []Line {
 	al := splitLines(a)
 	bl := splitLines(b)
 	return diffSlices(al, bl)
+}
+
+// Options 控制对比时是否忽略大小写 / 空白（仅影响配对判断，显示保留原文）。
+type Options struct {
+	IgnoreCase  bool
+	IgnoreSpace bool
+}
+
+func normalizeLine(s string, opt Options) string {
+	if opt.IgnoreSpace {
+		s = strings.Join(strings.Fields(s), " ")
+	}
+	if opt.IgnoreCase {
+		s = strings.ToLower(s)
+	}
+	return s
+}
+
+// LinesOpt 按行对比，并按选项忽略大小写 / 空白差异。
+func LinesOpt(a, b string, opt Options) []Line {
+	if !opt.IgnoreCase && !opt.IgnoreSpace {
+		return Lines(a, b)
+	}
+	al, bl := splitLines(a), splitLines(b)
+	ka := make([]string, len(al))
+	for i, l := range al {
+		ka[i] = normalizeLine(l, opt)
+	}
+	kb := make([]string, len(bl))
+	for i, l := range bl {
+		kb[i] = normalizeLine(l, opt)
+	}
+	ops := diffSlices(ka, kb)
+	ia, ib := 0, 0
+	out := make([]Line, 0, len(ops))
+	for _, op := range ops {
+		switch op.Kind {
+		case Equal:
+			out = append(out, Line{Equal, al[ia]})
+			ia++
+			ib++
+		case Del:
+			out = append(out, Line{Del, al[ia]})
+			ia++
+		case Add:
+			out = append(out, Line{Add, bl[ib]})
+			ib++
+		}
+	}
+	return out
+}
+
+// wordTokens 把文本切成词与标点（连续字母 / 数字 / 下划线 / 连字符算一个词，
+// 中日韩字符逐字切分，空白单独成 token）。
+func wordTokens(s string) []string {
+	var out []string
+	var cur []rune
+	flush := func() {
+		if len(cur) > 0 {
+			out = append(out, string(cur))
+			cur = cur[:0]
+		}
+	}
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' {
+			if r >= 0x2E80 { // CJK 等宽字符逐字切分
+				flush()
+				out = append(out, string(r))
+				continue
+			}
+			cur = append(cur, r)
+			continue
+		}
+		flush()
+		out = append(out, string(r))
+	}
+	flush()
+	return out
+}
+
+// Words 按词对比两段文本，供词级视图使用；结合 RenderInline 输出标记文本。
+func Words(a, b string, opt Options) []Line {
+	if opt.IgnoreSpace {
+		a = strings.Join(strings.Fields(a), " ")
+		b = strings.Join(strings.Fields(b), " ")
+	}
+	ad, bd := wordTokens(a), wordTokens(b)
+	if !opt.IgnoreCase {
+		return diffSlices(ad, bd)
+	}
+	ka := make([]string, len(ad))
+	for i, w := range ad {
+		ka[i] = strings.ToLower(w)
+	}
+	kb := make([]string, len(bd))
+	for i, w := range bd {
+		kb[i] = strings.ToLower(w)
+	}
+	ops := diffSlices(ka, kb)
+	ia, ib := 0, 0
+	out := make([]Line, 0, len(ops))
+	for _, op := range ops {
+		switch op.Kind {
+		case Equal:
+			out = append(out, Line{Equal, ad[ia]})
+			ia++
+			ib++
+		case Del:
+			out = append(out, Line{Del, ad[ia]})
+			ia++
+		case Add:
+			out = append(out, Line{Add, bd[ib]})
+			ib++
+		}
+	}
+	return out
+}
+
+// RenderInline 把词级差异渲染为单行文本：删除用 [-...-]，新增用 {+...+}。
+func RenderInline(lines []Line) string {
+	var b strings.Builder
+	for _, l := range lines {
+		switch l.Kind {
+		case Equal:
+			b.WriteString(l.Text)
+		case Del:
+			b.WriteString("[-")
+			b.WriteString(l.Text)
+			b.WriteString("-]")
+		case Add:
+			b.WriteString("{+")
+			b.WriteString(l.Text)
+			b.WriteString("+}")
+		}
+	}
+	return b.String()
 }
 
 // Chars 按字符（rune）对比两段文本。
@@ -197,13 +334,18 @@ func Render(lines []Line) string {
 
 // Unified 生成 unified diff 文本（上下文 3 行）。
 func Unified(a, b, nameA, nameB string) string {
+	return UnifiedOpt(a, b, nameA, nameB, Options{})
+}
+
+// UnifiedOpt 与 Unified 相同，但按选项忽略大小写 / 空白差异。
+func UnifiedOpt(a, b, nameA, nameB string, opt Options) string {
 	if nameA == "" {
 		nameA = "a"
 	}
 	if nameB == "" {
 		nameB = "b"
 	}
-	lines := Lines(a, b)
+	lines := LinesOpt(a, b, opt)
 	var bld strings.Builder
 	fmt.Fprintf(&bld, "--- %s\n+++ %s\n", nameA, nameB)
 	const ctx = 3

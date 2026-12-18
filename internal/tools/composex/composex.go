@@ -16,6 +16,8 @@ type composeService struct {
 	ContainerName string         `yaml:"container_name,omitempty"`
 	Hostname      string         `yaml:"hostname,omitempty"`
 	Restart       string         `yaml:"restart,omitempty"`
+	MemLimit      string         `yaml:"mem_limit,omitempty"`
+	CPUs          string         `yaml:"cpus,omitempty"`
 	NetworkMode   string         `yaml:"network_mode,omitempty"`
 	User          string         `yaml:"user,omitempty"`
 	WorkingDir    string         `yaml:"working_dir,omitempty"`
@@ -168,10 +170,19 @@ func ComposeToRun(src string) (string, error) {
 		add("-u", asString(svcRaw["user"]))
 		add("-w", asString(svcRaw["working_dir"]))
 		add("--restart", asString(svcRaw["restart"]))
+		add("-m", asString(svcRaw["mem_limit"]))
+		add("--cpus", asString(svcRaw["cpus"]))
 		netMode := asString(svcRaw["network_mode"])
 		if netMode == "" {
 			if nets := asStringList(svcRaw["networks"]); len(nets) > 0 {
 				netMode = nets[0]
+			} else if nm, ok := svcRaw["networks"].(map[string]any); ok && len(nm) > 0 {
+				names := make([]string, 0, len(nm))
+				for k := range nm {
+					names = append(names, k)
+				}
+				sort.Strings(names)
+				netMode = names[0]
 			}
 		}
 		add("--network", netMode)
@@ -283,6 +294,24 @@ func splitShell(s string) ([]string, error) {
 	return args, nil
 }
 
+func extraKey(flag string) string {
+	switch flag {
+	case "--pull":
+		return "pull_policy"
+	case "--mac-address":
+		return "mac_address"
+	case "--log-driver", "--log-opt":
+		return "logging"
+	case "--security-opt":
+		return "security_opt"
+	case "--device":
+		return "devices"
+	case "--sysctl":
+		return "sysctls"
+	}
+	return strings.ReplaceAll(strings.TrimLeft(flag, "-"), "-", "_")
+}
+
 func sanitizeServiceName(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -307,34 +336,35 @@ func RunToCompose(src string) (string, error) {
 	if strings.TrimSpace(src) == "" {
 		return "", i18n.E("err.compose.empty")
 	}
-	// 去掉行尾续行符，把每条命令拼成一行；空行分隔多条命令。
+	// 去掉行尾续行符，把每条命令拼成一行；空行 / 下一条 docker 命令开始前结算上一条。
 	var cmds []string
 	var cur strings.Builder
+	flush := func() {
+		if s := strings.TrimSpace(cur.String()); s != "" {
+			cmds = append(cmds, s)
+		}
+		cur.Reset()
+	}
 	for _, line := range strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
-			if strings.TrimSpace(cur.String()) != "" {
-				cmds = append(cmds, cur.String())
-				cur.Reset()
-			}
+			flush()
 			continue
 		}
 		if strings.HasPrefix(trimmed, "#") {
 			continue
 		}
+		if cur.Len() > 0 && (strings.HasPrefix(trimmed, "docker ") || strings.HasPrefix(trimmed, "docker\t")) {
+			flush()
+		}
 		if strings.HasSuffix(trimmed, "\\") {
 			cur.WriteString(strings.TrimSuffix(trimmed, "\\") + " ")
 			continue
 		}
-		cur.WriteString(" " + trimmed)
-		if strings.Contains(trimmed, "docker run") || strings.Contains(trimmed, "docker container run") {
-			cmds = append(cmds, cur.String())
-			cur.Reset()
-		}
+		cur.WriteString(trimmed)
+		flush()
 	}
-	if strings.TrimSpace(cur.String()) != "" {
-		cmds = append(cmds, cur.String())
-	}
+	flush()
 	services := map[string]composeService{}
 	for _, cmd := range cmds {
 		args, err := splitShell(cmd)
@@ -493,14 +523,36 @@ func RunToCompose(src string) (string, error) {
 					return "", err
 				}
 				svc.Entrypoint = []string{v}
-			case "-m", "--memory", "--cpus", "--publish-all", "-P", "--hostname-with", "--platform", "--ip", "--mac-address", "--log-driver", "--log-opt", "--pull":
-				if flag == "-P" || flag == "--publish-all" {
-					break
-				}
-				if _, err := val(); err != nil {
+			case "-m", "--memory":
+				v, err := val()
+				if err != nil {
 					return "", err
 				}
-				svc.Extra[strings.TrimLeft(flag, "-")] = inlineVal
+				svc.MemLimit = v
+			case "--cpus":
+				v, err := val()
+				if err != nil {
+					return "", err
+				}
+				svc.CPUs = v
+			case "--publish-all", "-P":
+				// 布尔开关，无值
+			case "--platform", "--ip", "--mac-address", "--log-driver", "--log-opt", "--pull", "--shm-size", "--stop-signal", "--stop-timeout", "--ipc", "--pid":
+				v, err := val()
+				if err != nil {
+					return "", err
+				}
+				key := extraKey(flag)
+				svc.Extra[key] = v
+			case "--security-opt", "--device", "--sysctl", "--ulimit":
+				v, err := val()
+				if err != nil {
+					return "", err
+				}
+				key := extraKey(flag)
+				svc.Extra[key] = append(asStringList(svc.Extra[key]), v)
+			case "--read-only":
+				svc.Extra["read_only"] = true
 			default:
 				// 未知带值选项：尽量跳过下一个参数，未知布尔选项忽略
 				if !strings.HasPrefix(flag, "--") && len(flag) > 2 && !hasInline {

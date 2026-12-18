@@ -91,7 +91,7 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 参考数据：mygo-antdesign Gallery 的 wasm 以 gzip 分发、浏览器端解压，首次下载约 5.3 MB。TOL 的工具页面比 Gallery 轻，**首包预算 gzip ≤ 6 MB**，超过就要查依赖。
 
-**Web 响应式（手机适配）**：断点 `ui/responsive.go` 的 `mobileBreakpoint = 900`（CSS 像素 / DIP）。`App.root()` 用 `mgo.DynamicOn` 监听 `Context.Size()` 宽度，跨过断点才重建外壳（拖动窗口不反复销毁页面）；首帧宽度未就绪时用 `internal/platform.ViewportWidth()`（Web 读 `window.innerWidth`，桌面返回 0）推算初始布局，避免闪一下桌面版。`shell()` 渲染桌面双栏（左侧固定侧栏 + 右侧顶栏与内容）或移动单栏（顶部栏 + 可滚动内容）；`sidebar()` / `topbar()` 同时服务两种形态：移动端侧栏即整屏菜单（头部关闭按钮 + 全部工具入口 + 命令面板 / 密度切换），选中工具后自动收起。各页面用 `pageColumn()` 收紧内边距，输入框 + 按钮行用 `inlineFieldRow()` 在窄屏上下堆叠，文本对比左右输入区在窄屏纵向排列，命名风格下拉在窄屏改用 Select。
+**Web 响应式（手机适配）**：断点 `ui/responsive.go` 的 `mobileBreakpoint = 900`（CSS 像素 / DIP）。`App.root()` 用 `mgo.DynamicOn` 监听 `Context.Size()` 宽度，跨过断点才重建外壳（拖动窗口不反复销毁页面）；首帧宽度未就绪时用 `internal/platform.ViewportWidth()`（Web 读 `window.innerWidth`，桌面返回 0）推算初始布局，避免闪一下桌面版。`shell()` 渲染桌面双栏（左侧固定侧栏 + 右侧顶栏与内容）或移动单栏（顶部栏 + 可滚动内容）；`sidebar()` / `topbar()` 同时服务两种形态：移动端侧栏即整屏菜单（头部关闭按钮 + 全部工具入口 + 命令面板 / 密度切换），选中工具后自动收起；桌面端侧栏导航区独立滚动，工具增多后底部条目不会被裁掉。`navigate()` 统一处理切页并重置内容滚动位置；`responsive.go` 的 `textArea()` 在 `ant.TextArea` 外层补 `s.Align(s.Stretch)` 让内层文本域撑满容器高度，避免点击多行输入框下方空白处不聚焦。各页面用 `pageColumn()` 收紧内边距，输入框 + 按钮行用 `inlineFieldRow()` 在窄屏上下堆叠，文本对比左右输入区在窄屏纵向排列，命名风格下拉在窄屏改用 Select。
 
 ### 3.3.1 桌面截图：跨平台可行性评估
 
@@ -142,7 +142,7 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 **Web 分发（Pages 工作流）**
 
 - 步骤：装 Go → 装 `mygo` CLI → `mygo build -platform web -o dist ./cmd/tol` → `go run ./tools/pages`（用纯 Go Zopfli 压缩 wasm 为 gzip、生成带下载进度的加载页、校验 6 MiB 预算）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
-- 压缩：`tools/pages` 用 `github.com/ralscha/zopfli-go`（纯 Go、仅构建期工具依赖，不进 wasm；`FastOptions` + 4 并发，确定性可复现）代替标准库 `compress/gzip`——同一份 wasm 体积约再小 5%（当前压缩后约 5.70 MiB / 5.98 MB，较标准库 gzip 少约 320 KB；加载页与浏览器 `DecompressionStream("gzip")` 无需改动）。
+- 压缩：`tools/pages` 用 `github.com/ralscha/zopfli-go`（纯 Go、仅构建期工具依赖，不进 wasm；`FastOptions` + 4 并发，确定性可复现）代替标准库 `compress/gzip`——同一份 wasm 体积约再小 5%（当前压缩后约 5.78 MiB / 6.06 MB，距 6 MiB 门禁约 230 KB，较标准库 gzip 少约 320 KB；加载页与浏览器 `DecompressionStream("gzip")` 无需改动）。
 - 加载：模板内联脚本在 `<head>` 里立刻发起 wasm.gz 请求（不等 `wasm_exec.js` 下载，省一个 RTT），同时并行查 Cache Storage（按 hash 文件名缓存当前版本、清理旧版本）；首次访问用 `DecompressionStream("gzip")` + `WebAssembly.instantiateStreaming` 让下载 / 解压 / 编译重叠进行，缓存命中后不再走网络（模拟 4G + 4x CPU 节流：首次约 5.6 s，重复访问约 1.2 s）。流式编译失败时自动退回缓冲后 `instantiate`。
 - 入口：`.github/workflows/release.yml`，与桌面安装包同一个工作流，保证每次 Release 在线 Web 与安装包来自同一 tag。
 - 仓库设置：Pages 的 `github-pages` 环境需允许 `main` 分支与 `v*` tag 部署（默认只允许 `main`，会让 Release 事件里的部署被环境规则直接拒绝）。
