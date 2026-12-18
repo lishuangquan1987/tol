@@ -1,6 +1,6 @@
 # 包管理器分发（Homebrew / Scoop）
 
-`tools/packaging` 会根据 Release 的 `SHA256SUMS` 自动渲染两份清单：
+`tools/packaging` 会根据 Release 的 `SHA256SUMS` 自动渲染两份清单（它们使用的 `tar.gz` / `zip` 归档由 `mygo build` 产物生成，命名与旧版一致）：
 
 - `Formula/tol.rb` → Homebrew tap（`lishuangquan1987/homebrew-tol`）
 - `bucket/tol.json` → Scoop bucket（`lishuangquan1987/scoop-bucket`）

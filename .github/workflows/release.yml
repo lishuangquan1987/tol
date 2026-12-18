@@ -1,11 +1,14 @@
 # 发布流水线：
-#   1. 发布 Release（published）自动运行：为 6 个桌面目标打包安装包上传为 Release 附件，
+#   1. 发布 Release（published）自动运行：用 mygo build 为 Linux / Windows / macOS 打包
+#      安装包（tar.gz / deb / rpm / setup.exe / zip / dmg / pkg）上传为 Release 附件，
 #      同时把 Web（WASM）站点构建并部署到 GitHub Pages（在线 Web 随每次 Release 自动更新）。
 #   2. 手动触发（workflow_dispatch）：可填已存在的 Release tag 重传安装包 / 重新部署；
 #      tag 留空则只用当前 main 刷新在线 Web（首次初始化 Pages 用这条路径）。
 #
 # 产物：
-#   - tol-<版本>-<系统>-<架构>.tar.gz / .zip（Release 附件）
+#   - tol-<版本>-linux-<架构>.tar.gz、tol_<版本>_<架构>.deb、tol-<版本>-1.<rpm 架构>.rpm
+#   - tol-setup-<版本>-<架构>.exe（Windows 安装程序）、tol-<版本>-windows-<架构>.zip（便携版）
+#   - tol-<版本>.dmg / tol-<版本>.pkg（macOS 通用安装包）、tol-<版本>-darwin-<架构>.tar.gz（Homebrew 用）
 #   - SHA256SUMS（Release 附件）
 #   - https://lishuangquan1987.github.io/tol/
 name: Release
@@ -83,33 +86,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "### Release 构建 $tag（版本 $version）" >> "$GITHUB_STEP_SUMMARY"
 
-  desktop:
-    name: 安装包 ${{ matrix.goos }}-${{ matrix.goarch }}
+  desktop-linux:
+    name: Linux 安装包
     needs: meta
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - goos: linux
-            goarch: amd64
-            archive: tar.gz
-          - goos: linux
-            goarch: arm64
-            archive: tar.gz
-          - goos: windows
-            goarch: amd64
-            archive: zip
-          - goos: windows
-            goarch: arm64
-            archive: zip
-          - goos: darwin
-            goarch: amd64
-            archive: tar.gz
-          - goos: darwin
-            goarch: arm64
-            archive: tar.gz
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
@@ -122,50 +103,30 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: 构建
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: "0"
-          VERSION: ${{ needs.meta.outputs.version }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist/pkg
-          exe=""
-          if [ "$GOOS" = "windows" ]; then exe=".exe"; fi
-          out="dist/pkg/tol${exe}"
-          go build -trimpath -buildvcs=false \
-            -ldflags "-s -w -X main.version=${VERSION}" \
-            -o "$out" ./cmd/tol
-          cp README.md LICENSE dist/pkg/
-          if [ "$GOOS" != "windows" ]; then chmod +x "$out"; fi
-          ls -lh dist/pkg
+      - name: 安装 mygo CLI
+        run: go install github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}
 
-      - name: 打包
+      - name: 构建 Linux 安装包（tar.gz / deb / rpm）
         env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          ARCHIVE: ${{ matrix.archive }}
           VERSION: ${{ needs.meta.outputs.version }}
+          MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
         run: |
           set -euo pipefail
-          name="${APP_NAME}-${VERSION}-${GOOS}-${GOARCH}"
-          mv dist/pkg "dist/${name}"
-          if [ "$ARCHIVE" = "zip" ]; then
-            (cd dist && zip -qr "${name}.zip" "${name}")
-          else
-            tar -C dist -czf "dist/${name}.tar.gz" "${name}"
-          fi
-          path="dist/${name}.${ARCHIVE}"
-          echo "ARCHIVE_PATH=${path}" >> "$GITHUB_ENV"
-          ls -lh "$path"
-          echo "- 已上传 \`$(basename "$path")\`" >> "$GITHUB_STEP_SUMMARY"
+          mygo build -platform linux/amd64,linux/arm64 -version "$VERSION" -o dist/installers
+          mkdir -p dist/release
+          for arch in amd64 arm64; do
+            dir="dist/installers/linux-${arch}"
+            cp "${dir}/tol-${VERSION}-linux-${arch}.tar.gz" dist/release/
+            cp "${dir}/tol_${VERSION}_${arch}.deb" dist/release/
+            cp "${dir}"/tol-${VERSION}-1.*.rpm dist/release/
+          done
+          ls -lh dist/release
 
       - name: 上传构建产物（Actions artifact）
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.APP_NAME }}-${{ needs.meta.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.ARCHIVE_PATH }}
+          name: ${{ env.APP_NAME }}-${{ needs.meta.outputs.version }}-linux
+          path: dist/release/*
           if-no-files-found: error
           retention-days: 7
 
@@ -175,12 +136,143 @@ jobs:
           TAG: ${{ needs.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release upload "$TAG" "$ARCHIVE_PATH" \
-            --repo "${{ github.repository }}" --clobber
+          gh release upload "$TAG" dist/release/* --repo "${{ github.repository }}" --clobber
+          for f in dist/release/*; do
+            echo "- 已上传 \`$(basename "$f")\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  desktop-windows:
+    name: Windows 安装包
+    needs: meta
+    if: needs.meta.outputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 安装 NSIS（生成 setup.exe 安装程序）
+        run: sudo apt-get update && sudo apt-get install -y nsis
+
+      - name: 安装 mygo CLI
+        run: go install github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}
+
+      - name: 构建 Windows 安装包与便携版
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
+        run: |
+          set -euo pipefail
+          mygo build -platform windows/amd64,windows/arm64 -version "$VERSION" -o dist/installers
+          mkdir -p dist/release
+          for arch in amd64 arm64; do
+            dir="dist/installers/windows-${arch}"
+            cp "${dir}/tol-setup-${VERSION}-${arch}.exe" dist/release/
+            # 便携版 zip：解压即用，保持 Scoop 清单约定的根目录 tol.exe
+            tmp="$(mktemp -d)"
+            cp "${dir}/TOL.exe" "${tmp}/tol.exe"
+            cp README.md LICENSE "${tmp}/"
+            out="$PWD/dist/release/tol-${VERSION}-windows-${arch}.zip"
+            (cd "$tmp" && zip -qr "$out" tol.exe README.md LICENSE)
+            rm -rf "$tmp"
+          done
+          ls -lh dist/release
+
+      - name: 上传构建产物（Actions artifact）
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.APP_NAME }}-${{ needs.meta.outputs.version }}-windows
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 上传到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" dist/release/* --repo "${{ github.repository }}" --clobber
+          for f in dist/release/*; do
+            echo "- 已上传 \`$(basename "$f")\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  desktop-macos:
+    name: macOS 安装包
+    needs: meta
+    if: needs.meta.outputs.tag != ''
+    runs-on: macos-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 安装 mygo CLI
+        run: go install github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}
+
+      - name: 构建 macOS 安装包（dmg / pkg）
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
+        run: |
+          set -euo pipefail
+          mygo build -platform darwin/universal -version "$VERSION" -o dist/installers
+          mkdir -p dist/release
+          cp dist/installers/darwin-universal/*.dmg dist/installers/darwin-universal/*.pkg dist/release/
+          ls -lh dist/release
+
+      - name: 构建 macOS 命令行归档（Homebrew Formula）
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            name="tol-${VERSION}-darwin-${arch}"
+            mkdir -p "dist/legacy/${name}"
+            GOOS=darwin GOARCH=$arch CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+              -ldflags "-s -w -X main.version=${VERSION}" \
+              -o "dist/legacy/${name}/tol" ./cmd/tol
+            cp README.md LICENSE "dist/legacy/${name}/"
+            tar -C dist/legacy -czf "dist/release/${name}.tar.gz" "${name}"
+          done
+          ls -lh dist/release
+
+      - name: 上传构建产物（Actions artifact）
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.APP_NAME }}-${{ needs.meta.outputs.version }}-macos
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 上传到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" dist/release/* --repo "${{ github.repository }}" --clobber
+          for f in dist/release/*; do
+            echo "- 已上传 \`$(basename "$f")\`" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   checksums:
     name: SHA256SUMS
-    needs: [meta, desktop]
+    needs: [meta, desktop-linux, desktop-windows, desktop-macos]
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
     steps:
@@ -191,11 +283,11 @@ jobs:
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
-          gh release download "$TAG" --repo "${{ github.repository }}" --dir "$tmp" --pattern 'tol-*'
+          gh release download "$TAG" --repo "${{ github.repository }}" --dir "$tmp" --pattern 'tol*'
           (
             cd "$tmp"
             shopt -s nullglob
-            files=(tol-*.tar.gz tol-*.zip)
+            files=(tol-*.tar.gz tol-*.zip tol-*.dmg tol-*.pkg tol-*.exe tol_*.deb tol-*.rpm)
             if [ ${#files[@]} -eq 0 ]; then
               echo "::error::Release 上没有找到安装包附件"
               exit 1
@@ -204,11 +296,11 @@ jobs:
           )
           cat "$tmp/SHA256SUMS"
           gh release upload "$TAG" "$tmp/SHA256SUMS" --repo "${{ github.repository }}" --clobber
-          echo "已生成 SHA256SUMS（$(wc -l < "$tmp/SHA256SUMS") 个归档）" >> "$GITHUB_STEP_SUMMARY"
+          echo "已生成 SHA256SUMS（$(wc -l < "$tmp/SHA256SUMS") 个附件）" >> "$GITHUB_STEP_SUMMARY"
           {
             echo ""
-            echo "> macOS 安装包未签名，首次打开需右键 → 打开，或执行："
-            echo "> \`xattr -dr com.apple.quarantine /path/to/tol\`"
+            echo "> macOS 安装包（dmg / pkg）未签名，首次打开需右键 → 打开，或执行："
+            echo "> \`xattr -dr com.apple.quarantine /Applications/TOL.app\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
 

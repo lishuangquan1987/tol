@@ -4,7 +4,7 @@
 
 把每天要用的零碎小工具收进一个入口：JSON / YAML / INI / XML 格式化与互转、转义与编解码（含 GBK 乱码修复）、时间戳与 cron、哈希与密码、正则、二维码（生成 / 模板 / Logo / 反向解码）、文本 diff、Mock 假数据、Docker Compose 互转、单位换算、颜色转换、图片压缩与 favicon、流水线 Recipe，以及桌面专属的微信式截图…… 默认离线、免登录、数据不出本机。
 
-- **桌面端**：Windows / macOS / Linux，纯 Go、无 cgo，单文件可跑
+- **桌面端**：Windows / macOS / Linux，纯 Go、无 cgo；提供安装包（macOS dmg / pkg、Windows setup.exe、Linux deb / rpm / tar.gz），也保留解压即用的便携版
 - **Web 端**：WebAssembly，部署在 GitHub Pages，打开即用、无需安装
 - **命令行**：同一个二进制，管道友好（`tol json -i a.json` 等子命令复用全部工具）
 
@@ -12,7 +12,7 @@
 
 ## 当前状态
 
-**v0.2.0（M1–M3 功能收口 + 全面测试与增强）**：18 个工具入口——JSON 工作台（格式化 / 校验 / jq / Go 结构体 / TS 接口 / 流式与 NDJSON）、转义与编解码（多轮去转义、URL 组件 / 表单编码、Base64 标准 / URL-safe、Hex / Base32、GBK ↔ UTF-8 与乱码修复）、格式转换（JSON ↔ YAML / CSV / SQL / XML / INI / `.env`）、文本对比（行级 / 词级 + 忽略空白 / 大小写，带超时与内存保护）、正则测试（10 个常用预设 + 生成 Go / JS / Python 代码）、命名风格、URL 解析与 CIDR、二维码（生成 / SVG 改色 / PNG / Logo / 模板 / 批量 ZIP / 反向解码）、JWT 解析、验签与签发（HS / RS / ES / PS × 256 / 384 / 512，密钥对生成、表单化 claims、过期高亮）、时间戳 / 雪花 ID（反解与生成）/ ObjectId / cron / 日期计算（相差天数、加减天数、星期）、哈希 / 密码 / UUID、Mock 假数据、Docker Compose ↔ docker run、图片压缩 / 缩放 / favicon（Web 端同样可用并带示例图）、单位换算（长度 / 重量 / 温度 / 数据存储 / 时间 / 面积）、颜色转换（HEX / RGB / HSL / HSV + 实时色块 + 随机颜色）、流水线 Recipe（18 种操作串联、内置模板、Web localStorage 持久化、URL 参数分享）；桌面端支持文件拖拽、剪贴板图片与微信式截图（全局热键 `Cmd/Ctrl+Shift+A`、框选、标注、复制 / 保存），并提供 CLI 子命令；历史记录与配方跨会话保存（桌面偏好文件 / Web localStorage），历史记录可一键重新打开并恢复输入；主题与密度偏好跨会话记忆。首页「粘贴即识别」直达结果，`Ctrl/Cmd+K` 命令面板跨语言搜索，支持简体中文 / English 切换与偏好记忆、亮暗主题、标准 / 紧凑密度。桌面窗口与 Web（WASM）同源构建；Web 页面按窗口宽度自适应，手机等窄屏（< 900 DIP）自动切为单栏 + 顶部栏/整屏菜单导航，页面间距收紧、表单行自动堆叠，wasm 经 Zopfli 预压缩后首包约 5.8 MB，打开时边下载边解压编译，重复访问命中浏览器缓存直接启动。在线版 <https://lishuangquan1987.github.io/tol/> 每次 Release 自动更新，六个桌面安装包作为 Release 附件分发，并由 `tools/packaging` 自动生成 Homebrew Formula 与 Scoop Manifest。已知限制（截图多屏 / Wayland 细节等）见 [docs/04-feature-specs.md](docs/04-feature-specs.md) §4.9 与 [docs/05-roadmap.md](docs/05-roadmap.md)。
+**v0.2.1（v0.2.0 功能 + mygo 安装包分发）**：18 个工具入口——JSON 工作台（格式化 / 校验 / jq / Go 结构体 / TS 接口 / 流式与 NDJSON）、转义与编解码（多轮去转义、URL 组件 / 表单编码、Base64 标准 / URL-safe、Hex / Base32、GBK ↔ UTF-8 与乱码修复）、格式转换（JSON ↔ YAML / CSV / SQL / XML / INI / `.env`）、文本对比（行级 / 词级 + 忽略空白 / 大小写，带超时与内存保护）、正则测试（10 个常用预设 + 生成 Go / JS / Python 代码）、命名风格、URL 解析与 CIDR、二维码（生成 / SVG 改色 / PNG / Logo / 模板 / 批量 ZIP / 反向解码）、JWT 解析、验签与签发（HS / RS / ES / PS × 256 / 384 / 512，密钥对生成、表单化 claims、过期高亮）、时间戳 / 雪花 ID（反解与生成）/ ObjectId / cron / 日期计算（相差天数、加减天数、星期）、哈希 / 密码 / UUID、Mock 假数据、Docker Compose ↔ docker run、图片压缩 / 缩放 / favicon（Web 端同样可用并带示例图）、单位换算（长度 / 重量 / 温度 / 数据存储 / 时间 / 面积）、颜色转换（HEX / RGB / HSL / HSV + 实时色块 + 随机颜色）、流水线 Recipe（18 种操作串联、内置模板、Web localStorage 持久化、URL 参数分享）；桌面端支持文件拖拽、剪贴板图片与微信式截图（全局热键 `Cmd/Ctrl+Shift+A`、框选、标注、复制 / 保存），并提供 CLI 子命令；历史记录与配方跨会话保存（桌面偏好文件 / Web localStorage），历史记录可一键重新打开并恢复输入；主题与密度偏好跨会话记忆。首页「粘贴即识别」直达结果，`Ctrl/Cmd+K` 命令面板跨语言搜索，支持简体中文 / English 切换与偏好记忆、亮暗主题、标准 / 紧凑密度。桌面窗口与 Web（WASM）同源构建；Web 页面按窗口宽度自适应，手机等窄屏（< 900 DIP）自动切为单栏 + 顶部栏/整屏菜单导航，页面间距收紧、表单行自动堆叠，wasm 经 Zopfli 预压缩后首包约 5.8 MB，打开时边下载边解压编译，重复访问命中浏览器缓存直接启动。在线版 <https://lishuangquan1987.github.io/tol/> 每次 Release 自动更新；桌面安装包由 `mygo build` 直接打包（macOS 通用 dmg / pkg、Windows setup.exe、Linux deb / rpm / tar.gz）并作为 Release 附件分发，同时保留便携版 tar.gz / zip，并由 `tools/packaging` 自动生成 Homebrew Formula 与 Scoop Manifest。已知限制（截图多屏 / Wayland 细节等）见 [docs/04-feature-specs.md](docs/04-feature-specs.md) §4.9 与 [docs/05-roadmap.md](docs/05-roadmap.md)。
 
 ## 文档索引
 
@@ -29,7 +29,8 @@
 
 ```bash
 go run ./cmd/tol                                # 运行桌面窗口
-go build -trimpath -ldflags "-s -w" -o bin/tol ./cmd/tol   # 构建桌面可执行文件
+mygo build -platform linux/amd64 -version 0.2.1 -o dist/desktop   # 构建本平台安装包（按 GOOS/GOARCH 选择）
+go build -trimpath -ldflags "-s -w" -o bin/tol ./cmd/tol   # 仅构建桌面可执行文件
 
 mygo build -platform web -o dist ./cmd/tol      # 构建 WebAssembly 静态站点（产物 cmd/tol/dist/web）
 go run ./tools/pages -dir cmd/tol/dist/web -version dev   # 压缩 wasm、生成加载页并校验 6 MiB 预算
@@ -62,9 +63,9 @@ tol time unix 1700000000
 
 ## 发布
 
-- 发布 Release（打 tag，如 `v0.1.0`）会触发 `.github/workflows/release.yml`：打包 `linux/darwin/windows × amd64/arm64` 六个桌面包并上传为 Release 附件，同时用同一 tag 重新构建并部署在线 Web。
+- 发布 Release（打 tag，如 `v0.2.1`）会触发 `.github/workflows/release.yml`：用 `mygo build` 构建并上传安装包附件——Linux 的 `tar.gz` / `deb` / `rpm`、Windows 的 `setup.exe` 安装程序与便携版 `zip`、macOS 通用 `dmg` / `pkg`（以及 Homebrew 用的 `darwin` 命令行归档）；同时用同一 tag 重新构建并部署在线 Web。配置见 `mygo.json`（应用名、图标 `assets/icon.png`、Linux 桌面条目与包信息）。
 - 也可以在 Actions 手动触发：填已存在的 Release tag 可重传附件；留空则只用当前 `main` 刷新在线 Web。
-- macOS 安装包未签名，首次打开需右键 → 打开，或执行 `xattr -dr com.apple.quarantine /path/to/tol`。
+- macOS 安装包（dmg / pkg）未签名，首次打开需右键 → 打开，或执行 `xattr -dr com.apple.quarantine /Applications/TOL.app`。
 - 发布时 `tools/packaging` 会按 `SHA256SUMS` 渲染 `Formula/tol.rb` 与 `bucket/tol.json` 并作为 Release 附件上传；配置 `HOMEBREW_TAP_TOKEN` / `SCOOP_BUCKET_TOKEN` 后会自动推送到对应 tap / bucket，见 `packaging/README.md`。
 
 ## 协议

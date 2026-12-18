@@ -60,6 +60,15 @@
 
 **验收**：`gofmt` / `go vet` / `mygo vet` / `go test ./...` / 六端交叉编译全绿；18 个工具入口均可用。
 
+## M5 mygo 安装包分发（已完成）
+
+- [x] 根目录新增 `mygo.json` 与 `assets/icon.png`，应用名 / identifier / 图标 / Linux 桌面条目与包元数据 / macOS 打包格式集中配置
+- [x] 发布流水线改用 `mygo build`：Linux 产出 `tar.gz` / `.deb` / `.rpm`；Windows 用 NSIS 产出 `tol-setup-<ver>-<arch>.exe` 与便携版 `zip`；macOS 在 `macos-latest` 产出通用 `dmg` / `pkg`，并保留 Homebrew 用的 `darwin` 命令行归档
+- [x] `checksums` 覆盖全部安装包附件；`tools/packaging`（Homebrew Formula / Scoop Manifest）与附件命名保持兼容
+- [x] README / docs / packaging 说明同步
+
+**验收**：Release 附件包含各平台安装包（dmg / pkg / setup.exe / deb / rpm）与便携归档，`SHA256SUMS` 校验通过。
+
 ## 每个里程碑的 DoD（完成定义）
 
 1. `gofmt -l .` 为空，`go vet ./...`、`mygo vet .` 零告警

@@ -126,6 +126,7 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 ```bash
 go run ./cmd/tol                                             # 桌面窗口
+mygo build -platform linux/amd64 -version 0.2.1 -o dist/desktop   # 构建本平台安装包（配置见 mygo.json）
 mygo build -platform web -o dist ./cmd/tol                   # Web 静态站点，产物在 cmd/tol/dist/web
 go test ./... && go vet ./... && mygo vet .                  # 自测
 ```
@@ -134,9 +135,13 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 
 **桌面分发（Release 工作流）**
 
-- 矩阵：`linux/darwin/windows × amd64/arm64`，`go build -trimpath -ldflags "-s -w -X main.version=<tag>"`，打包 `tar.gz` / `zip`。
-- macOS 未签名会被 Gatekeeper 拦，README 里说明 `xattr -dr com.apple.quarantine` 或“隐私与安全性里允许”。
-- 已按 mygo-antdesign 的做法提供 `tools/packaging`，根据 Release 的 `SHA256SUMS` 自动渲染 Homebrew Formula 与 Scoop Manifest（发布流水线自动生成并可选推送 tap / bucket）。
+- 应用配置在仓库根 `mygo.json`（`name` / `slug` / `identifier` / 版本 / 图标 `assets/icon.png` / `main: ./cmd/tol` / Linux 桌面条目与包元数据 `linux.maintainer` / `comment` / `webview:false` / `command:tol` / `macos.formats: [dmg, pkg]`），版本通过 `-version <tag>` 与 `MYGO_LDFLAGS="-X main.version=<tag>"` 注入。
+- 三个安装包作业（均在 `release.yml`，只在有 Release tag 时运行）：
+  - `desktop-linux`（ubuntu）：`mygo build -platform linux/amd64,linux/arm64` → `tol-<ver>-linux-<arch>.tar.gz`（含 install.sh 的安装归档）、`tol_<ver>_<arch>.deb`、`tol-<ver>-1.<rpm 架构>.rpm`；Debian / RPM 包注册桌面条目、图标与 `/usr/bin/tol` 命令链接（`webview:false`，只依赖 GTK，不依赖 WebKitGTK）。
+  - `desktop-windows`（ubuntu + `nsis`）：`mygo build -platform windows/amd64,windows/arm64` → `tol-setup-<ver>-<arch>.exe` 安装程序（NSIS 生成，按用户安装到 `%LOCALAPPDATA%\Programs`，带开始菜单 / 桌面快捷方式与卸载项）；另把 `TOL.exe` 重命名为 `tol.exe` 打根目录 `zip` 便携版（保持 Scoop 清单约定）。
+  - `desktop-macos`（macos-latest）：`mygo build -platform darwin/universal` → 通用应用 `TOL.app`、`tol-<ver>.dmg` 磁盘映像与 `tol-<ver>.pkg` 安装包（ad hoc 签名，未做 Developer ID 签名与公证）；另用 `go build` 生成 `tol-<ver>-darwin-<arch>.tar.gz` 命令行归档供 Homebrew Formula 使用。
+- 兼容命名：`tol-<ver>-linux-<arch>.tar.gz`、`tol-<ver>-windows-<arch>.zip`、`tol-<ver>-darwin-<arch>.tar.gz` 与旧版附件名一致，`tools/packaging` 的 Homebrew Formula / Scoop Manifest 生成逻辑无需变更；`checksums` 作业用 `tol*` 模式下载全部附件并生成 `SHA256SUMS`。
+- macOS 未签名会被 Gatekeeper 拦，README 里说明右键打开或 `xattr -dr com.apple.quarantine /Applications/TOL.app`。
 - GBK 转换使用 `internal/gbk` 自包含映射表，避免 `golang.org/x/text` 带来的 wasm 体积增长。
 
 **Web 分发（Pages 工作流）**
