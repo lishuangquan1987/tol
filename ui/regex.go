@@ -48,6 +48,15 @@ func (a *App) regexPage() {
 				a.rePattern.Set(sampleRegexPattern)
 				a.reInput.Set(sampleRegexInput)
 			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
+				a.rePattern.Set("")
+				a.reInput.Set("")
+				a.reRepl.Set("")
+				a.reOut.Set("")
+				a.reErr.Set("")
+				a.reCode.Set("")
+				a.lastRegex = ""
+			}))
 		})
 
 		mgo.Dynamic(func() {

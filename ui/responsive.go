@@ -35,6 +35,18 @@ func (a *App) codeBlock(text string) mgo.Element {
 	return ant.CodeBlock(text)
 }
 
+// clearButton 渲染统一的「清空」按钮：一次清掉传入的输入 / 结果 / 错误信号。
+// 页面有额外状态（如最后操作、预览字节）时在自己的回调里一并清理。
+func (a *App) clearButton(sigs ...*mgo.Signal[string]) {
+	ant.Button(a.t("common.clear"), ant.ButtonText(), ant.OnClick(func() {
+		for _, sig := range sigs {
+			if sig != nil {
+				sig.Set("")
+			}
+		}
+	}))
+}
+
 // inlineFieldRow 是“输入框 + 操作按钮”的通用行：桌面端并排，移动端上下堆叠，
 // 避免窄屏下输入框被按钮挤到只剩几个字符宽。桌面端输入框占满按钮之外的全部宽度。
 func (a *App) inlineFieldRow(t *mgo.Theme, input func(), buttons func()) {
@@ -144,22 +156,39 @@ func (a *App) sidebar(lang i18n.Lang) {
 		}
 		mgo.Divider()
 		navList := func() {
-			mgo.Dynamic(func() {
-				sel := a.selected.Get()
-				a.navItem(sel, pageHome, tr("common.home_nav"))
-				for gi, g := range registry.Groups() {
-					// 分组标题上方留出间距（首组紧接首页项，用小一点的间距）。
-					padTop := t.Space(2)
-					if gi == 0 {
-						padTop = t.Space(1)
+			// 右侧留出滚动条宽度：ScrollView 的滚动条浮在内容之上，
+			// 不留边的话行尾的 ★ 会压在滚动条下面点不到。
+			mgo.Column().Style(s.Width(s.Fill), s.Padding(0, t.Space(2), 0, 0)).Children(func() {
+				mgo.Dynamic(func() {
+					sel := a.selected.Get()
+					_ = a.favRev.Get()
+					_ = a.recentRev.Get()
+					a.navItem(sel, pageHome, tr("common.home_nav"))
+					// 收藏与最近使用置顶：收藏按收藏顺序，最近使用去掉已收藏的避免重复。
+					if len(a.favTools) > 0 {
+						navGroupLabel(t, tr("common.group_favorites"))
+						for _, id := range a.favTools {
+							if e, ok := registry.Get(id); ok {
+								a.navToolRow(sel, e.ID, tr(e.NameKey))
+							}
+						}
 					}
-					mgo.Box().Style(s.Width(s.Fill), s.Padding(padTop, 0, t.Space(0.5), 0)).Children(func() {
-						ant.Paragraph(tr(g), ant.TextStrong())
-					})
-					for _, e := range registry.ByGroup(g) {
-						a.navItem(sel, e.ID, tr(e.NameKey))
+					if recent := recentWithoutFavorites(a.recentTools, a.favTools); len(recent) > 0 {
+						navGroupLabel(t, tr("common.group_recent"))
+						for _, id := range recent {
+							if e, ok := registry.Get(id); ok {
+								a.navToolRow(sel, e.ID, tr(e.NameKey))
+							}
+						}
 					}
-				}
+					for _, g := range registry.Groups() {
+						// 分组标题上方留出间距，便于快速扫读。
+						navGroupLabel(t, tr(g))
+						for _, e := range registry.ByGroup(g) {
+							a.navToolRow(sel, e.ID, tr(e.NameKey))
+						}
+					}
+				})
 			})
 		}
 		if mobile {
@@ -214,6 +243,39 @@ func (a *App) navItem(selected, id, label string) {
 	} else {
 		btn.Style(s.Justify(s.Start), s.Padding(0, t.Space(3)))
 	}
+}
+
+// navGroupLabel 渲染侧栏分组标题。
+func navGroupLabel(t *mgo.Theme, label string) {
+	mgo.Box().Style(s.Width(s.Fill), s.Padding(t.Space(2), 0, t.Space(0.5), 0)).Children(func() {
+		ant.Paragraph(label, ant.TextStrong())
+	})
+}
+
+// navToolRow 渲染一行工具导航：主按钮占满剩余宽度，右侧 ★ / ☆ 一键收藏。
+func (a *App) navToolRow(selected, id, label string) {
+	t := mgo.Untrack(mgo.Current().Theme)
+	row := mgo.Row().Style(s.Width(s.Fill), s.Gap(1), s.Align(s.Center))
+	row.Children(func() {
+		mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			a.navItem(selected, id, label)
+		})
+		star := "☆"
+		tipKey := "common.fav_add_tip"
+		if a.isFavorite(id) {
+			star = "★"
+			tipKey = "common.fav_remove_tip"
+		}
+		tip := a.t(tipKey)
+		ant.Tooltip(tip+" "+label, func() {
+			btn := ant.Button(star, ant.ButtonText(), ant.Size(ant.Small),
+				ant.AriaLabel(tip+" "+label),
+				ant.OnClick(func() { a.toggleFavorite(id) }))
+			if !a.isMobile() {
+				btn.Style(s.Padding(0, t.Space(1)))
+			}
+		})
+	})
 }
 
 // topbar 是顶部栏：桌面端显示标语与全部开关，移动端显示菜单、品牌与语言/主题切换。

@@ -39,17 +39,21 @@ type historyItem struct {
 type App struct {
 	Version string
 
-	dark       *mgo.Signal[bool]
-	compact    *mgo.Signal[bool]
-	lang       *mgo.Signal[i18n.Lang]
-	themeRev   *mgo.Signal[int]
-	selected   *mgo.Signal[string]
-	scroll     *mgo.ScrollState
-	pal        *command.State
-	historyRev *mgo.Signal[int]
-	history    []historyItem // 只在 UI 线程读写；变更后 bump historyRev
-	mobileNow  bool          // 当前是否单栏布局（由窗口宽度决定，只在布局重建时更新）
-	navOpen    *mgo.Signal[bool]
+	dark        *mgo.Signal[bool]
+	compact     *mgo.Signal[bool]
+	lang        *mgo.Signal[i18n.Lang]
+	themeRev    *mgo.Signal[int]
+	selected    *mgo.Signal[string]
+	scroll      *mgo.ScrollState
+	pal         *command.State
+	historyRev  *mgo.Signal[int]
+	history     []historyItem // 只在 UI 线程读写；变更后 bump historyRev
+	favRev      *mgo.Signal[int]
+	recentRev   *mgo.Signal[int]
+	favTools    []string // 收藏的工具 ID（有序），仅 UI 线程读写
+	recentTools []string // 最近打开的工具 ID（最新在前），仅 UI 线程读写
+	mobileNow   bool     // 当前是否单栏布局（由窗口宽度决定，只在布局重建时更新）
+	navOpen     *mgo.Signal[bool]
 
 	// 桌面端主窗口（截图“贴到 TOL 窗口”时显示并聚焦）
 	mainWin  *mygo.Window
@@ -352,6 +356,8 @@ func NewApp(version string) *App {
 		scroll:     mgo.NewScrollState(),
 		pal:        command.NewState(),
 		historyRev: mgo.NewSignal(0),
+		favRev:     mgo.NewSignal(0),
+		recentRev:  mgo.NewSignal(0),
 		navOpen:    mgo.NewSignal(false),
 
 		shotKeySig: mgo.NewSignal(mgo.KeyShortcut{}),
@@ -554,6 +560,8 @@ func NewApp(version string) *App {
 	}
 	a.history = loadHistory()
 	a.historyRev.Set(1)
+	a.favTools = loadToolList(favStoreKey, maxFavTools)
+	a.recentTools = loadToolList(recentStoreKey, maxRecentTools)
 	a.initRecipe()
 	a.runID()
 	return a
@@ -779,32 +787,23 @@ var toolKeywords = map[string]string{
 	"shot":    "screenshot 截图 截屏 标注 抓屏 微信式 jietu jieping",
 }
 
-// commandPalette 挂载 Ctrl/Cmd+K 命令面板：工具跳转 + 主题 / 密度 / 语言切换。
+// commandPalette 挂载 Ctrl/Cmd+K 命令面板：工具跳转、当前工具主操作（Ctrl/Cmd+Enter）、
+// 收藏切换与主题 / 密度 / 语言切换。条目动态读取选中页与收藏 / 最近状态：
+// 收藏工具排在前面并带 ★ 标记，最近使用的排在其次，空查询时优先命中。
 func (a *App) commandPalette() {
 	lang := a.lang.Peek()
 	tr := func(key string) string { return i18n.T(lang, key) }
 	mgo.Shortcut(mgo.Cmd, mgo.KeyK, func() { a.pal.Open.Set(true) })
+	mgo.Shortcut(mgo.Cmd, mgo.KeyEnter, func() {
+		if a.pal.Open.Peek() {
+			return
+		}
+		a.runPrimary()
+	})
 	a.pal.Label = tr("common.cmd_label")
 	a.pal.Placeholder = tr("common.cmd_placeholder")
 	a.pal.EmptyText = tr("common.cmd_empty")
-	items := []command.Item{
-		{ID: "nav:" + pageHome, Title: tr("common.home_nav"), Detail: tr("detect.empty.hint"), Keywords: toolKeywords["home"]},
-	}
-	for _, e := range registry.All() {
-		items = append(items, command.Item{
-			ID:       "nav:" + e.ID,
-			Title:    tr(e.NameKey),
-			Detail:   tr(e.SummaryKey),
-			Keywords: e.ID + " " + toolKeywords[e.ID],
-		})
-	}
-	items = append(items,
-		command.Item{ID: "action:theme", Title: tr("common.cmd_toggle_theme"), Keywords: "theme dark light 主题 暗色 亮色"},
-		command.Item{ID: "action:density", Title: tr("common.cmd_toggle_density"), Keywords: "density compact comfortable 密度 紧凑 标准"},
-		command.Item{ID: "action:language", Title: tr("common.cmd_toggle_language"), Keywords: "language english chinese 语言 中文 英文 i18n"},
-		command.Item{ID: "nav:" + pageSettings, Title: tr("common.settings_nav"), Keywords: "settings preferences hotkey tray 设置 偏好 快捷键 热键 托盘 唤醒"},
-	)
-	command.Palette(a.pal, items, func(id string) {
+	command.Palette(a.pal, a.commandItems, func(id string) {
 		switch {
 		case strings.HasPrefix(id, "nav:"):
 			a.navigate(strings.TrimPrefix(id, "nav:"))
@@ -814,8 +813,87 @@ func (a *App) commandPalette() {
 			a.toggleDensity()
 		case id == "action:language":
 			a.toggleLanguage()
+		case id == "action:fav":
+			a.toggleFavorite(a.selected.Peek())
+		case id == "action:primary":
+			a.runPrimary()
 		}
 	})
+}
+
+// commandItems 生成命令面板条目（在面板打开期间随信号变化刷新）。
+func (a *App) commandItems() []command.Item {
+	lang := a.lang.Peek()
+	tr := func(key string) string { return i18n.T(lang, key) }
+	sel := a.selected.Get()
+	_ = a.favRev.Get()
+	_ = a.recentRev.Get()
+
+	items := []command.Item{
+		{ID: "nav:" + pageHome, Title: tr("common.home_nav"), Detail: tr("detect.empty.hint"), Keywords: toolKeywords["home"]},
+	}
+	if e, ok := registry.Get(sel); ok {
+		title := tr("common.cmd_fav_add")
+		if a.isFavorite(sel) {
+			title = tr("common.cmd_fav_remove")
+		}
+		items = append(items, command.Item{
+			ID: "action:fav", Title: title, Detail: tr(e.NameKey),
+			Keywords: "favorite star pin 收藏 置顶 取消 shoucang",
+		})
+		if hasPrimaryAction(sel) {
+			items = append(items, command.Item{
+				ID: "action:primary", Title: tr("common.cmd_primary"), Detail: tr(e.NameKey),
+				Keywords: "run execute primary 执行 运行 主操作 zhixing",
+				Shortcut: mgo.KeyShortcut{Mods: mgo.Cmd, Key: mgo.KeyEnter},
+			})
+		}
+	}
+	entries := registry.All()
+	all := make([]string, 0, len(entries))
+	byID := make(map[string]registry.Entry, len(entries))
+	for _, e := range entries {
+		all = append(all, e.ID)
+		byID[e.ID] = e
+	}
+	recent := recentWithoutFavorites(a.recentTools, nil)
+	favSet := make(map[string]bool, len(a.favTools))
+	for _, id := range a.favTools {
+		favSet[id] = true
+	}
+	for _, id := range orderToolIDs(all, a.favTools, recent) {
+		e := byID[id]
+		detail := tr(e.SummaryKey)
+		keywords := e.ID + " " + toolKeywords[e.ID]
+		if favSet[id] {
+			detail = "★ " + detail
+		} else if a.inRecent(id) {
+			detail = tr("common.group_recent") + " · " + detail
+		}
+		items = append(items, command.Item{
+			ID:       "nav:" + e.ID,
+			Title:    tr(e.NameKey),
+			Detail:   detail,
+			Keywords: keywords,
+		})
+	}
+	items = append(items,
+		command.Item{ID: "action:theme", Title: tr("common.cmd_toggle_theme"), Keywords: "theme dark light 主题 暗色 亮色"},
+		command.Item{ID: "action:density", Title: tr("common.cmd_toggle_density"), Keywords: "density compact comfortable 密度 紧凑 标准"},
+		command.Item{ID: "action:language", Title: tr("common.cmd_toggle_language"), Keywords: "language english chinese 语言 中文 英文 i18n"},
+		command.Item{ID: "nav:" + pageSettings, Title: tr("common.settings_nav"), Keywords: "settings preferences hotkey tray 设置 偏好 快捷键 热键 托盘 唤醒"},
+	)
+	return items
+}
+
+// inRecent 报告工具是否在最近使用列表中。
+func (a *App) inRecent(id string) bool {
+	for _, x := range a.recentTools {
+		if x == id {
+			return true
+		}
+	}
+	return false
 }
 
 // page 根据选中的页 ID 渲染内容。
@@ -916,6 +994,7 @@ func (a *App) openWith(toolID, text string) {
 // navigate 切换页面并回到内容顶部，避免从长页面切换后停在中途。
 func (a *App) navigate(id string) {
 	a.selected.Set(id)
+	a.recordRecent(id)
 	a.navOpen.Set(false)
 	a.scroll.ScrollTo(0, 0)
 }

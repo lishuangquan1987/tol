@@ -48,6 +48,7 @@ func (a *App) colorPage() {
 				a.colorIn.Set("#2563eb")
 				a.runColor(true)
 			}))
+			a.clearButton(a.colorIn, a.colorOut, a.colorErr)
 		})
 
 		a.errorAlert(a.colorErr)

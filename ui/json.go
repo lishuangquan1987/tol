@@ -60,6 +60,7 @@ func (a *App) jsonPage() {
 			ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"))
 			mgo.Box().Style(s.Grow(1))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonIn.Set(sampleJSON) }))
+			a.clearButton(a.jsonIn, a.jsonOut, a.jsonErr)
 		})
 		// 操作按钮单独一行，按“格式化 / 生成代码 / 流式处理”分组排列。
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {

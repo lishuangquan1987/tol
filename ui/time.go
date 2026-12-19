@@ -38,6 +38,7 @@ func (a *App) timePage() {
 				a.runTime()
 			}))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.timeIn.Set(sampleTime) }))
+			a.clearButton(a.timeIn, a.timeOut)
 		})
 
 		a.resultCard(tr("time.result_title"), a.timeOut)

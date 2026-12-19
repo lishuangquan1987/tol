@@ -72,6 +72,15 @@ func (a *App) qrPage() {
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.qrIn.Set(tr("qr.sample")) }))
 			ant.Button(tr("qr.generate"), ant.Primary(), ant.OnClick(a.runQR))
 			ant.Button(tr("qr.batch_zip"), ant.OnClick(a.runQRBatch))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
+				a.qrIn.Set("")
+				a.qrOut.Set("")
+				a.qrErr.Set("")
+				a.qrPNGErr.Set("")
+				a.qrPNG = nil
+				a.qrPNGFor = ""
+				a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+			}))
 		})
 
 		a.errorAlert(a.qrErr)

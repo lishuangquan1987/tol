@@ -47,6 +47,7 @@ func (a *App) namingPage() {
 			}
 			ant.Button(tr("naming.convert"), ant.Primary(), ant.OnClick(a.runNaming))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.nameIn.Set(tr("naming.sample")) }))
+			a.clearButton(a.nameIn, a.nameOut, a.nameErr)
 		})
 
 		a.errorAlert(a.nameErr)

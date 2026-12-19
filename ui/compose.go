@@ -35,6 +35,12 @@ func (a *App) composePage() {
 					a.lastCompOp = "to_run"
 				}
 			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
+				a.compIn.Set("")
+				a.compOut.Set("")
+				a.compErr.Set("")
+				a.lastCompOp = ""
+			}))
 		})
 
 		a.errorAlert(a.compErr)

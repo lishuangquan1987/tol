@@ -39,7 +39,10 @@ func (a *App) homePage() {
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.homeIn.Set(sampleJSON) }))
+			a.clearButton(a.homeIn)
 		})
+
+		a.homeQuickCard(t, lang, tr)
 
 		mgo.Dynamic(func() {
 			text := a.homeIn.Get()
@@ -82,6 +85,58 @@ func (a *App) homePage() {
 		})
 
 		a.historyCard(lang)
+	})
+}
+
+// homeQuickCard 在首页输入为空时展示收藏、最近使用（或首次使用时的常用推荐）快捷入口，
+// 让首页既能粘贴处理，也能一键进入常用工具；在侧栏点 ☆ 收藏的工具会出现在这里。
+func (a *App) homeQuickCard(t *mgo.Theme, lang i18n.Lang, tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		if strings.TrimSpace(a.homeIn.Get()) != "" {
+			return
+		}
+		_ = a.favRev.Get()
+		_ = a.recentRev.Get()
+		favs := a.favTools
+		recent := recentWithoutFavorites(a.recentTools, nil)
+		suggested := false
+		if len(favs) == 0 && len(recent) == 0 {
+			recent = append([]string(nil), quickSuggested...)
+			suggested = true
+		}
+		if len(favs) == 0 && len(recent) == 0 {
+			return
+		}
+		ant.Card(tr("home.quick_title"), func() {
+			ant.Paragraph(tr("home.quick_hint"), ant.TextSecondary())
+			row := func(labelKey string, ids []string, starred bool) {
+				if len(ids) == 0 {
+					return
+				}
+				ant.Paragraph(tr(labelKey), ant.TextStrong())
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					for _, id := range ids {
+						e, ok := registry.Get(id)
+						if !ok {
+							continue
+						}
+						label := tr(e.NameKey)
+						if starred {
+							label = "★ " + label
+						}
+						id := id
+						ant.Button(label, ant.OnClick(func() { a.navigate(id) }))
+					}
+				})
+			}
+			switch {
+			case suggested:
+				row("home.quick_suggest", recent, false)
+			default:
+				row("common.group_favorites", favs, true)
+				row("common.group_recent", recent, false)
+			}
+		})
 	})
 }
 

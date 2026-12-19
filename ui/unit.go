@@ -77,6 +77,7 @@ func (a *App) unitPage() {
 					a.unitFrom.Set(0)
 					a.unitValue.Set("100")
 				}))
+				a.clearButton(a.unitValue, a.unitOut, a.unitErr)
 			})
 			a.errorAlert(a.unitErr)
 			a.resultCard(tr("unit.result"), a.unitOut)

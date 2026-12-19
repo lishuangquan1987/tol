@@ -49,6 +49,13 @@ func (a *App) jwtPage() {
 			ant.Button(tr("jwt.decode"), ant.Primary(), ant.OnClick(func() { a.runJWT("decode") }))
 			ant.Button(tr("jwt.verify"), ant.OnClick(func() { a.runJWT("verify") }))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtIn.Set(tr("jwt.sample")) }))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
+				a.jwtIn.Set("")
+				a.jwtOut.Set("")
+				a.jwtErr.Set("")
+				a.jwtStatus.Set("")
+				a.lastJWT = ""
+			}))
 		})
 
 		a.errorAlert(a.jwtErr)

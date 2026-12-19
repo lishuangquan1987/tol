@@ -31,6 +31,7 @@ func (a *App) hashPage() {
 			ant.Button(tr("hash.calc"), ant.Primary(), ant.OnClick(a.runHash))
 			ant.Button(tr("hash.uuid"), ant.OnClick(a.runUUID))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.hashIn.Set(tr("hash.sample")) }))
+			a.clearButton(a.hashIn, a.hashOut)
 		})
 
 		a.resultCard(tr("hash.hash_result"), a.hashOut)

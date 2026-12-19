@@ -59,6 +59,7 @@ func (a *App) diffPage() {
 					a.diffA.Set(sampleDiffA)
 					a.diffB.Set(sampleDiffB)
 				}))
+				a.clearButton(a.diffA, a.diffB, a.diffOut, a.diffUni, a.diffSum, a.diffWord, a.diffNote)
 			})
 		} else {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
@@ -69,6 +70,7 @@ func (a *App) diffPage() {
 					a.diffA.Set(sampleDiffA)
 					a.diffB.Set(sampleDiffB)
 				}))
+				a.clearButton(a.diffA, a.diffB, a.diffOut, a.diffUni, a.diffSum, a.diffWord, a.diffNote)
 				ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
 			})
 		}

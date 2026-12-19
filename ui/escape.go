@@ -53,6 +53,12 @@ func (a *App) escapePage() {
 			ant.Button(tr("escape.url_dec"), ant.OnClick(func() { a.runEscape("urldec") }))
 			mgo.Box().Style(s.Grow(1))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.escIn.Set(sampleEscaped) }))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
+				a.escIn.Set("")
+				a.escOut.Set("")
+				a.escErr.Set("")
+				a.lastEscOp = ""
+			}))
 		})
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("escape.b64_enc"), ant.OnClick(func() { a.runEscape("b64enc") }))

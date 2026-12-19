@@ -85,6 +85,14 @@ func (a *App) barcodePage() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("barcode.generate"), ant.Primary(), ant.OnClick(a.runBarcode))
 				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillBarcodeSample))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
+					a.barcodeIn.Set("")
+					a.barcodeOut.Set("")
+					a.barcodeErr.Set("")
+					a.barcodeMsg.Set("")
+					a.barcodePNG = nil
+					a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
+				}))
 				mgo.Dynamic(func() {
 					_ = a.barcodePNGSig.Get()
 					has := len(a.barcodePNG) > 0

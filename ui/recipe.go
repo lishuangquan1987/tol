@@ -91,6 +91,12 @@ func (a *App) recipePage() {
 				a.recipeIn.Set(recipe.SampleInput())
 				a.runRecipe(true)
 			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
+				a.recipeIn.Set("")
+				a.recipeErr.Set("")
+				a.recipeResults = nil
+				a.recipeRev.Set(a.recipeRev.Peek() + 1)
+			}))
 			ant.Button(tr("recipe.add_step"), ant.OnClick(func() {
 				a.addRecipeStep("json_format")
 			}))
