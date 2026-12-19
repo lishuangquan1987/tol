@@ -32,10 +32,39 @@ func (a *App) hashPage() {
 			ant.Button(tr("hash.calc"), ant.Primary(), ant.OnClick(a.runHash))
 			ant.Button(tr("hash.uuid"), ant.OnClick(a.runUUID))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.hashIn.Set(tr("hash.sample")) }))
-			a.clearButton(a.hashIn, a.hashOut)
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
+				a.hashIn.Set("")
+				a.hashOut.Set("")
+				a.hashItems = nil
+				a.hashRev.Set(a.hashRev.Peek() + 1)
+			}))
 		})
 
-		a.resultCard(tr("hash.hash_result"), a.hashOut)
+		// 哈希结果：每种算法一行（名称 + 摘要 + 单独复制）
+		mgo.Dynamic(func() {
+			a.hashRev.Get()
+			a.hashOut.Get()
+			if len(a.hashItems) == 0 || a.hashOut.Peek() == "" {
+				return
+			}
+			ant.Card(tr("hash.hash_result"), func() {
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+					for _, item := range a.hashItems {
+						item := item
+						// SHA-512 很长，允许换行不断布局
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
+							ant.Tag(item.Name)
+							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+								ant.Paragraph(item.Value)
+							})
+							ant.Tooltip(tr("common.copy"), func() {
+								ant.Button("", ant.ButtonIcon(ant.Copy), ant.OnClick(func() { a.copyText(item.Value) }))
+							})
+						})
+					}
+				})
+			})
+		})
 		a.resultCard(tr("hash.uuid_result"), a.uuidOut)
 
 		// MD5 反查卡片
@@ -145,13 +174,17 @@ func (a *App) runHash() {
 	text := a.hashIn.Peek()
 	if text == "" {
 		a.hashOut.Set("")
+		a.hashItems = nil
+		a.hashRev.Set(a.hashRev.Peek() + 1)
 		return
 	}
+	a.hashItems = hashx.Hashes(text)
 	var b strings.Builder
-	for _, it := range hashx.Hashes(text) {
+	for _, it := range a.hashItems {
 		fmt.Fprintf(&b, "%-8s %s\n", it.Name, it.Value)
 	}
 	a.hashOut.Set(strings.TrimRight(b.String(), "\n"))
+	a.hashRev.Set(a.hashRev.Peek() + 1)
 	a.pushHistory("hash", text)
 }
 

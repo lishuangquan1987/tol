@@ -18,6 +18,7 @@ import (
 	"github.com/lishuangquan1987/tol/internal/registry"
 	"github.com/lishuangquan1987/tol/internal/tools/barcodex"
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
+	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 	"github.com/lishuangquan1987/tol/internal/tools/idgen"
 	"github.com/lishuangquan1987/tol/internal/tools/recipe"
 )
@@ -199,19 +200,21 @@ type App struct {
 	timeZoneOut *mgo.Signal[string]
 
 	// 哈希与生成
-	hashIn   *mgo.Signal[string]
-	hashOut  *mgo.Signal[string]
-	uuidOut  *mgo.Signal[string]
-	pwLen    *mgo.Signal[float64]
-	pwUpper  *mgo.Signal[bool]
-	pwLower  *mgo.Signal[bool]
-	pwDigit  *mgo.Signal[bool]
-	pwSym    *mgo.Signal[bool]
-	pwNoAmb  *mgo.Signal[bool]
-	pwOut    *mgo.Signal[string]
-	pwScore  *mgo.Signal[string] // 强度文案 key
-	pwErr    *mgo.Signal[string]
-	pwErrRaw error // 仅 UI 线程读写，语言切换后据此重译密码生成错误
+	hashIn    *mgo.Signal[string]
+	hashOut   *mgo.Signal[string]
+	hashItems []hashx.Item // 结构化哈希结果（每算法一行，单独复制）
+	hashRev   *mgo.Signal[int]
+	uuidOut   *mgo.Signal[string]
+	pwLen     *mgo.Signal[float64]
+	pwUpper   *mgo.Signal[bool]
+	pwLower   *mgo.Signal[bool]
+	pwDigit   *mgo.Signal[bool]
+	pwSym     *mgo.Signal[bool]
+	pwNoAmb   *mgo.Signal[bool]
+	pwOut     *mgo.Signal[string]
+	pwScore   *mgo.Signal[string] // 强度文案 key
+	pwErr     *mgo.Signal[string]
+	pwErrRaw  error // 仅 UI 线程读写，语言切换后据此重译密码生成错误
 
 	// MD5 反查
 	crackIn      *mgo.Signal[string]
@@ -567,6 +570,7 @@ func NewApp(version string) *App {
 
 		hashIn:  mgo.NewSignal(""),
 		hashOut: mgo.NewSignal(""),
+		hashRev: mgo.NewSignal(0),
 		uuidOut: mgo.NewSignal(""),
 		pwLen:   mgo.NewSignal(float64(16)),
 		pwUpper: mgo.NewSignal(true),
