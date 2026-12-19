@@ -81,12 +81,12 @@ func TestShotSelectionInteractions(t *testing.T) {
 	}
 	// 切到移动工具，在选区内拖动整体平移
 	ed.tool = "select"
-	ed.press(x1+5, y1+5, 1)
+	ed.press(x1+15, y1+15, 1) // 远离边缘命中带（8px）
 	if ed.dragging != 3 {
 		t.Fatalf("dragging = %d, want 3", ed.dragging)
 	}
-	ed.move(x1+5-30, y1+5-20, false)
-	ed.release(x1+5-30, y1+5-20, false)
+	ed.move(x1+15-30, y1+15-20, false)
+	ed.release(x1+15-30, y1+15-20, false)
 	nx1, ny1, nx2, ny2 := ed.selRect()
 	if nx2-nx1 != 50 || ny2-ny1 != 37 || nx1 != 120 || ny1 != 103 {
 		t.Fatalf("moved sel = %v,%v,%v,%v", nx1, ny1, nx2, ny2)

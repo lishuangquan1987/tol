@@ -214,7 +214,10 @@ func uiaIntProp(elem unsafe.Pointer, index int) int32 {
 
 // uiaDescend 从根元素下钻到包含点、面积最小的可见子控件（微信式）。
 // 每层只遍历包含点的兄弟链，元素数量可控；单元素 COM 调用为跨进程但很快。
+// 准确性规则：过小元素（< minCtlSide²）不作为命中目标（微信不吸附到像素级碎片）；
+// 子元素与父面积差 < 8% 视为等大容器，不再深入（避免选到与父等大的装饰层）。
 func uiaDescend(root unsafe.Pointer, px, py int, maxArea int) (elem unsafe.Pointer, rect Rect, label string) {
+	const minCtlSide = 12
 	cur := root
 	curRect := uiaBoundingRect(cur)
 	for depth := 0; depth < 24 && cur != nil; depth++ {
@@ -229,12 +232,14 @@ func uiaDescend(root unsafe.Pointer, px, py int, maxArea int) (elem unsafe.Point
 		if hr := uiaCall(uiaWalker, uiaWalkerIdxFirstChild, uintptr(cur), uintptr(unsafe.Pointer(&child))); hr != 0 {
 			child = nil
 		}
-		for hops := 0; child != nil && hops < 400; hops++ {
+		for hops := 0; child != nil && hops < 600; hops++ {
 			cr := uiaBoundingRect(child)
 			if cr.W > 0 && cr.H > 0 &&
 				px >= cr.X && px < cr.X+cr.W && py >= cr.Y && py < cr.Y+cr.H {
 				a := cr.W * cr.H
-				if a < maxArea && (best == nil || a < bestArea) {
+				// 过小的碎片（图标遮罩、1px 分隔层）不吸附。
+				if cr.W >= minCtlSide && cr.H >= minCtlSide &&
+					a < maxArea && (best == nil || a < bestArea) {
 					best, bestRect, bestArea = child, cr, a
 				}
 			}
@@ -246,6 +251,11 @@ func uiaDescend(root unsafe.Pointer, px, py int, maxArea int) (elem unsafe.Point
 			child = next
 		}
 		if best == nil {
+			break
+		}
+		// 与父几乎等大的容器层没有信息量：停止下钻，停在当前层。
+		if bestArea*100 > curRect.W*curRect.H*92 {
+			uiaRelease(best)
 			break
 		}
 		if cur != root {

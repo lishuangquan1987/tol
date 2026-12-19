@@ -586,6 +586,21 @@ func (ed *shotEditor) updateCursor(x, y float64) {
 	if ed.cursorSig.Peek() != shape {
 		ed.cursorSig.Set(shape)
 	}
+	// 覆盖层是自绘窗口，系统不会发 WM_SETCURSOR：直接 Win32 SetCursor 即时生效。
+	switch shape {
+	case s.CursorMove:
+		platform.SetCursorShape("move")
+	case s.CursorResizeNWSE:
+		platform.SetCursorShape("nwse")
+	case s.CursorResizeNESW:
+		platform.SetCursorShape("nesw")
+	case s.CursorResizeNS:
+		platform.SetCursorShape("ns")
+	case s.CursorResizeEW:
+		platform.SetCursorShape("ew")
+	default:
+		platform.SetCursorShape("cross")
+	}
 }
 
 // resizeCursor 把缩放方向映射成系统光标形状（对角 / 边缘）。
@@ -609,8 +624,9 @@ func (ed *shotEditor) resizeModeAt(x, y float64) string {
 		return ""
 	}
 	x1, y1, x2, y2 := ed.selRect()
-	tolX := math.Max(4, 4*ed.scaleX)
-	tolY := math.Max(4, 4*ed.scaleY)
+	// 微信式命中宽度：8 物理像素（太小会让转角几乎无法命中）。
+	tolX := math.Max(8, 8*ed.scaleX)
+	tolY := math.Max(8, 8*ed.scaleY)
 	if x < x1-tolX || x > x2+tolX || y < y1-tolY || y > y2+tolY {
 		return ""
 	}
@@ -772,7 +788,12 @@ func (ed *shotEditor) move(x, y float64, shift bool) {
 		ed.sel = [4]float64{nx, ny, nx + w, ny + h}
 		ed.redraw()
 	case 4:
-		ed.applyResize(x, y)
+		// 微信式：Shift 拖角等比缩放（保持宽高比）。
+		if shift && len(ed.resizeMode) == 2 {
+			ed.resizeEqual(x, y)
+		} else {
+			ed.applyResize(x, y)
+		}
 		ed.redraw()
 	}
 }
@@ -847,6 +868,8 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 		ed.redo = nil
 		ed.active = nil
 		ed.redraw()
+		// 微信式：绘制一次标注后自动回到移动模式，选区内拖动随时平移。
+		ed.setTool("select")
 	case 3:
 		ed.dragging = 0
 		ed.snapSel()
@@ -854,7 +877,12 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 		ed.redraw()
 	case 4:
 		ed.dragging = 0
-		ed.applyResize(x, y)
+		// 松开时按 Shift 状态收尾：等比缩放补一次终值。
+		if shift && len(ed.resizeMode) == 2 {
+			ed.resizeEqual(x, y)
+		} else {
+			ed.applyResize(x, y)
+		}
 		ed.snapSel()
 		if !ed.hasSel {
 			// 缩得太小时恢复原选区，避免选区消失。
@@ -902,7 +930,7 @@ func (ed *shotEditor) view() {
 	root.Children(func() {
 		// 画布铺满整个覆盖层（图像按 1:1 物理像素显示），工具栏浮在上方；
 		// 光标形状随悬停位置变化（微信式：边缘缩放 / 选区移动 / 其他十字）。
-		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Cursor(ed.cursorSig))
+		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Cursor(s.CursorCrosshair))
 		canvas.Draw(func(p *mgo.Painter, r mgo.Rect) {
 			_ = ed.rev.Peek()
 			if ed.detectRev != nil {
@@ -1657,4 +1685,56 @@ func maxf64(a, b float64) float64 {
 		return a
 	}
 	return b
+}
+
+// resizeEqual Shift 等比缩放：固定对角点不动，按拖动点相对固定角的
+// 主导轴比例重新计算矩形，保持原始宽高比。
+func (ed *shotEditor) resizeEqual(x, y float64) {
+	x1, y1, x2, y2 := ed.resizeStart[0], ed.resizeStart[1], ed.resizeStart[2], ed.resizeStart[3]
+	w, h := x2-x1, y2-y1
+	if w <= 0 || h <= 0 {
+		ed.applyResize(x, y)
+		return
+	}
+	// 固定对角：mode 含 w 则动的是左边（固定右），含 n 则动上边（固定下）。
+	fx := x2 // 固定 x
+	if strings.Contains(ed.resizeMode, "w") {
+		fx = x1
+	}
+	fy := y2 // 固定 y
+	if strings.Contains(ed.resizeMode, "n") {
+		fy = y1
+	}
+	// 方向：拖动边相对固定角的符号。
+	dx := x - fx
+	dy := y - fy
+	sx, sy := 1.0, 1.0
+	if dx < 0 {
+		sx = -1
+	}
+	if dy < 0 {
+		sy = -1
+	}
+	scale := 1.0
+	ad := math.Abs(dx) * h
+	ad2 := math.Abs(dy) * w
+	if ad >= ad2 {
+		scale = math.Abs(dx) / math.Max(1, w)
+	} else {
+		scale = math.Abs(dy) / math.Max(1, h)
+	}
+	nw := math.Max(8, w*scale)
+	nh := math.Max(8, h*scale)
+	var nx1, ny1, nx2, ny2 float64
+	if sx > 0 {
+		nx1, nx2 = fx, fx+nw
+	} else {
+		nx1, nx2 = fx-nw, fx
+	}
+	if sy > 0 {
+		ny1, ny2 = fy, fy+nh
+	} else {
+		ny1, ny2 = fy-nh, fy
+	}
+	ed.sel = [4]float64{nx1, ny1, nx2, ny2}
 }
