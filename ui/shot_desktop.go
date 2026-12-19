@@ -82,6 +82,8 @@ type shotEditor struct {
 	detectRect  platform.Rect
 	detectTitle string
 	detectRev   *mgo.Signal[int] // 探测结果变化，驱动画布重绘高亮
+	// 微信式光标：边缘 / 角变缩放形状，选区内变移动，其余十字。
+	cursorSig *mgo.Signal[s.CursorShape]
 	// 文字工具就地输入状态：textEditing 为 true 时在 textEditPos 处弹输入框
 	textEditPos [2]float64
 	// 覆盖层所在显示器的屏幕原点（DIP），用于把截图钉在原来的桌面位置
@@ -196,7 +198,7 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		scaleY:      scaleY,
 		hoverX:      -1,
 		hoverY:      -1,
-		tool:        "rect",
+		tool:        "select",
 		color:       shotColors[0],
 		width:       3,
 		restoreMain: restoreMain,
@@ -208,6 +210,7 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		textEditing: mgo.NewSignal(false),
 		editRev:     mgo.NewSignal(0),
 		detectRev:   mgo.NewSignal(0),
+		cursorSig:   mgo.NewSignal(s.CursorCrosshair),
 		dispX:       sd.X,
 		dispY:       sd.Y,
 	}
@@ -561,6 +564,45 @@ func (ed *shotEditor) nudge(dx, dy float64) {
 	ed.redraw()
 }
 
+// updateCursor 按悬停位置更新光标形状（微信式）。
+// 选区边缘 / 角点 → 对应缩放形状；选区内部（移动工具或未选标注工具）→ 移动；
+// 框选中 → 十字保持；标注工具 → 十字。
+func (ed *shotEditor) updateCursor(x, y float64) {
+	if ed.cursorSig == nil {
+		return
+	}
+	shape := s.CursorCrosshair
+	if ed.hasSel && ed.dragging == 0 {
+		if mode := ed.resizeModeAt(x, y); mode != "" {
+			shape = resizeCursor(mode)
+		} else {
+			x1, y1, x2, y2 := ed.selRect()
+			inside := x > x1 && x < x2 && y > y1 && y < y2
+			if inside && ed.tool == "select" {
+				shape = s.CursorMove
+			}
+		}
+	}
+	if ed.cursorSig.Peek() != shape {
+		ed.cursorSig.Set(shape)
+	}
+}
+
+// resizeCursor 把缩放方向映射成系统光标形状（对角 / 边缘）。
+func resizeCursor(mode string) s.CursorShape {
+	switch mode {
+	case "nw", "se":
+		return s.CursorResizeNWSE
+	case "ne", "sw":
+		return s.CursorResizeNESW
+	case "n", "s":
+		return s.CursorResizeNS
+	case "e", "w":
+		return s.CursorResizeEW
+	}
+	return s.CursorCrosshair
+}
+
 // resizeModeAt 命中选区边缘 / 角点时返回缩放方向（n/s/e/w/ne/nw/se/sw），否则返回空串。
 func (ed *shotEditor) resizeModeAt(x, y float64) string {
 	if !ed.hasSel {
@@ -685,6 +727,9 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 
 func (ed *shotEditor) move(x, y float64, shift bool) {
 	ed.hoverX, ed.hoverY = x, y
+	// 微信式光标：悬停边缘 / 角变缩放形状，选区内（移动工具）变移动，
+	// 其他位置保持十字；标注工具下始终十字便于精确定位。
+	ed.updateCursor(x, y)
 	switch ed.dragging {
 	case 0:
 		if !ed.hasSel {
@@ -856,8 +901,8 @@ func (ed *shotEditor) view() {
 	root := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(18, 18, 18)))
 	root.Children(func() {
 		// 画布铺满整个覆盖层（图像按 1:1 物理像素显示），工具栏浮在上方；
-		// 微信式十字光标便于精确框选。
-		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Cursor(s.CursorCrosshair))
+		// 光标形状随悬停位置变化（微信式：边缘缩放 / 选区移动 / 其他十字）。
+		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Cursor(ed.cursorSig))
 		canvas.Draw(func(p *mgo.Painter, r mgo.Rect) {
 			_ = ed.rev.Peek()
 			if ed.detectRev != nil {

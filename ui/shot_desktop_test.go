@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 
 	"github.com/lishuangquan1987/tol/internal/tools/shotx"
@@ -411,5 +412,45 @@ func TestShotRedoKeepsTextDraft(t *testing.T) {
 	}
 	if len(ed.redo) != 0 {
 		t.Fatalf("commit should clear redo, got %d", len(ed.redo))
+	}
+}
+
+func TestShotResizeCursor(t *testing.T) {
+	if got := resizeCursor("nw"); got != s.CursorResizeNWSE {
+		t.Fatalf("resizeCursor(nw) = %v, want NWSE", got)
+	}
+	if got := resizeCursor("se"); got != s.CursorResizeNWSE {
+		t.Fatalf("resizeCursor(se) = %v, want NWSE", got)
+	}
+	if got := resizeCursor("ne"); got != s.CursorResizeNESW {
+		t.Fatalf("resizeCursor(ne) = %v, want NESW", got)
+	}
+	if got := resizeCursor("sw"); got != s.CursorResizeNESW {
+		t.Fatalf("resizeCursor(sw) = %v, want NESW", got)
+	}
+	if got := resizeCursor("n"); got != s.CursorResizeNS {
+		t.Fatalf("resizeCursor(n) = %v, want NS", got)
+	}
+	if got := resizeCursor("e"); got != s.CursorResizeEW {
+		t.Fatalf("resizeCursor(e) = %v, want EW", got)
+	}
+	// 悬停位置 → 光标形状：角点缩放 / 选区内移动 / 选区外十字
+	ed := newTestShotEditor(300, 200, 300, 200)
+	ed.press(50, 50, 1)
+	ed.move(150, 120, false)
+	ed.release(150, 120, false)
+	ed.cursorSig = mgo.NewSignal(s.CursorCrosshair)
+	ed.tool = "select"        // 微信式：未选标注工具时选区内拖动 = 平移
+	ed.updateCursor(150, 120) // 选区右下角点
+	if got := ed.cursorSig.Get(); got != s.CursorResizeNWSE {
+		t.Fatalf("cursor at se corner = %v, want NWSE", got)
+	}
+	ed.updateCursor(100, 80) // 选区内部
+	if got := ed.cursorSig.Get(); got != s.CursorMove {
+		t.Fatalf("cursor inside sel = %v, want Move", got)
+	}
+	ed.updateCursor(10, 10) // 选区外
+	if got := ed.cursorSig.Get(); got != s.CursorCrosshair {
+		t.Fatalf("cursor outside sel = %v, want Crosshair", got)
 	}
 }
