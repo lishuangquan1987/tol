@@ -13,3 +13,5 @@ func (a *App) ghToggleRelease(ni, ri int) {}
 func (a *App) ghRefreshRelease(ni, ri int) {}
 
 func (a *App) ghDownloadAsset(ni, ri, ai int) {}
+
+func (a *App) openDownload(path string, withFolder bool) {}

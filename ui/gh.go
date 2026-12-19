@@ -380,6 +380,10 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 					fmt.Sscanf(strings.TrimPrefix(st, "running:"), "%d", &pct)
 				}
 				done := has && strings.HasPrefix(st, "done:")
+				donePath := ""
+				if done {
+					donePath = strings.TrimPrefix(st, "done:")
+				}
 				failed := has && st == "failed"
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
 					// 下载中：附件名下方显示进度条（占满剩余宽度）；
@@ -400,10 +404,21 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 							ant.Tag(tr("gh.dl_failed_short"))
 						}
 					}
-					if running {
-						// 下载中：转圈（Spinner 动画）替代下载图标
+					// 操作列：下载中转圈；已完成给「打开文件 / 打开所在文件夹」；
+					// 其余给下载（Tooltip 标注）。
+					switch {
+					case running:
 						ant.Spinner()
-					} else {
+					case done:
+						openFileBtn := func() {
+							ant.Button("", ant.ButtonIcon(ant.File), ant.OnClick(func() { a.openDownload(donePath, false) }))
+						}
+						openFolderBtn := func() {
+							ant.Button("", ant.ButtonIcon(ant.Folder), ant.OnClick(func() { a.openDownload(donePath, true) }))
+						}
+						ant.Tooltip(tr("gh.open_file"), openFileBtn)
+						ant.Tooltip(tr("gh.open_folder"), openFolderBtn)
+					default:
 						dlBtn := func() {
 							ant.Button("", ant.ButtonIcon(ant.Download), ant.OnClick(func() { a.ghDownloadAsset(ni, ri, ai) }))
 						}

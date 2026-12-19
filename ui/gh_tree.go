@@ -243,3 +243,20 @@ func (a *App) ghPickSavePath(defaultName string) (string, bool) {
 	}
 	return path, false
 }
+
+// openDownload 打开下载完成的文件（withFolder=false）或在文件管理器中
+// 显示所在文件夹（true）。失败时错误写全局消息行。
+func (a *App) openDownload(path string, withFolder bool) {
+	var err error
+	if withFolder {
+		mygo.Shell.ShowItemInFolder(path)
+		return
+	}
+	err = mygo.Shell.OpenPath(path)
+	if err != nil {
+		a.postUI(func() {
+			a.ghBrowseErrR = err
+			a.ghBrowseErr.Set(a.errText(err))
+		})
+	}
+}
