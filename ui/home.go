@@ -42,7 +42,7 @@ func (a *App) homePage() {
 			a.clearButton(a.homeIn)
 		})
 
-		a.homeQuickCard(t, lang, tr)
+		a.homeQuickCard(t, tr)
 
 		mgo.Dynamic(func() {
 			text := a.homeIn.Get()
@@ -90,20 +90,14 @@ func (a *App) homePage() {
 
 // homeQuickCard 在首页输入为空时展示收藏、最近使用（或首次使用时的常用推荐）快捷入口，
 // 让首页既能粘贴处理，也能一键进入常用工具；在侧栏点 ☆ 收藏的工具会出现在这里。
-func (a *App) homeQuickCard(t *mgo.Theme, lang i18n.Lang, tr func(string, ...any) string) {
+func (a *App) homeQuickCard(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
 		if strings.TrimSpace(a.homeIn.Get()) != "" {
 			return
 		}
 		_ = a.favRev.Get()
 		_ = a.recentRev.Get()
-		favs := a.favTools
-		recent := recentWithoutFavorites(a.recentTools, nil)
-		suggested := false
-		if len(favs) == 0 && len(recent) == 0 {
-			recent = append([]string(nil), quickSuggested...)
-			suggested = true
-		}
+		favs, recent, suggested := quickAccessRows(a.favTools, a.recentTools)
 		if len(favs) == 0 && len(recent) == 0 {
 			return
 		}

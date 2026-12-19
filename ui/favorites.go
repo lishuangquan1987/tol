@@ -65,7 +65,7 @@ func saveToolList(key string, ids []string) {
 }
 
 // toggleToolID 在列表里加入或移除 id，返回新列表与本次是否为新增。
-// 新增项放到最前，收藏顺序即用户点击收藏的倒序，越早收藏越靠前。
+// 新增项放到最前（最近收藏的工具排最前），取消收藏保留其余项原顺序。
 func toggleToolID(ids []string, id string) ([]string, bool) {
 	out := make([]string, 0, len(ids)+1)
 	for _, x := range ids {
@@ -141,6 +141,17 @@ func recentWithoutFavorites(recent, favs []string) []string {
 	return out
 }
 
+// quickAccessRows 计算首页快捷入口展示的收藏行与最近使用行（最近使用自动排除已收藏项，
+// 避免同一工具在两组里重复出现）；两者都为空时返回首次使用的常用推荐。
+func quickAccessRows(favs, recent []string) (favRows, recentRows []string, suggested bool) {
+	favRows = append([]string(nil), favs...)
+	recentRows = recentWithoutFavorites(recent, favRows)
+	if len(favRows) == 0 && len(recentRows) == 0 {
+		return nil, append([]string(nil), quickSuggested...), true
+	}
+	return favRows, recentRows, false
+}
+
 // isFavorite 报告工具是否已收藏。
 func (a *App) isFavorite(id string) bool {
 	for _, x := range a.favTools {
@@ -152,15 +163,18 @@ func (a *App) isFavorite(id string) bool {
 }
 
 // toggleFavorite 收藏 / 取消收藏指定工具并持久化，同时用顶部轻提示确认结果。
+// 收藏达到上限时阻止新增并提示，避免静默挤掉最早的收藏。
 func (a *App) toggleFavorite(id string) {
 	e, ok := registry.Get(id)
 	if !ok {
 		return
 	}
-	next, added := toggleToolID(a.favTools, id)
-	if len(next) > maxFavTools {
-		next = next[:maxFavTools]
+	if !a.isFavorite(id) && len(a.favTools) >= maxFavTools {
+		ant.Message(a.t("common.fav_limit", maxFavTools),
+			ant.MessageType(ant.StatusWarning), ant.MessageDuration(1500*time.Millisecond))
+		return
 	}
+	next, added := toggleToolID(a.favTools, id)
 	a.favTools = next
 	saveToolList(favStoreKey, next)
 	a.favRev.Set(a.favRev.Peek() + 1)

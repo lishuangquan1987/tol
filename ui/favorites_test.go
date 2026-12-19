@@ -85,6 +85,29 @@ func TestRecentWithoutFavorites(t *testing.T) {
 	}
 }
 
+func TestQuickAccessRows(t *testing.T) {
+	// 首次使用：收藏与最近都为空，返回常用推荐。
+	favs, recent, suggested := quickAccessRows(nil, nil)
+	if !suggested || len(favs) != 0 || strings.Join(recent, ",") != strings.Join(quickSuggested, ",") {
+		t.Fatalf("empty: favs=%v recent=%v suggested=%v", favs, recent, suggested)
+	}
+	// 有收藏也有最近：最近行排除已在收藏行的工具，避免首页重复。
+	favs, recent, suggested = quickAccessRows([]string{"json"}, []string{"json", "qr", "hash"})
+	if suggested || strings.Join(favs, ",") != "json" || strings.Join(recent, ",") != "qr,hash" {
+		t.Fatalf("mixed: favs=%v recent=%v suggested=%v", favs, recent, suggested)
+	}
+	// 最近全是已收藏工具：只显示收藏行，不回退到常用推荐。
+	favs, recent, suggested = quickAccessRows([]string{"json"}, []string{"json"})
+	if suggested || strings.Join(favs, ",") != "json" || len(recent) != 0 {
+		t.Fatalf("all favorited: favs=%v recent=%v suggested=%v", favs, recent, suggested)
+	}
+	// 只有最近使用（尚未收藏）：收藏行为空，最近行保持原顺序。
+	favs, recent, suggested = quickAccessRows(nil, []string{"qr", "json"})
+	if suggested || len(favs) != 0 || strings.Join(recent, ",") != "qr,json" {
+		t.Fatalf("recent only: favs=%v recent=%v suggested=%v", favs, recent, suggested)
+	}
+}
+
 func TestCommandItemsOrderingAndActions(t *testing.T) {
 	a := &App{
 		lang:        mgo.NewSignal(i18n.ZhHans),

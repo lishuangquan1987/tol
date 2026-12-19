@@ -856,7 +856,7 @@ func (a *App) commandItems() []command.Item {
 		all = append(all, e.ID)
 		byID[e.ID] = e
 	}
-	recent := recentWithoutFavorites(a.recentTools, nil)
+	recent := recentWithoutFavorites(a.recentTools, a.favTools)
 	favSet := make(map[string]bool, len(a.favTools))
 	for _, id := range a.favTools {
 		favSet[id] = true

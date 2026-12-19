@@ -239,14 +239,14 @@
 ### 收藏与最近使用（`ui/favorites.go`）
 
 - 侧栏每行工具（含移动端整屏菜单）右侧为 ☆ / ★ 按钮，带 `ant.Tooltip` 与 `aria-label`（“收藏此工具 / 取消收藏”）；点击后顶部轻提示“已加入收藏：X / 已取消收藏：X”（1.5 秒）。
-- 收藏最多 12 个，新收藏排最前；取消后重新收藏会回到最前。侧栏“收藏”分组置顶展示实心 ★ 行；收藏超过侧栏高度时随导航区滚动。
+- 收藏最多 12 个，新收藏排最前；取消后重新收藏会回到最前。达到上限后再收藏新工具会提示“收藏已达上限（12 个），请先取消一个再收藏”，不会静默挤掉已有收藏。侧栏“收藏”分组置顶展示实心 ★ 行；收藏超过侧栏高度时随导航区滚动。
 - 打开任意已注册工具页自动记入最近使用（最多 6 个，最新在前、去重，排除首页 / 设置页）；侧栏“最近使用”分组只显示未收藏的最近工具，避免与“收藏”重复。
 - 持久化：桌面写入偏好文件、Web 写入 localStorage，key 为 `fav_tools.v1` / `recent_tools.v1`；读取时过滤已下线 / 未知 ID、去重并截断（`parseToolList`），旧数据不会污染导航。
 - 侧栏导航内容右侧留出 `t.Space(2)`（8 DIP）：ScrollView 的滚动条浮在内容之上，不留边时行尾星标会被滚动条覆盖导致点击无响应（Xvfb 实测发现并修复）。
 
 ### 首页快捷入口（`ui/home.go`）
 
-- 首页输入为空时展示“快捷入口”卡片：有收藏 / 最近记录时分别显示“收藏（★ 工具名）”与“最近使用”行按钮；首次使用（两者都空）显示常用推荐：JSON 工作台、时间戳、哈希与生成、转义与编解码、正则测试、二维码；点击直接跳转工具页。
+- 首页输入为空时展示“快捷入口”卡片：有收藏 / 最近记录时分别显示“收藏（★ 工具名）”与“最近使用”行按钮；最近使用行自动排除已在收藏行的工具（`quickAccessRows`），两组不重复，若最近工具全部已收藏则只显示收藏行；首次使用（两者都空）显示常用推荐：JSON 工作台、时间戳、哈希与生成、转义与编解码、正则测试、二维码；点击直接跳转工具页。
 - 输入非空时卡片自动隐藏，只展示识别结果、多视角结果与历史记录，不干扰粘贴处理。
 
 ### 命令面板增强（`ui/app.go` `commandItems`）
@@ -256,12 +256,12 @@
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、格式转换、命名风格、Recipe、二维码、JWT、时间戳、哈希、条形码、正则、文本对比、Compose、颜色、单位换算、URL/CIDR；证书页原有清空按钮保留。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、格式转换、命名风格、Recipe、二维码、JWT、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算、URL/CIDR；证书页原有清空按钮保留。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
 
-- `ui/favorites_test.go`：`parseToolList` 过滤未知 ID / 去重 / 截断；`toggleToolID` 新增置前、取消、取消后再收藏回到最前；`pushRecentID` 去重与上限截断；`orderToolIDs` 收藏→最近→其余；`recentWithoutFavorites`；`commandItems` 收藏 ★ 与最近前缀顺序、`action:fav` 标题随收藏态切换、`action:primary` 快捷键为 `Ctrl/Cmd+Enter`、首页不出现当前工具动作；`hasPrimaryAction` 覆盖范围。
+- `ui/favorites_test.go`：`parseToolList` 过滤未知 ID / 去重 / 截断；`toggleToolID` 新增置前、取消、取消后再收藏回到最前；`pushRecentID` 去重与上限截断；`orderToolIDs` 收藏→最近→其余；`recentWithoutFavorites`；`quickAccessRows` 首次推荐 / 收藏不重复出现在最近 / 全收藏不回退推荐 / 仅最近保持顺序；`commandItems` 收藏 ★ 与最近前缀顺序、`action:fav` 标题随收藏态切换、`action:primary` 快捷键为 `Ctrl/Cmd+Enter`、首页不出现当前工具动作；`hasPrimaryAction` 覆盖范围。
 - `gofmt -l .` 为空，`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过。
 - Xvfb 1600×1000 桌面实测：侧栏点 ☆ 出现“已加入收藏：格式转换”提示、收藏分组与首页快捷入口同步更新；点 ★ 取消收藏并移除；首次进入首页显示“常用工具”推荐；命令面板中收藏带 ★、最近使用其次、当前 JSON 页出现“收藏当前工具”“执行当前工具的主操作 Ctrl+Enter”；JSON 填示例后按 `Ctrl+Enter` 输出格式化结果且输入未被改写；点「清空」输入恢复占位符且结果卡片消失。
 - Playwright 390×844 手机视口 Web 实测：各页 `scrollWidth=390` 无横向溢出；整屏菜单星标位于滚动条左侧、点击收藏出现“Added to favorites: JSON Workbench”提示；刷新后首页快捷入口仍显示“Favorites ★ JSON Workbench”（localStorage `tol:fav_tools.v1`），命令面板收藏项带 ★；wasm gzip 6,357,613 字节（约 6.06 MB）。
