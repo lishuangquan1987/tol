@@ -1134,6 +1134,12 @@ func (ed *shotEditor) view() {
 			// 未框选时跟随指针显示像素放大镜与颜色值（微信式取色）。
 			ed.drawMagnifier(p)
 		})
+		// 无按键悬停移动走 OnPointerMove（引擎只把按下拖动的 move 发给
+		// OnPointer）——吸图探测与光标更新都依赖它。
+		canvas.OnPointerMove(func(x, y float32) {
+			ix, iy := ed.toImg(x, y)
+			ed.move(ix, iy, false)
+		})
 		canvas.OnPointer(func(ev mgo.PointerEvent) {
 			x, y := ed.toImg(ev.X, ev.Y)
 			shift := ev.Mods&mgo.Shift != 0
@@ -1150,7 +1156,7 @@ func (ed *shotEditor) view() {
 				ed.hoverX, ed.hoverY = x, y
 				ed.press(x, y, ev.Clicks)
 			case mgo.PointerMove:
-				ed.move(x, y, shift)
+				ed.move(x, y, shift) // 按下拖动（框选 / 标注 / 缩放 / 平移）
 			case mgo.PointerRelease:
 				if ev.Button != 0 {
 					return
@@ -1160,6 +1166,7 @@ func (ed *shotEditor) view() {
 		})
 		mgo.Effect(func() {
 			ed.rev.Get()
+			ed.detectRev.Get() // 探测高亮变化 → 重绘画布（吸图跟随鼠标移动）
 			canvas.Repaint()
 		})
 
@@ -1185,37 +1192,43 @@ func (ed *shotEditor) view() {
 				s.Padding(t.Space(0.25), t.Space(0.75)),
 				s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.35)}),
 			)
+			// iconBox 是工具栏图标按钮的公共构造：active 时 accent 背景 + 白色图标。
+			iconBox := func(id, label string, active bool, onClick func()) {
+				ant.Tooltip(label, func() {
+					bg := s.Transparent
+					if active {
+						bg = t.Accent
+					}
+					icoColor := t.Text
+					if active {
+						icoColor = s.RGB(255, 255, 255)
+					}
+					mgo.Box().Style(
+						s.Width(t.Space(7)), s.Height(t.Space(7)),
+						s.Background(bg),
+						s.Radius(t.Radius),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Hover(s.Background(t.Accent)),
+					).OnClick(onClick).Children(func() {
+						ant.Icon(shotToolIcons[id], ant.IconSizeDIP(16), ant.IconColor(icoColor))
+					})
+				})
+			}
 			bar.Children(func() {
 				// 微信式单行工具栏：图标按钮紧排（无间隙，微信视觉），
 				// 分组间用细分隔线；色板 / 线宽内联；钉图 / 贴图在最右侧。
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(0), s.Align(s.Center), s.Justify(s.Center), s.Wrap(false)).Children(func() {
 					mgo.Dynamic(func() {
 						_ = ed.optRev.Get()
-						// 微信式图标按钮：Box + SVG Icon + OnClick（Button 的 InputSuffix
-						// 只对 TextInput 生效，空文本 Button 会把图标裁成空白）。
+						// 标注工具按钮：点击激活（toggle），再次点击取消回平移。
 						toolBtn := func(id, label string) {
-							ant.Tooltip(label, func() {
-								active := ed.tool == id
-								bg := s.Transparent
-								if active {
-									bg = t.Accent
-								}
-								mgo.Box().Style(
-									s.Width(t.Space(7)), s.Height(t.Space(7)),
-									s.Background(bg),
-									s.Radius(t.Radius),
-									s.Align(s.Center), s.Justify(s.Center),
-									s.Hover(s.Background(t.Accent)),
-								).OnClick(func() { ed.setTool(id) }).Children(func() {
-									icoColor := t.Text
-									if active {
-										icoColor = s.RGB(255, 255, 255)
-									}
-									ant.Icon(shotToolIcons[id], ant.IconSizeDIP(16), ant.IconColor(icoColor))
-								})
-							})
+							iconBox(id, label, ed.tool == id, func() { ed.setTool(id) })
 						}
-						// 微信顺序：椭圆、矩形、箭头、画笔、马赛克、文字、序号、撤销。
+						// 动作按钮（撤销 / 重做 / 完成动作）：无激活态，纯触发。
+						iconBtn := func(id, label string, onClick func()) {
+							iconBox(id, label, false, onClick)
+						}
+						// 微信顺序：椭圆、矩形、箭头、画笔、马赛克、文字、序号、撤销/重做。
 						toolBtn("ellipse", tr("shot.tool.ellipse"))
 						toolBtn("rect", tr("shot.tool.rect"))
 						toolBtn("arrow", tr("shot.tool.arrow"))
@@ -1223,12 +1236,8 @@ func (ed *shotEditor) view() {
 						toolBtn("mosaic", tr("shot.tool.mosaic"))
 						toolBtn("text", tr("shot.tool.text"))
 						toolBtn("number", tr("shot.tool.number"))
-						ant.Tooltip(tr("shot.tool.undo"), func() {
-							ant.Button("↶", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.tool.undo")), ant.OnClick(ed.undo))
-						})
-						ant.Tooltip(tr("shot.tool.redo"), func() {
-							ant.Button("↷", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.tool.redo")), ant.OnClick(ed.redoLast))
-						})
+						iconBtn("undo", tr("shot.tool.undo"), ed.undo)
+						iconBtn("redo", tr("shot.tool.redo"), ed.redoLast)
 					})
 					sep()
 					// 色板 6 色内联（微信式）。
@@ -1253,41 +1262,51 @@ func (ed *shotEditor) view() {
 						}
 					})
 					sep()
-					// 线宽 1 / 3 / 6 内联。
+					// 线宽三档：线条粗细图标（细 / 中 / 粗），选中态 accent 背景，
+					// 替代误导性的数字 1/3/6。
 					mgo.Dynamic(func() {
 						_ = ed.optRev.Get()
-						for _, w := range []float64{1, 3, 6} {
-							w := w
-							opts := []ant.ControlOption{
-								ant.Size(ant.Small),
-								ant.ButtonAutoInsertSpace(false),
-								ant.OnClick(func() { ed.setWidth(w) }),
-							}
-							if ed.width == w {
-								opts = append(opts, ant.Primary())
-							} else {
-								opts = append(opts, ant.ButtonText())
-							}
-							ant.Button(fmt.Sprintf("%.0f", w), opts...)
+						for _, wk := range []struct {
+							id string
+							w  float64
+						}{{"width1", 1}, {"width3", 3}, {"width6", 6}} {
+							wk := wk
+							iconBox(wk.id, tr(shotWidthLabel(wk.w)), ed.width == wk.w, func() { ed.setWidth(wk.w) })
 						}
 					})
 					sep()
-					// 完成动作：复制（微信"完成"默认复制）、保存、贴图、钉图、取消。
+					// 完成动作：复制（微信"完成"默认复制，主色强调）、保存、贴图、钉图、取消。
+					iconBtn := func(id, label string, onClick func()) {
+						ant.Tooltip(label, func() {
+							mgo.Box().Style(
+								s.Width(t.Space(7)), s.Height(t.Space(7)),
+								s.Background(s.Transparent),
+								s.Radius(t.Radius),
+								s.Align(s.Center), s.Justify(s.Center),
+								s.Hover(s.Background(t.Accent)),
+							).OnClick(onClick).Children(func() {
+								ant.Icon(shotToolIcons[id], ant.IconSizeDIP(16), ant.IconColor(t.Text))
+							})
+						})
+					}
+					// 复制是主操作：微信"完成"为绿色实心，用 accent 背景强调。
 					ant.Tooltip(tr("shot.copy_tip"), func() {
-						ant.Button(tr("shot.copy"), ant.Size(ant.Small), ant.Primary(), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(false) }))
+						mgo.Box().Style(
+							s.Height(t.Space(7)), s.Padding(0, t.Space(1.5)),
+							s.Background(t.Accent),
+							s.Radius(t.Radius),
+							s.Align(s.Center), s.Justify(s.Center),
+						).OnClick(func() { ed.confirm(false) }).Children(func() {
+							mgo.Row().Style(s.Gap(t.Space(0.5)), s.Align(s.Center)).Children(func() {
+								ant.Icon(shotToolIcons["copy"], ant.IconSizeDIP(14), ant.IconColor(s.RGB(255, 255, 255)))
+								mgo.Text(tr("shot.copy")).Style(s.FontSize(12), s.TextColor(s.RGB(255, 255, 255)))
+							})
+						})
 					})
-					ant.Tooltip(tr("shot.save_tip"), func() {
-						ant.Button(tr("shot.save"), ant.Size(ant.Small), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(true) }))
-					})
-					ant.Tooltip(tr("shot.attach_tip"), func() {
-						ant.Button(tr("shot.attach"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.OnClick(ed.attach))
-					})
-					ant.Tooltip(tr("shot.pin_tip"), func() {
-						ant.Button(tr("shot.pin"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.AriaLabel(tr("shot.tool.pin")), ant.OnClick(ed.pinDesktop))
-					})
-					ant.Tooltip(tr("shot.cancel_tip"), func() {
-						ant.Button("✕", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.cancel")), ant.OnClick(ed.close))
-					})
+					iconBtn("save", tr("shot.save"), func() { ed.confirm(true) })
+					iconBtn("attach", tr("shot.attach"), ed.attach)
+					iconBtn("pin", tr("shot.pin"), ed.pinDesktop)
+					iconBtn("cancel", tr("shot.cancel"), ed.close)
 				})
 			})
 		})
@@ -1805,4 +1824,28 @@ var shotToolIcons = map[string]string{
 	"text":    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6 V5 h14 v1 M12 5 v14 M9 19 h6"/></svg>`,
 	"number":  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M10 9.5 a2 2 0 1 1 2 2 v3 M10 17 h4" stroke-linecap="round"/></svg>`,
 	"select":  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 v18 M3 12 h18 M12 3 l-3 3 M12 3 l3 3 M12 21 l-3 -3 M12 21 l3 -3 M3 12 l3 -3 M3 12 l3 3 M21 12 l-3 -3 M21 12 l-3 3"/></svg>`,
+	// 线宽档位：三段递增粗细的线条（视觉直观，替代误导性的数字 1/3/6）。
+	"width1": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12 h16"/></svg>`,
+	"width3": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M4 12 h16"/></svg>`,
+	"width6": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"><path d="M4 12 h16"/></svg>`,
+	// 撤销 / 重做：弯箭头。
+	"undo": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5 L3 10 l5 5"/><path d="M3 10 h11 a5 5 0 0 1 0 10 h-4"/></svg>`,
+	"redo": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5 l5 5 -5 5"/><path d="M21 10 h-11 a5 5 0 0 0 0 10 h4"/></svg>`,
+	// 完成动作。
+	"copy":   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8 V5 a1.5 1.5 0 0 0 -1.5 -1.5 H5 A1.5 1.5 0 0 0 3.5 5 v9.5 A1.5 1.5 0 0 0 5 16 h3"/></svg>`,
+	"save":   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3 h11 l5 5 v13 h-16 z"/><path d="M8 3 v5 h8 v-5 M8 21 v-8 h8 v8"/></svg>`,
+	"attach": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 v13 M12 16 l-4 -4 M12 16 l4 -4"/><path d="M4 21 h16"/></svg>`,
+	"pin":    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3 h6 l1 8 3 3 H5 l3 -3 z"/><path d="M12 14 v7"/></svg>`,
+	"cancel": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6 L18 18 M18 6 L6 18"/></svg>`,
+}
+
+// shotWidthLabel 返回线宽档位的文案 key（细 / 中 / 粗）。
+func shotWidthLabel(w float64) string {
+	switch w {
+	case 1:
+		return "shot.width.thin"
+	case 6:
+		return "shot.width.thick"
+	}
+	return "shot.width.medium"
 }
