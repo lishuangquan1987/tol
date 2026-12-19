@@ -4,6 +4,7 @@ package ui
 
 import (
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -260,6 +261,8 @@ type App struct {
 	ghBrowseErrR  error // 仅 UI 线程读写，语言切换后据此重译
 	ghProbes      []ghx.MirrorProbe
 	ghDownloading bool
+	ghAvatars     map[string]mgo.ImageSource // 头像 URL → 已解码位图（会话缓存）
+	ghAvatarMu    sync.Mutex
 
 	// 密码箱（桌面专属：全局加密文件 + 主口令）
 	vaultUnlocked bool           // 本次会话已解锁（主口令校验通过）
@@ -633,6 +636,7 @@ func NewApp(version string) *App {
 		ghDlRev:     mgo.NewSignal(0),
 		ghDownloads: map[string]string{},
 		ghRelOpen:   map[string]bool{},
+		ghAvatars:   map[string]mgo.ImageSource{},
 		ghBrowseMsg: mgo.NewSignal(""),
 		ghBrowseErr: mgo.NewSignal(""),
 

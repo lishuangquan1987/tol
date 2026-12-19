@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	mgo "github.com/egoist/mygo/ui"
+
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 )
@@ -61,6 +63,46 @@ func probeMirrors() []ghx.MirrorProbe {
 	}
 	wg.Wait()
 	return probes
+}
+
+// ghAvatarCache 缓存已下载的头像位图（键 = avatar URL），仅主线程读写。
+// 头像 40px 级别，一次搜索约 15 张，内存可忽略。
+
+// ghFetchAvatar 下载并解码头像 URL，返回可渲染的 ImageSource（带会话缓存）。
+// 失败返回 nil（调用方显示字母占位头像）。纯网络工作，可在后台调用。
+func (a *App) ghFetchAvatar(url string) mgo.ImageSource {
+	a.ghAvatarMu.Lock()
+	if src, ok := a.ghAvatars[url]; ok {
+		a.ghAvatarMu.Unlock()
+		return src
+	}
+	a.ghAvatarMu.Unlock()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	if err != nil {
+		return nil
+	}
+	src, derr := mgo.DecodeImage(data)
+	if derr != nil {
+		return nil
+	}
+	a.ghAvatarMu.Lock()
+	a.ghAvatars[url] = src
+	a.ghAvatarMu.Unlock()
+	return src
 }
 
 // ghAPIGet 通过 GitHub API 取 JSON：**竞速模式**——直连与全部镜像包装地址

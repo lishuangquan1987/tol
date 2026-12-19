@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
@@ -245,38 +246,86 @@ func uiButtonBaseRow(build func(), onClick func()) {
 	mgo.ButtonBase().Style(s.Width(s.Fill)).OnClick(onClick).Children(build)
 }
 
-// ghRepoNodeView 渲染一个仓库节点：头部行（点击折叠/展开）+ 展开时的
-// Releases 列表（每个 release 又是折叠的附件区）。
+// ghRepoNodeView 渲染一个仓库卡片（GitHub 搜索结果样式）：
+// 头像 + 仓库名 + 描述 + topics 标签 + 元数据行（语言 ● / star / 更新时间），
+// 整卡可点折叠展开 Releases（含加载圈 / 错误 Alert / 刷新）。
 func (a *App) ghRepoNodeView(ni int) {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	node := &a.ghTree[ni]
+	repo := node.Repo
 
-	// 头部即折叠按钮：箭头/加载圈 + star 数（Tag）+ 仓库名，整行可点；
-	// 已加载过时右侧给刷新图标按钮。
+	// 头像（桌面端后台拉取+会话缓存；失败显示首字母占位）
+	avatar := func() {
+		if !platform.IsDesktop() {
+			ant.Tag(strings.ToUpper(string(repo.FullName[0])))
+			return
+		}
+		mgo.Dynamic(func() {
+			src := a.ghFetchAvatar(repo.AvatarURL)
+			if src == nil {
+				ant.Tag(strings.ToUpper(string(repo.FullName[0])))
+				return
+			}
+			mgo.Image(func() mgo.ImageSource { return src }).Style(
+				s.Width(t.Space(6)), s.Height(t.Space(6)),
+				s.Radius(t.Space(1.5)),
+			)
+		})
+	}
+
+	// 元数据行：● 语言 · ★ star · 更新时间（GitHub 搜索结果样式）
+	metaLine := func() {
+		mgo.Row().Style(s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			if repo.Language != "" {
+				ant.Paragraph(fmt.Sprintf("● %s", repo.Language), ant.TextSecondary())
+			}
+			ant.Paragraph(fmt.Sprintf("★ %s", humanStars(repo.Stars)), ant.TextSecondary())
+			if age, ok := ghx.ComputeRelativeAge(repo.UpdatedAt, time.Now()); ok {
+				ant.Paragraph(relativeUpdated(lang, age), ant.TextSecondary())
+			}
+			if repo.Fork {
+				ant.Tag(tr("gh.fork"))
+			}
+		})
+	}
+
+	// 卡片头部（整卡可点折叠 / 展开）
 	uiButtonBaseRow(func() {
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Padding(t.Space(1), t.Space(2))).Children(func() {
-			switch {
-			case node.Loading:
-				ant.Spinner() // 转圈指示器（自带动画）
-			case node.Expanded:
-				ant.Icon(ant.Down, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.TextMuted))
-			default:
-				ant.Icon(ant.Right, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.TextMuted))
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Padding(t.Space(1), t.Space(2))).Children(func() {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+				avatar()
+				toggle := "▸ " + repo.FullName
+				if node.Expanded {
+					toggle = "▾ " + repo.FullName
+				}
+				ant.Paragraph(toggle, ant.TextStrong())
+				mgo.Box().Style(s.Grow(1))
+				if node.Releases != nil && !node.Loading {
+					ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Reload), ant.OnClick(func() {
+						a.ghToggleRepo(ni, true)
+					}))
+				}
+			})
+			if repo.Description != "" {
+				mgo.Row().Style(s.Width(s.Fill)).Children(func() {
+					ant.Paragraph(repo.Description, ant.TextSecondary())
+				})
 			}
-			ant.Tag(fmt.Sprintf("★ %s", humanStars(node.Repo.Stars)))
-			ant.Paragraph(node.Repo.FullName, ant.TextStrong())
-			mgo.Box().Style(s.Grow(1))
-			if node.Releases != nil && !node.Loading {
-				ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Reload), ant.OnClick(func() {
-					a.ghToggleRepo(ni, true)
-				}))
+			if len(repo.Topics) > 0 {
+				mgo.Row().Style(s.Gap(t.Space(1)), s.Wrap(true)).Children(func() {
+					for _, tp := range repo.Topics {
+						ant.Tag(tp)
+					}
+				})
 			}
+			metaLine()
 		})
 	}, func() { a.ghToggleRepo(ni, false) })
 
+	// 展开区：加载圈 / 错误 / release 折叠列表
 	if node.Err != "" {
 		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
 			ant.Alert(node.Err, ant.AlertType(ant.StatusError))
@@ -304,6 +353,20 @@ func (a *App) ghRepoNodeView(ni int) {
 			a.ghReleaseNodeView(ni, ri)
 		}
 	})
+}
+
+// relativeUpdated 把相对时间渲染成本地化文案。
+func relativeUpdated(lang i18n.Lang, age ghx.RelativeAge) string {
+	if age.Hours < 24 {
+		if age.Hours <= 1 {
+			return i18n.T(lang, "gh.updated_1h")
+		}
+		return i18n.T(lang, "gh.updated_nh", age.Hours)
+	}
+	if age.Days <= 1 {
+		return i18n.T(lang, "gh.updated_1d")
+	}
+	return i18n.T(lang, "gh.updated_nd", age.Days)
 }
 
 // ghReleaseNodeView 渲染一个 release 折叠节点：头部 + 展开时的附件列表。

@@ -6,20 +6,26 @@ package ghx
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 // RepoSummary 是搜索结果里的一个仓库。
 type RepoSummary struct {
-	FullName    string // owner/name
-	Description string
-	Stars       int
-	Language    string
-	HTMLURL     string
+	FullName    string   // owner/name
+	Description string   // 描述
+	Stars       int      // star 数
+	Language    string   // 主语言
+	HTMLURL     string   // 仓库主页
+	AvatarURL   string   // owner 头像
+	Topics      []string // 话题标签
+	UpdatedAt   string   // 最后更新时间（RFC3339）
+	Fork        bool     // 是否 fork
 }
 
 // Release 一次 release：标签、名称与附件清单。
@@ -40,11 +46,15 @@ type Asset struct {
 
 // apiRepo / apiRelease 是 GitHub REST API 的响应子集（只取需要的字段）。
 type apiRepo struct {
-	FullName    string `json:"full_name"`
-	Description string `json:"description"`
-	Stars       int    `json:"stargazers_count"`
-	Language    string `json:"language"`
-	HTMLURL     string `json:"html_url"`
+	FullName    string   `json:"full_name"`
+	Description string   `json:"description"`
+	Stars       int      `json:"stargazers_count"`
+	Language    string   `json:"language"`
+	HTMLURL     string   `json:"html_url"`
+	AvatarURL   string   `json:"owner.avatar_url"`
+	Topics      []string `json:"topics"`
+	UpdatedAt   string   `json:"updated_at"`
+	Fork        bool     `json:"fork"`
 }
 
 type apiRelease struct {
@@ -62,22 +72,57 @@ type apiRelease struct {
 // ParseRepoSearch 解析 GitHub 搜索 API（GET /search/repositories）的 JSON 响应。
 func ParseRepoSearch(body []byte) ([]RepoSummary, error) {
 	var resp struct {
-		Items []apiRepo `json:"items"`
+		Items []struct {
+			apiRepo
+			Owner struct {
+				AvatarURL string `json:"avatar_url"`
+			} `json:"owner"`
+		} `json:"items"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, i18n.E("err.ghx.search_parse", err)
 	}
 	out := make([]RepoSummary, 0, len(resp.Items))
 	for _, it := range resp.Items {
+		topics := it.Topics
+		if len(topics) > 6 {
+			topics = topics[:6]
+		}
 		out = append(out, RepoSummary{
 			FullName:    it.FullName,
 			Description: it.Description,
 			Stars:       it.Stars,
 			Language:    it.Language,
 			HTMLURL:     it.HTMLURL,
+			AvatarURL:   it.Owner.AvatarURL,
+			Topics:      topics,
+			UpdatedAt:   it.UpdatedAt,
+			Fork:        it.Fork,
 		})
 	}
 	return out, nil
+}
+
+// RelativeAge 是距今的相对时间（用于「x 天前更新」展示）。
+type RelativeAge struct {
+	Hours int // 距今小时数（向上取整）
+	Days  int // 距今天数（向上取整）
+}
+
+// ComputeRelativeAge 计算 RFC3339 时间距今的相对时间。
+func ComputeRelativeAge(rfc3339 string, now time.Time) (RelativeAge, bool) {
+	ts, err := time.Parse(time.RFC3339, rfc3339)
+	if err != nil {
+		return RelativeAge{}, false
+	}
+	d := now.Sub(ts)
+	if d < 0 {
+		d = 0
+	}
+	return RelativeAge{
+		Hours: int(math.Ceil(d.Hours())),
+		Days:  int(math.Ceil(d.Hours() / 24)),
+	}, true
 }
 
 // ParseReleases 解析 GET /repos/{owner}/{repo}/releases 的 JSON 响应。
