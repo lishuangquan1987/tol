@@ -84,6 +84,7 @@ type shotEditor struct {
 	detectRev   *mgo.Signal[int] // 探测结果变化，驱动画布重绘高亮
 	// 微信式光标：边缘 / 角变缩放形状，选区内变移动，其余十字。
 	cursorSig *mgo.Signal[s.CursorShape]
+	hoverSig  *mgo.Signal[[2]float64] // 指针位置变化：驱动 Cursor 函数式绑定重算
 	// 文字工具就地输入状态：textEditing 为 true 时在 textEditPos 处弹输入框
 	textEditPos [2]float64
 	// 覆盖层所在显示器的屏幕原点（DIP），用于把截图钉在原来的桌面位置
@@ -125,14 +126,9 @@ func (a *App) startShot() {
 		if restoreMain {
 			// 等主窗口真正从屏幕上消失再抓屏：Hide() 有 DWM 淡出动画，
 			// 固定 60ms 会抓到半透明残影（微信截图里出现半透明 TOL 的根因）。
-			deadline := time.Now().Add(400 * time.Millisecond)
-			for time.Now().Before(deadline) {
-				if a.mainWin == nil || !a.mainWin.IsVisible() {
-					break
-				}
-				time.Sleep(16 * time.Millisecond)
-			}
-			time.Sleep(30 * time.Millisecond) // 合成器收尾
+			// IsVisible 在淡出动画开始时就变 false，像素还要再合成约 200ms；
+			// 固定再等 220ms 确保 DWM 动画走完（微信同款等待量级）。
+			time.Sleep(220 * time.Millisecond)
 		}
 		// RGBA 快速路径：免 PNG 编解码往返（1920×1080 约 60–100ms），毫秒级唤起。
 		img, err := platform.CaptureScreenRGBAAt(target)
@@ -219,6 +215,7 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		editRev:     mgo.NewSignal(0),
 		detectRev:   mgo.NewSignal(0),
 		cursorSig:   mgo.NewSignal(s.CursorCrosshair),
+		hoverSig:    mgo.NewSignal([2]float64{-1, -1}),
 		dispX:       sd.X,
 		dispY:       sd.Y,
 	}
@@ -753,6 +750,9 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 
 func (ed *shotEditor) move(x, y float64, shift bool) {
 	ed.hoverX, ed.hoverY = x, y
+	if ed.hoverSig != nil {
+		ed.hoverSig.Set([2]float64{x, y}) // 触发 Cursor 函数式绑定重算
+	}
 	// 微信式光标：悬停边缘 / 角变缩放形状，选区内（移动工具）变移动，
 	// 其他位置保持十字；标注工具下始终十字便于精确定位。
 	ed.updateCursor(x, y)
@@ -1152,7 +1152,7 @@ func (ed *shotEditor) view() {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(0), s.Align(s.Center), s.Justify(s.Center), s.Wrap(false)).Children(func() {
 					mgo.Dynamic(func() {
 						_ = ed.optRev.Get()
-						toolBtn := func(id, icon, label string) {
+						toolBtn := func(id, label string) {
 							ant.Tooltip(label, func() {
 								opts := []ant.ControlOption{
 									ant.Size(ant.Small),
@@ -1165,17 +1165,20 @@ func (ed *shotEditor) view() {
 								} else {
 									opts = append(opts, ant.ButtonText())
 								}
-								ant.Button(icon, opts...)
+								// SVG 矢量图标：比 Unicode 字符清晰醒目（微信工具栏视觉）。
+								ant.Button("", append(opts, ant.InputSuffix(func() {
+									ant.Icon(shotToolIcons[id], ant.IconSizeDIP(16), ant.IconColor(t.Text))
+								}))...)
 							})
 						}
 						// 微信顺序：椭圆、矩形、箭头、画笔、马赛克、文字、序号、撤销。
-						toolBtn("ellipse", "○", tr("shot.tool.ellipse"))
-						toolBtn("rect", "□", tr("shot.tool.rect"))
-						toolBtn("arrow", "→", tr("shot.tool.arrow"))
-						toolBtn("pen", "✎", tr("shot.tool.pen"))
-						toolBtn("mosaic", "▦", tr("shot.tool.mosaic"))
-						toolBtn("text", "A", tr("shot.tool.text"))
-						toolBtn("number", "①", tr("shot.tool.number"))
+						toolBtn("ellipse", tr("shot.tool.ellipse"))
+						toolBtn("rect", tr("shot.tool.rect"))
+						toolBtn("arrow", tr("shot.tool.arrow"))
+						toolBtn("pen", tr("shot.tool.pen"))
+						toolBtn("mosaic", tr("shot.tool.mosaic"))
+						toolBtn("text", tr("shot.tool.text"))
+						toolBtn("number", tr("shot.tool.number"))
 						ant.Tooltip(tr("shot.tool.undo"), func() {
 							ant.Button("↶", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.tool.undo")), ant.OnClick(ed.undo))
 						})
@@ -1745,4 +1748,17 @@ func (ed *shotEditor) resizeEqual(x, y float64) {
 		ny1, ny2 = fy-nh, fy
 	}
 	ed.sel = [4]float64{nx1, ny1, nx2, ny2}
+}
+
+// shotToolIcons 是标注工具的 SVG 图标（stroke 风格，currentColor 跟随按钮文字色），
+// 替代 Unicode 字符——清晰醒目且与微信工具栏视觉对齐。
+var shotToolIcons = map[string]string{
+	"ellipse": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="12" rx="8.5" ry="7.5"/></svg>`,
+	"rect":    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="5.5" width="16" height="13" rx="1.5"/></svg>`,
+	"arrow":   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 L19 5 M19 5 h-8 M19 5 v8"/></svg>`,
+	"pen":     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 l1-4 L16 5 l3 3 L8 19 z"/><path d="M14.5 6.5 l3 3"/></svg>`,
+	"mosaic":  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>`,
+	"text":    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6 V5 h14 v1 M12 5 v14 M9 19 h6"/></svg>`,
+	"number":  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M10 9.5 a2 2 0 1 1 2 2 v3 M10 17 h4" stroke-linecap="round"/></svg>`,
+	"select":  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 v18 M3 12 h18 M12 3 l-3 3 M12 3 l3 3 M12 21 l-3 -3 M12 21 l3 -3 M3 12 l3 -3 M3 12 l3 3 M21 12 l-3 -3 M21 12 l-3 3"/></svg>`,
 }
