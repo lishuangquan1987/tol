@@ -48,13 +48,14 @@ func (a *App) hashPage() {
 				return
 			}
 			ant.Card(tr("hash.hash_result"), func() {
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 					for _, item := range a.hashItems {
 						item := item
-						// SHA-512 很长，允许换行不断布局；名称列固定宽度对齐（微信式表格感）。
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
-							mgo.Box().Style(s.Width(t.Space(11)), s.Align(s.Center)).Children(func() {
-								ant.Tag(item.Name)
+						// 算法名列固定宽度且不收缩（ant.Tag 在 flex 行里会被压缩
+						// 成「SH…」省略，因此改用 TextStrong 纯文本列，GitHub 同款）。
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Align(s.Center)).Children(func() {
+							mgo.Box().Style(s.Width(t.Space(14)), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+								ant.Paragraph(item.Name, ant.TextStrong())
 							})
 							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 								ant.Paragraph(item.Value)

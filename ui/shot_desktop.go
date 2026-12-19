@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	mygo "github.com/egoist/mygo"
@@ -88,6 +89,7 @@ type shotEditor struct {
 	detectLast    time.Time        // 上次探测触发时间（节流）
 	detectPending [2]int           // 节流期间记录的最后位置（探测完成后补测）
 	detectWarmed  bool             // UIA 已预热（首次 CoCreateInstance 较慢，提前后台完成）
+	detectMu      sync.Mutex       // 保护探测状态与 Signal 更新的跨线程互斥
 	// 微信式光标：边缘 / 角变缩放形状，选区内变移动，其余十字。
 	cursorSig *mgo.Signal[s.CursorShape]
 	hoverSig  *mgo.Signal[[2]float64] // 指针位置变化：驱动 Cursor 函数式绑定重算
@@ -365,6 +367,8 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 	if ed.detectRev == nil {
 		return
 	}
+	ed.detectMu.Lock()
+	defer ed.detectMu.Unlock()
 	// 覆盖层刚打开的第一次探测之前，先在后台预热 UIA（CoCreateInstance +
 	// provider 加载约 200–500ms，预热后后续探测 <30ms）——微信级响应的关键。
 	if !ed.detectWarmed {
@@ -373,7 +377,9 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 		go func(px, py int) {
 			platform.WarmupUIA()
 			rect, title, ok := platform.ControlRectAtPoint(px, py)
-			mygo.RunOnMain(func() {
+			// 信号只能在主线程写（mygo vet）：经 app.postUI（Window.Update）
+			// 回主线程更新；测试环境无主循环时由 postUI 的回退路径处理。
+			ed.app.postUI(func() {
 				ed.detectBusy = false
 				if ok && rect != ed.detectRect {
 					ed.detectRect, ed.detectTitle = rect, title
@@ -394,7 +400,9 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 	ed.detectPending = [2]int{}
 	go func(px, py int) {
 		rect, title, ok := platform.ControlRectAtPoint(px, py)
-		mygo.RunOnMain(func() {
+		// 信号只能在主线程写（mygo vet）：经 app.postUI 回主线程统一更新
+		// detectBusy / detectRect / detectRev；补测也在主线程侧发起。
+		ed.app.postUI(func() {
 			ed.detectBusy = false
 			if !ok {
 				if ed.detectRect.W != 0 {
@@ -410,7 +418,7 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 			// 探测完成后若期间积累了新位置，立刻补测（不丢最后一次移动）。
 			if p := ed.detectPending; p[0] != 0 || p[1] != 0 {
 				ed.detectPending = [2]int{}
-				ed.detectWindowAt(p[0], p[1])
+				go ed.detectWindowAt(p[0], p[1])
 			}
 		})
 	}(px, py)

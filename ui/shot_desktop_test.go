@@ -6,10 +6,12 @@ import (
 	"image"
 	"image/color"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 
+	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/shotx"
 )
 
@@ -508,4 +510,39 @@ func TestShotDragAnnotation(t *testing.T) {
 	if len(ed.anns) != 2 {
 		t.Fatalf("anns should remain, anns=%d", len(ed.anns))
 	}
+}
+
+func TestShotDetectFollowsMouse(t *testing.T) {
+	// 测试进程无 mygo 主循环：把 postUI 换成同步直执行，让异步探测链路
+	// 的主线程侧信号更新可以在单测里落地（生产路径不受影响）。
+	postUIHook = func(fn func()) { fn() }
+	t.Cleanup(func() { postUIHook = nil })
+
+	ed := newTestShotEditor(1920, 1080, 1920, 1080)
+	ed.detectRev = mgo.NewSignal(0)
+	ed.hasSel = false
+	// 模拟覆盖层打开时的初始探测（异步预热路径）
+	ed.detectWindowAt(660, 400)
+	// 异步探测 + postUI 回调需要时间；轮询等待结果（上限 2s）
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		if ed.detectRect.W > 0 {
+			break
+		}
+		// 预热路径完成后继续驱动（模拟鼠标移动）
+		ed.detectWindowAt(660, 400)
+	}
+	if ed.detectRect.W <= 0 {
+		t.Fatalf("detectRect never populated: busy=%v pending=%v", ed.detectBusy, ed.detectPending)
+	}
+	t.Logf("detectRect = %+v title=%q", ed.detectRect, ed.detectTitle)
+}
+func TestShotDetectDirectCall(t *testing.T) {
+	// 直接同步调用平台探测（不经异步链），验证平台层在测试进程内可用
+	rect, label, ok := platform.ControlRectAtPoint(660, 400)
+	if !ok {
+		t.Fatal("platform.ControlRectAtPoint failed in test process")
+	}
+	t.Logf("direct: %dx%d@(%d,%d) %q", rect.W, rect.H, rect.X, rect.Y, label)
 }
