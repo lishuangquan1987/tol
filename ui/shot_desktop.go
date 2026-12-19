@@ -79,9 +79,12 @@ type shotEditor struct {
 	pressWindowAt [2]float64
 	// 微信式窗口探测：未框选时悬停高亮光标下的应用窗口（物理像素矩形），
 	// 点击即把该窗口选为截图区域；鼠标移开自动取消。
-	detectRect  platform.Rect
-	detectTitle string
-	detectRev   *mgo.Signal[int] // 探测结果变化，驱动画布重绘高亮
+	detectRect    platform.Rect
+	detectTitle   string
+	detectRev     *mgo.Signal[int] // 探测结果变化，驱动画布重绘高亮
+	detectBusy    bool             // UIA 探测进行中（异步，只记录待测位置）
+	detectLast    time.Time        // 上次探测触发时间（节流）
+	detectPending [2]int           // 节流期间记录的最后位置（探测完成后补测）
 	// 微信式光标：边缘 / 角变缩放形状，选区内变移动，其余十字。
 	cursorSig *mgo.Signal[s.CursorShape]
 	hoverSig  *mgo.Signal[[2]float64] // 指针位置变化：驱动 Cursor 函数式绑定重算
@@ -352,21 +355,44 @@ func (ed *shotEditor) commitPendingText() {
 
 // detectWindowAt 在屏幕物理坐标点探测应用窗口，结果变化时更新高亮。
 // 未框选状态下才生效（微信式：一旦开始框选就不再跟随窗口）。
+// UIA 探测是跨进程 COM 调用（单次 20–150ms），必须异步 + 节流，
+// 否则鼠标每 16ms 一次 move 全量探测会把 UI 线程卡死——这正是
+// "移动到其他应用没有吸附效果"的根因（探测排队阻塞了渲染与事件）。
 func (ed *shotEditor) detectWindowAt(px, py int) {
 	if ed.detectRev == nil {
 		return
 	}
-	// 微信式控件级探测：UIA 优先（按钮 / 输入框 / 菜单项），失败回退窗口矩形。
-	rect, title, ok := platform.ControlRectAtPoint(px, py)
-	if ok && ed.detectRect == rect {
+	now := time.Now()
+	// 节流：上一次探测未完成或距上次触发 < 90ms 时只记录位置，由后台补测。
+	if ed.detectBusy || now.Sub(ed.detectLast) < 90*time.Millisecond {
+		ed.detectPending = [2]int{px, py}
 		return
 	}
-	if ok {
-		ed.detectRect, ed.detectTitle = rect, title
-	} else {
-		ed.detectRect, ed.detectTitle = platform.Rect{}, ""
-	}
-	ed.detectRev.Set(ed.detectRev.Get() + 1)
+	ed.detectLast = now
+	ed.detectBusy = true
+	ed.detectPending = [2]int{}
+	go func(px, py int) {
+		rect, title, ok := platform.ControlRectAtPoint(px, py)
+		mygo.RunOnMain(func() {
+			ed.detectBusy = false
+			if !ok {
+				if ed.detectRect.W != 0 {
+					ed.detectRect, ed.detectTitle = platform.Rect{}, ""
+					ed.detectRev.Set(ed.detectRev.Get() + 1)
+				}
+				return
+			}
+			if rect != ed.detectRect {
+				ed.detectRect, ed.detectTitle = rect, title
+				ed.detectRev.Set(ed.detectRev.Get() + 1)
+			}
+			// 探测完成后若期间积累了新位置，立刻补测（不丢最后一次移动）。
+			if p := ed.detectPending; p[0] != 0 || p[1] != 0 {
+				ed.detectPending = [2]int{}
+				ed.detectWindowAt(p[0], p[1])
+			}
+		})
+	}(px, py)
 }
 
 // selectDetectedWindow 把当前探测到的窗口矩形选为截图区域（微信式：悬停高亮 + 点击即选）。
@@ -577,14 +603,20 @@ func (ed *shotEditor) nudge(dx, dy float64) {
 
 // cursorShape 按悬停位置返回光标形状（微信式）。
 // 选区边缘 / 角点 → 对应缩放形状；选区内部（移动工具或未选标注工具）→ 移动；
-// 其他 → 十字。由 canvas 的 Cursor 函数式绑定在引擎读样式时求值。
+// 其他 → 十字。canvas 的 Cursor 绑定了本函数，读取 hoverSig 建立响应依赖：
+// 位置变化 → 引擎重算样式 → 系统光标同步。
 func (ed *shotEditor) cursorShape() s.CursorShape {
+	px, py := ed.hoverX, ed.hoverY
+	if ed.hoverSig != nil {
+		pos := ed.hoverSig.Get() // 响应依赖：位置变化触发光标重算
+		px, py = pos[0], pos[1]
+	}
 	if ed.hasSel && ed.dragging == 0 {
-		if mode := ed.resizeModeAt(ed.hoverX, ed.hoverY); mode != "" {
+		if mode := ed.resizeModeAt(px, py); mode != "" {
 			return resizeCursor(mode)
 		}
 		x1, y1, x2, y2 := ed.selRect()
-		if ed.hoverX > x1 && ed.hoverX < x2 && ed.hoverY > y1 && ed.hoverY < y2 && ed.tool == "select" {
+		if px > x1 && px < x2 && py > y1 && py < y2 && ed.tool == "select" {
 			return s.CursorMove
 		}
 	}
@@ -594,7 +626,14 @@ func (ed *shotEditor) cursorShape() s.CursorShape {
 // updateCursor 在指针移动时同步 Win32 光标（覆盖层是自绘窗口，
 // 系统不会发 WM_SETCURSOR），与样式层 cursorShape 双保险。
 func (ed *shotEditor) updateCursor(x, y float64) {
-	switch ed.cursorShape() {
+	if ed.hoverSig != nil {
+		ed.hoverSig.Set([2]float64{x, y}) // 同步位置供响应式求值
+	}
+	shape := ed.cursorShape()
+	if ed.cursorSig != nil && ed.cursorSig.Peek() != shape {
+		ed.cursorSig.Set(shape) // 样式层 Signal 绑定：引擎下一帧同步系统光标
+	}
+	switch shape {
 	case s.CursorMove:
 		platform.SetCursorShape("move")
 	case s.CursorResizeNWSE:
@@ -938,7 +977,7 @@ func (ed *shotEditor) view() {
 	root.Children(func() {
 		// 画布铺满整个覆盖层（图像按 1:1 物理像素显示），工具栏浮在上方；
 		// 光标形状随悬停位置变化（微信式：边缘缩放 / 选区移动 / 其他十字）。
-		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Cursor(func() s.CursorShape { return ed.cursorShape() }))
+		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Cursor(ed.cursorSig))
 		canvas.Draw(func(p *mgo.Painter, r mgo.Rect) {
 			_ = ed.rev.Peek()
 			if ed.detectRev != nil {

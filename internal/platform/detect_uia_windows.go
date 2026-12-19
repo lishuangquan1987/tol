@@ -71,12 +71,13 @@ func uiaEnsure() bool {
 	if uiaInit {
 		return uiaPtr != nil
 	}
+	// UIA 可从任意单元调用（CUIAutomation 注册 free-threaded），
+	// 但每个线程首次使用前必须初始化 COM。
+	_ = coInitThread()
 	uiaInit = true
 	// COM 可能已被宿主初始化为其他单元模型：RPC_E_CHANGED_MODE 也算可用。
-	if hr, _, _ := procCoInitializeEx.Call(0, coinitApartment); hr < 0 {
-		if hr != 0x80010106 { // RPC_E_CHANGED_MODE
-			return false
-		}
+	if hr := coInitThread(); hr != 0 {
+		return false
 	}
 	clsid := guidFromString(clsidCUIAutomation)
 	iid := guidFromString(iidIUIAutomation)
@@ -337,4 +338,14 @@ func ControlRectAtPoint(x, y int) (Rect, string, bool) {
 		label = windowTitle(hwnd)
 	}
 	return rect, label, true
+}
+
+// coInitThread 为当前线程初始化 COM（每线程一次；线程退出自动清理）。
+// 返回 0 表示成功（含 RPC_E_CHANGED_MODE——宿主已用别的模型初始化）。
+func coInitThread() uintptr {
+	hr, _, _ := procCoInitializeEx.Call(0, coinitApartment)
+	if hr < 0 && hr != 0x80010106 {
+		return hr
+	}
+	return 0
 }
