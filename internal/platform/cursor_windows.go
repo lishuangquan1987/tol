@@ -1,13 +1,13 @@
-﻿//go:build windows
+//go:build windows
 
 package platform
 
 import "syscall"
 
 var (
-	user32Cursor = syscall.NewLazyDLL("user32.dll")
-	procLoadCursorW   = user32Cursor.NewProc("LoadCursorW")
-	procSetCursor     = user32Cursor.NewProc("SetCursor")
+	user32Cursor    = syscall.NewLazyDLL("user32.dll")
+	procLoadCursorW = user32Cursor.NewProc("LoadCursorW")
+	procSetCursor   = user32Cursor.NewProc("SetCursor")
 )
 
 // IDC_* 光标资源常量。
