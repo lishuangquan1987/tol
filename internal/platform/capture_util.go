@@ -34,6 +34,20 @@ func captureFile(run func(out string) error) ([]byte, error) {
 	return data, nil
 }
 
+// decodePNGRGBA 把 PNG 字节解码为 RGBA 图像（平台无关，供 RGBA 快速路径复用）。
+func decodePNGRGBA(data []byte) (*image.RGBA, error) {
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if rgba, ok := img.(*image.RGBA); ok {
+		return rgba, nil
+	}
+	out := image.NewRGBA(img.Bounds())
+	draw.Draw(out, out.Bounds(), img, img.Bounds().Min, draw.Src)
+	return out, nil
+}
+
 // physicalRect 把显示器 DIP 矩形换算成物理像素矩形（非整数缩放按四舍五入对齐）。
 func physicalRect(t DisplayTarget) image.Rectangle {
 	scale := t.Scale

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	"image/png"
 	"math"
 	"path/filepath"
@@ -74,6 +75,13 @@ type shotEditor struct {
 	barW    float64
 	// 本次框选是否从“无选区”开始：用于实现单击空白处直接退出截图
 	pressFresh bool
+	// 窗口选择：按下时所在探测窗口的位置；松开未拖动则选中该窗口（微信式）。
+	pressWindowAt [2]float64
+	// 微信式窗口探测：未框选时悬停高亮光标下的应用窗口（物理像素矩形），
+	// 点击即把该窗口选为截图区域；鼠标移开自动取消。
+	detectRect  platform.Rect
+	detectTitle string
+	detectRev   *mgo.Signal[int] // 探测结果变化，驱动画布重绘高亮
 	// 文字工具就地输入状态：textEditing 为 true 时在 textEditPos 处弹输入框
 	textEditPos [2]float64
 	// 覆盖层所在显示器的屏幕原点（DIP），用于把截图钉在原来的桌面位置
@@ -113,9 +121,22 @@ func (a *App) startShot() {
 	go func() {
 		if restoreMain {
 			// 等合成器把主窗口隐藏绘制完再抓屏。
-			time.Sleep(120 * time.Millisecond)
+			time.Sleep(60 * time.Millisecond)
 		}
-		data, err := platform.CaptureScreenAt(target)
+		// RGBA 快速路径：免 PNG 编解码往返（1920×1080 约 60–100ms），毫秒级唤起。
+		img, err := platform.CaptureScreenRGBAAt(target)
+		if err != nil {
+			// RGBA 路径不可用时退回 PNG 管线（macOS / Linux / 旧后端）。
+			var data []byte
+			var decoded image.Image
+			if data, err = platform.CaptureScreenAt(target); err == nil {
+				if decoded, err = png.Decode(bytes.NewReader(data)); err == nil {
+					rgba := image.NewRGBA(decoded.Bounds())
+					draw.Draw(rgba, rgba.Bounds(), decoded, decoded.Bounds().Min, draw.Src)
+					img = rgba
+				}
+			}
+		}
 		if err != nil {
 			mygo.RunOnMain(func() {
 				a.shotOpen = false
@@ -130,15 +151,6 @@ func (a *App) startShot() {
 				default:
 					a.shotErr.Set(a.t("shot.capture_failed", err))
 				}
-			})
-			return
-		}
-		img, err := png.Decode(bytes.NewReader(data))
-		if err != nil {
-			mygo.RunOnMain(func() {
-				a.shotOpen = false
-				a.restoreMainAfterShot(restoreMain)
-				a.shotErr.Set(a.t("shot.capture_failed", err))
 			})
 			return
 		}
@@ -194,11 +206,12 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		text:        mgo.NewSignal(""),
 		textEditing: mgo.NewSignal(false),
 		editRev:     mgo.NewSignal(0),
+		detectRev:   mgo.NewSignal(0),
 		dispX:       sd.X,
 		dispY:       sd.Y,
 	}
 	// 覆盖层刚出现时还没有指针移动事件：用当前光标位置初始化悬停点，
-	// 让放大镜和十字辅助线立即出现在鼠标处（微信式体验）。
+	// 让放大镜和窗口探测高亮立即出现在鼠标处（微信式体验）。
 	if cursor := mygo.Screen.CursorScreenPoint(); cursor.X >= sd.X && cursor.Y >= sd.Y {
 		relX := float64(cursor.X - sd.X)
 		relY := float64(cursor.Y - sd.Y)
@@ -206,6 +219,8 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 			ed.hoverX = relX * scaleX
 			ed.hoverY = relY * scaleY
 		}
+		// 初始窗口探测：覆盖层出现即高亮光标下的应用窗口。
+		ed.detectWindowAt(int(float64(cursor.X)*scaleX), int(float64(cursor.Y)*scaleY))
 	}
 	ed.bm = mgo.NewBitmap(img)
 	pos := mygo.Point{X: sd.X, Y: sd.Y}
@@ -318,6 +333,42 @@ func (ed *shotEditor) commitPendingText() {
 	if ed.textEditing != nil && ed.textEditing.Get() {
 		ed.commitText()
 	}
+}
+
+// detectWindowAt 在屏幕物理坐标点探测应用窗口，结果变化时更新高亮。
+// 未框选状态下才生效（微信式：一旦开始框选就不再跟随窗口）。
+func (ed *shotEditor) detectWindowAt(px, py int) {
+	if ed.detectRev == nil {
+		return
+	}
+	rect, title, ok := platform.WindowRectAtPoint(px, py)
+	if ok && ed.detectRect == rect {
+		return
+	}
+	if ok {
+		ed.detectRect, ed.detectTitle = rect, title
+	} else {
+		ed.detectRect, ed.detectTitle = platform.Rect{}, ""
+	}
+	ed.detectRev.Set(ed.detectRev.Get() + 1)
+}
+
+// selectDetectedWindow 把当前探测到的窗口矩形选为截图区域（微信式：悬停高亮 + 点击即选）。
+func (ed *shotEditor) selectDetectedWindow() {
+	if ed.detectRect.W <= 0 {
+		return
+	}
+	r := ed.detectRect
+	ed.sel = [4]float64{float64(r.X), float64(r.Y), float64(r.X + r.W), float64(r.Y + r.H)}
+	ed.snapSel()
+	if !ed.hasSel {
+		ed.sel = [4]float64{float64(r.X), float64(r.Y), float64(r.X + r.W), float64(r.Y + r.H)}
+		ed.hasSel = true
+	}
+	ed.detectRect, ed.detectTitle = platform.Rect{}, ""
+	ed.detectRev.Set(ed.detectRev.Get() + 1)
+	ed.refreshBar()
+	ed.redraw()
 }
 
 // cancelText 关闭就地输入框，丢弃未落下的草稿。
@@ -618,6 +669,14 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 		}
 		return
 	}
+	// 微信式窗口选择：悬停高亮窗口后单击即把该窗口选为截图区域；
+	// 按住拖动仍走手动框选（用户意图明确时不抢操作）。
+	if ed.detectRect.W > 0 && ed.text.Get() == "" && ed.dragging == 0 && !ed.hasSel {
+		// 记录按下位置，松开时若没有拖动则选中窗口；拖动了则保留 beginSelect。
+		ed.pressWindowAt = [2]float64{x, y}
+	} else {
+		ed.pressWindowAt = [2]float64{}
+	}
 	ed.pressFresh = true
 	ed.beginSelect(x, y)
 }
@@ -627,6 +686,8 @@ func (ed *shotEditor) move(x, y float64, shift bool) {
 	switch ed.dragging {
 	case 0:
 		if !ed.hasSel {
+			// 微信式窗口探测：未框选时悬停高亮光标下的应用窗口。
+			ed.detectWindowAt(int(x), int(y))
 			ed.redraw()
 		}
 	case 1:
@@ -679,12 +740,25 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 		ed.sel[2], ed.sel[3] = x, y
 		ed.dragging = 0
 		ed.snapSel()
-		if !ed.hasSel && ed.pressFresh {
-			// 微信式交互：还没框选就单击（没有拖动）直接退出截图。
+		if !ed.hasSel {
+			// 单击（没有拖动）：有探测窗口则选中该窗口（微信式），否则退出截图。
 			ed.pressFresh = false
+			if ed.pressWindowAt[0] != 0 || ed.pressWindowAt[1] != 0 {
+				if ed.detectRect.W > 0 {
+					ed.selectDetectedWindow()
+					return
+				}
+				// 按下时有窗口但松开时探测已失效（鼠标没动过则仍在）：重新按按下点探测。
+				if rect, _, ok := platform.WindowRectAtPoint(int(ed.pressWindowAt[0]), int(ed.pressWindowAt[1])); ok {
+					ed.detectRect = rect
+					ed.selectDetectedWindow()
+					return
+				}
+			}
 			ed.close()
 			return
 		}
+		ed.pressWindowAt = [2]float64{}
 		ed.pressFresh = false
 		ed.refreshBar()
 		ed.redraw()
@@ -779,10 +853,14 @@ func (ed *shotEditor) view() {
 
 	root := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(18, 18, 18)))
 	root.Children(func() {
-		// 画布铺满整个覆盖层（图像按 1:1 物理像素显示），工具栏浮在上方。
-		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)))
+		// 画布铺满整个覆盖层（图像按 1:1 物理像素显示），工具栏浮在上方；
+		// 微信式十字光标便于精确框选。
+		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Cursor(s.CursorCrosshair))
 		canvas.Draw(func(p *mgo.Painter, r mgo.Rect) {
 			_ = ed.rev.Peek()
+			if ed.detectRev != nil {
+				_ = ed.detectRev.Peek() // 窗口探测高亮变化时重绘
+			}
 			p.Image(ed.bm, r, mgo.FillBox)
 			scale := float32(ed.scaleX)
 			if scale <= 0 {
@@ -835,6 +913,21 @@ func (ed *shotEditor) view() {
 				guide := s.RGBA(255, 255, 255, 0.55)
 				p.Fill(mgo.Rect{X: hx, Y: r.Y, W: 1, H: r.H}, guide, 0)
 				p.Fill(mgo.Rect{X: r.X, Y: hy, W: r.W, H: 1}, guide, 0)
+			}
+			// 微信式窗口探测高亮：未框选时悬停的应用窗口亮起、其余暗化，边框醒目。
+			if !ed.hasSel && ed.dragging == 0 {
+				dr := ed.detectRect
+				if dr.W > 0 {
+					dx1, dy1 := pos(float64(dr.X), float64(dr.Y))
+					dx2, dy2 := pos(float64(dr.X+dr.W), float64(dr.Y+dr.H))
+					// 四块暗化蒙版把窗口区域外遮住（与选区蒙版同色但更浅）。
+					mask := s.RGBA(0, 0, 0, 0.35)
+					p.Fill(mgo.Rect{X: r.X, Y: r.Y, W: r.W, H: dy1 - r.Y}, mask, 0)
+					p.Fill(mgo.Rect{X: r.X, Y: dy2, W: r.W, H: r.Y + r.H - dy2}, mask, 0)
+					p.Fill(mgo.Rect{X: r.X, Y: dy1, W: dx1 - r.X, H: dy2 - dy1}, mask, 0)
+					p.Fill(mgo.Rect{X: dx2, Y: dy1, W: r.X + r.W - dx2, H: dy2 - dy1}, mask, 0)
+					p.Border(mgo.Rect{X: dx1, Y: dy1, W: dx2 - dx1, H: dy2 - dy1}, s.RGB(255, 255, 255), 2, 0)
+				}
 			}
 			draw := func(an shotx.Annotation) {
 				col := shotxColor(an.Color)

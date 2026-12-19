@@ -67,6 +67,27 @@ const (
 // CaptureScreen 抓取主屏并返回 PNG 字节（Windows 实现为光标所在显示器的物理像素画面）。
 func CaptureScreen() ([]byte, error) { return CaptureScreenAt(DisplayTarget{}) }
 
+// CaptureScreenRGBAAt 抓取光标所在显示器并直接返回图像：跳过 PNG 编码 / 解码往返
+// （1920×1080 下编解码合计约 60–100ms），微信级毫秒唤起的关键路径。
+func CaptureScreenRGBAAt(t DisplayTarget) (*image.RGBA, error) {
+	var pt winPoint
+	if r, _, err := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); r == 0 {
+		return nil, fmt.Errorf("GetCursorPos failed: %v", err)
+	}
+	rc := winRect{Left: pt.X, Top: pt.Y, Right: pt.X + 1, Bottom: pt.Y + 1}
+	hmon, _, err := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&rc)), monitorDefaultToNearest)
+	if hmon == 0 {
+		return nil, fmt.Errorf("MonitorFromRect failed: %v", err)
+	}
+	var mi monitorInfoEx
+	mi.Size = uint32(unsafe.Sizeof(mi))
+	if r, _, err := procGetMonitorInfoW.Call(hmon, uintptr(unsafe.Pointer(&mi))); r == 0 {
+		return nil, fmt.Errorf("GetMonitorInfoW failed: %v", err)
+	}
+	return grabRect(int(mi.Monitor.Left), int(mi.Monitor.Top),
+		int(mi.Monitor.Right-mi.Monitor.Left), int(mi.Monitor.Bottom-mi.Monitor.Top))
+}
+
 // CaptureScreenAt 抓取光标所在显示器。Windows 下用 GDI BitBlt 直接读屏幕 DC：
 // 进程已由 MyGo 设为 Per-Monitor DPI Aware，显示器矩形与位图均为物理像素，
 // 无需启动外部进程，也没有 PowerShell 窗口闪烁与启动延迟。
