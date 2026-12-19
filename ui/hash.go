@@ -51,9 +51,11 @@ func (a *App) hashPage() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 					for _, item := range a.hashItems {
 						item := item
-						// SHA-512 很长，允许换行不断布局
+						// SHA-512 很长，允许换行不断布局；名称列固定宽度对齐（微信式表格感）。
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
-							ant.Tag(item.Name)
+							mgo.Box().Style(s.Width(t.Space(11)), s.Align(s.Center)).Children(func() {
+								ant.Tag(item.Name)
+							})
 							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 								ant.Paragraph(item.Value)
 							})
