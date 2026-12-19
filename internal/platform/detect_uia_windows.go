@@ -218,9 +218,10 @@ func uiaIntProp(elem unsafe.Pointer, index int) int32 {
 // 子元素与父面积差 < 8% 视为等大容器，不再深入（避免选到与父等大的装饰层）。
 func uiaDescend(root unsafe.Pointer, px, py int, maxArea int) (elem unsafe.Pointer, rect Rect, label string) {
 	const minCtlSide = 12
+	const maxDepth = 2 // 微信吸附层级：窗口 → 主要子面板，不下钻到控件级碎片
 	cur := root
 	curRect := uiaBoundingRect(cur)
-	for depth := 0; depth < 24 && cur != nil; depth++ {
+	for depth := 0; depth < maxDepth && cur != nil; depth++ {
 		if uiaWalker == nil {
 			break
 		}
@@ -239,7 +240,7 @@ func uiaDescend(root unsafe.Pointer, px, py int, maxArea int) (elem unsafe.Point
 				a := cr.W * cr.H
 				// 过小的碎片（图标遮罩、1px 分隔层）不吸附。
 				if cr.W >= minCtlSide && cr.H >= minCtlSide &&
-					a < maxArea && (best == nil || a < bestArea) {
+					a < maxArea && a*100 >= maxArea*8 && (best == nil || a < bestArea) {
 					best, bestRect, bestArea = child, cr, a
 				}
 			}

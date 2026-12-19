@@ -1152,23 +1152,29 @@ func (ed *shotEditor) view() {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(0), s.Align(s.Center), s.Justify(s.Center), s.Wrap(false)).Children(func() {
 					mgo.Dynamic(func() {
 						_ = ed.optRev.Get()
+						// 微信式图标按钮：Box + SVG Icon + OnClick（Button 的 InputSuffix
+						// 只对 TextInput 生效，空文本 Button 会把图标裁成空白）。
 						toolBtn := func(id, label string) {
 							ant.Tooltip(label, func() {
-								opts := []ant.ControlOption{
-									ant.Size(ant.Small),
-									ant.ButtonAutoInsertSpace(false),
-									ant.AriaLabel(label),
-									ant.OnClick(func() { ed.setTool(id) }),
+								active := ed.tool == id
+								bg := s.Transparent
+								if active {
+									bg = t.Accent
 								}
-								if ed.tool == id {
-									opts = append(opts, ant.Primary())
-								} else {
-									opts = append(opts, ant.ButtonText())
-								}
-								// SVG 矢量图标：比 Unicode 字符清晰醒目（微信工具栏视觉）。
-								ant.Button("", append(opts, ant.InputSuffix(func() {
-									ant.Icon(shotToolIcons[id], ant.IconSizeDIP(16), ant.IconColor(t.Text))
-								}))...)
+								mgo.Box().Style(
+									s.Width(t.Space(7)), s.Height(t.Space(7)),
+									s.Background(bg),
+									s.Radius(t.Radius),
+									s.Align(s.Center), s.Justify(s.Center),
+									s.Hover(s.Background(t.Accent)),
+									s.AriaLabel(label),
+								).OnClick(func() { ed.setTool(id) }).Children(func() {
+									icoColor := t.Text
+									if active {
+										icoColor = s.RGB(255, 255, 255)
+									}
+									ant.Icon(shotToolIcons[id], ant.IconSizeDIP(16), ant.IconColor(icoColor))
+								})
 							})
 						}
 						// 微信顺序：椭圆、矩形、箭头、画笔、马赛克、文字、序号、撤销。
