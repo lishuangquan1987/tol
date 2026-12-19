@@ -34,6 +34,11 @@ func captureFile(run func(out string) error) ([]byte, error) {
 	return data, nil
 }
 
+// Rect 是屏幕物理像素矩形（窗口探测 / 裁剪 / 吸图共用）。
+type Rect struct {
+	X, Y, W, H int
+}
+
 // decodePNGRGBA 把 PNG 字节解码为 RGBA 图像（平台无关，供 RGBA 快速路径复用）。
 func decodePNGRGBA(data []byte) (*image.RGBA, error) {
 	img, err := png.Decode(bytes.NewReader(data))

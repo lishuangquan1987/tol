@@ -48,11 +48,6 @@ func isOwnWindow(hwnd uintptr) bool {
 	return pid != 0 && pid == currentPID
 }
 
-// Rect 是屏幕物理像素矩形（与窗口探测 / 裁剪共用）。
-type Rect struct {
-	X, Y, W, H int
-}
-
 // windowFromPoint 调用 WindowFromPoint。POINT 参数按值传递（8 字节打包进一个
 // uintptr 槽位，小端 X 在低 32 位）；传指针会得到 hwnd=0（ABI 不匹配）。
 func windowFromPoint(pt winPoint) uintptr {
