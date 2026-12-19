@@ -236,6 +236,15 @@ func (a *App) ghPageView() {
 	})
 }
 
+// uiButtonBaseRow 把已构建的行包进可点击容器（mgo.ButtonBase），整行响应
+// 点击并带焦点/无障碍语义（与 ant.Collapse 头部同款做法）；onClick 在用户
+// 点击该行时触发。
+// uiButtonBaseRow 把一行的构建函数包进可点击容器（mgo.ButtonBase），整行
+// 响应点击并带焦点/无障碍语义（与 ant.Collapse 头部同款做法）。
+func uiButtonBaseRow(build func(), onClick func()) {
+	mgo.ButtonBase().Style(s.Width(s.Fill)).OnClick(onClick).Children(build)
+}
+
 // ghRepoNodeView 渲染一个仓库节点：头部行（点击折叠/展开）+ 展开时的
 // Releases 列表（每个 release 又是折叠的附件区）。
 func (a *App) ghRepoNodeView(ni int) {
@@ -245,49 +254,51 @@ func (a *App) ghRepoNodeView(ni int) {
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	node := &a.ghTree[ni]
 
-	// 头部：★star 仓库名 + 描述 + 展开/刷新
-	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-		mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			arrow := "▸"
-			if node.Expanded {
-				arrow = "▾"
+	// 头部即折叠按钮：箭头图标 + star 数（Tag）+ 仓库名，整行可点；
+	// 已加载过时右侧给刷新图标按钮。
+	uiButtonBaseRow(func() {
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Padding(t.Space(1), t.Space(2))).Children(func() {
+			if node.Loading {
+				ant.Icon(ant.IconLoading, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.Accent))
+			} else if node.Expanded {
+				ant.Icon(ant.Down, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.TextMuted))
+			} else {
+				ant.Icon(ant.Right, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.TextMuted))
 			}
-			ant.Paragraph(fmt.Sprintf("%s ★%d  %s", arrow, node.Repo.Stars, node.Repo.FullName), ant.TextStrong())
-			if node.Repo.Description != "" {
-				ant.Paragraph(node.Repo.Description, ant.TextSecondary())
+			ant.Tag(fmt.Sprintf("★ %s", humanStars(node.Repo.Stars)))
+			ant.Paragraph(node.Repo.FullName, ant.TextStrong())
+			mgo.Box().Style(s.Grow(1))
+			if node.Releases != nil && !node.Loading {
+				ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Reload), ant.OnClick(func() {
+					a.ghToggleRepo(ni, true)
+				}))
 			}
 		})
-		if node.Releases != nil {
-			// 已获取过：给刷新按钮（强制重取）
-			ant.Button(tr("gh.refresh"), ant.ButtonText(), ant.OnClick(func() { a.ghToggleRepo(ni, true) }))
-		}
-	})
-	// 头部点击整行折叠 / 展开（展开时首次拉取）
-	mgo.Box().Style(s.Width(s.Fill)).Children(func() {
-		ant.Button(tr("gh.toggle_expand", map[bool]string{true: tr("gh.collapse"), false: tr("gh.expand")}[node.Expanded]), ant.ButtonText(), ant.OnClick(func() {
-			a.ghToggleRepo(ni, false)
-		}))
-	})
+	}, func() { a.ghToggleRepo(ni, false) })
 
-	// 展开区：加载中 / 错误 / release 折叠列表
-	if !node.Expanded {
+	if node.Err != "" {
+		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
+			ant.Alert(node.Err, ant.AlertType(ant.StatusError))
+		})
+	}
+	if node.Loading && node.Expanded {
+		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
+			ant.Paragraph(tr("gh.loading_releases", node.Repo.FullName), ant.TextSecondary())
+		})
 		return
 	}
-	mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Padding(0, 0, 0, t.Space(4))).Children(func() {
-		switch {
-		case node.Loading:
-			ant.Paragraph(tr("gh.loading_releases", node.Repo.FullName), ant.TextSecondary())
-			return
-		case node.Err != "":
-			ant.Alert(node.Err, ant.AlertType(ant.StatusError))
-			return
-		case node.Releases == nil:
-			ant.Paragraph(tr("gh.loading_releases", node.Repo.FullName), ant.TextSecondary())
-			return
-		case len(node.Releases) == 0:
+
+	// 展开区：release 折叠列表
+	if !node.Expanded || node.Releases == nil {
+		return
+	}
+	if len(node.Releases) == 0 {
+		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
 			ant.Paragraph(tr("gh.no_releases", node.Repo.FullName), ant.TextSecondary())
-			return
-		}
+		})
+		return
+	}
+	mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
 		for ri := range node.Releases {
 			a.ghReleaseNodeView(ni, ri)
 		}
@@ -295,6 +306,7 @@ func (a *App) ghRepoNodeView(ni int) {
 }
 
 // ghReleaseNodeView 渲染一个 release 折叠节点：头部 + 展开时的附件列表。
+// 附件按「安装包优先、校验/元数据折叠」分组，安装包再按平台归类。
 func (a *App) ghReleaseNodeView(ni, ri int) {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -302,67 +314,137 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	node := &a.ghTree[ni]
 	rel := node.Releases[ri]
-	relOpen := a.ghRelExpanded(ni, ri)
-	relKey := fmt.Sprintf("%d/%s", ni, rel.TagName)
+	relOpen := a.ghRelOpen[ghRelKey(ni, ri)]
 
+	// 名称与标签去重：name 与 tag 相同只显示一处
 	name := rel.Name
-	if name == "" {
-		name = rel.TagName
+	if name == "" || name == rel.TagName {
+		name = ""
 	}
 	tag := rel.TagName
 	if rel.Prerelease {
 		tag += " · pre"
 	}
-	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-		arrow := "▸"
-		if relOpen {
-			arrow = "▾"
-		}
-		ant.Button(arrow+" "+tag, ant.ButtonText(), ant.OnClick(func() { a.ghToggleRelease(ni, ri) }))
-		ant.Paragraph(name)
-		if len(rel.Assets) > 0 {
-			ant.Tag(tr("gh.asset_count", len(rel.Assets)))
-		}
-		// 刷新单个 release（强制重取 assets）
-		if relOpen {
-			ant.Button(tr("gh.refresh"), ant.ButtonText(), ant.OnClick(func() { a.ghRefreshRelease(ni, ri) }))
-		}
-	})
-	_ = relKey
+	// 头部即折叠按钮：箭头图标 + tag + 名称 + 附件数 Tag，整行可点
+	uiButtonBaseRow(func() {
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Padding(t.Space(1), t.Space(2))).Children(func() {
+			if relOpen {
+				ant.Icon(ant.Down, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.TextMuted))
+			} else {
+				ant.Icon(ant.Right, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.TextMuted))
+			}
+			ant.Tag(tag)
+			if name != "" {
+				ant.Paragraph(name)
+			}
+			if len(rel.Assets) > 0 {
+				ant.Tag(tr("gh.asset_count", len(rel.Assets)))
+			}
+			mgo.Box().Style(s.Grow(1))
+			if relOpen {
+				ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Reload), ant.OnClick(func() {
+					a.ghRefreshRelease(ni, ri)
+				}))
+			}
+		})
+	}, func() { a.ghToggleRelease(ni, ri) })
+
 	if !relOpen {
 		return
 	}
 	// 附件列表（release 数据已内嵌 assets，无需二次请求）
 	if len(rel.Assets) == 0 {
-		ant.Paragraph(tr("gh.no_assets"), ant.TextSecondary())
+		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
+			ant.Paragraph(tr("gh.no_assets"), ant.TextSecondary())
+		})
 		return
 	}
-	mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
-		for ai, asset := range rel.Assets {
-			key := ghAssetKey(ni, rel.TagName, asset.Name)
-			asset := asset
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-				mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-					ant.Paragraph(asset.Line())
-					if st, ok := a.ghDownloads[key]; ok {
+	installs, others := ghSplitAssets(rel.Assets)
+	renderRows := func(title string, list []ghAssetHit, indent s.Attr) {
+		if len(list) == 0 {
+			return
+		}
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1)), indent).Children(func() {
+			if title != "" {
+				ant.Paragraph(title, ant.TextStrong())
+			}
+			for _, hit := range list {
+				ai := hit.Index
+				asset := hit.Asset
+				key := ghAssetKey(ni, rel.TagName, asset.Name)
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
+					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ant.Paragraph(asset.Name)
+					})
+					ant.Tag(ghx.HumanSize(asset.Size))
+					// 状态位：固定宽度避免进度变化时行跳动
+					mgo.Box().Style(s.Width(t.Space(16))).Children(func() {
+						st, has := a.ghDownloads[key]
+						if !has {
+							return
+						}
 						switch {
 						case strings.HasPrefix(st, "running:"):
-							ant.Paragraph(tr("gh.dl_progress_pct", strings.TrimPrefix(st, "running:")), ant.TextSecondary())
+							ant.Tag(tr("gh.dl_progress_pct", strings.TrimPrefix(st, "running:")))
 						case strings.HasPrefix(st, "done:"):
-							ant.Paragraph(tr("gh.dl_done_short", strings.TrimPrefix(st, "done:")), ant.TextSecondary())
+							ant.Icon(ant.Check, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.Success))
 						case st == "failed":
-							ant.Paragraph(tr("gh.dl_failed_retry"), ant.TextSecondary())
+							ant.Tag(tr("gh.dl_failed_short"))
 						}
+					})
+					if st, busy := a.ghDownloads[key]; busy && strings.HasPrefix(st, "running:") {
+						ant.Button("", ant.ButtonIcon(ant.IconLoading), ant.Disabled(true), ant.OnClick(func() { a.ghDownloadAsset(ni, ri, ai) }))
+					} else {
+						dlBtn := func() {
+							ant.Button("", ant.ButtonIcon(ant.Download), ant.OnClick(func() { a.ghDownloadAsset(ni, ri, ai) }))
+						}
+						ant.Tooltip(tr("gh.download"), dlBtn)
 					}
 				})
-				if st, busy := a.ghDownloads[key]; busy && strings.HasPrefix(st, "running:") {
-					ant.Button(tr("gh.download"), ant.Disabled(true), ant.OnClick(func() { a.ghDownloadAsset(ni, ri, ai) }))
-				} else {
-					ant.Button(tr("gh.download"), ant.OnClick(func() { a.ghDownloadAsset(ni, ri, ai) }))
-				}
-			})
+			}
+		})
+	}
+	indent := s.Padding(0, 0, 0, t.Space(6))
+	renderRows(tr("gh.assets_installs"), installs, indent)
+	renderRows(tr("gh.assets_other"), others, indent)
+}
+
+// ghInstallExt 判断附件是否为安装包 / 可执行产物（下载价值最高的那类）。
+func ghInstallExt(name string) bool {
+	l := strings.ToLower(name)
+	for _, ext := range []string{".exe", ".msi", ".dmg", ".pkg", ".deb", ".rpm", ".appimage", ".apk", ".zip", ".tar.gz", ".tgz", ".7z"} {
+		if strings.HasSuffix(l, ext) {
+			return true
 		}
-	})
+	}
+	return false
+}
+
+// ghAssetHit 把附件与其在原始列表中的下标配对（保留下载状态键稳定）。
+type ghAssetHit struct {
+	Index int
+	Asset ghx.Asset
+}
+
+// ghSplitAssets 把附件分成「安装包 / 其它（blockmap、yml、checksum 等）」
+// 两组，组内保持原始顺序。
+func ghSplitAssets(assets []ghx.Asset) (installs, others []ghAssetHit) {
+	for i, a := range assets {
+		if ghInstallExt(a.Name) {
+			installs = append(installs, ghAssetHit{Index: i, Asset: a})
+		} else {
+			others = append(others, ghAssetHit{Index: i, Asset: a})
+		}
+	}
+	return installs, others
+}
+
+// humanStars 把 star 数格式化为 1.2k / 12.3k 的紧凑形式。
+func humanStars(n int) string {
+	if n < 1000 {
+		return fmt.Sprintf("%d", n)
+	}
+	return fmt.Sprintf("%.1fk", float64(n)/1000)
 }
 
 // ghRelExpanded 报告某仓库某 release 是否展开（以展开状态字典模拟，仅主线程）。
