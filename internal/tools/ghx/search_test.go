@@ -108,6 +108,29 @@ func TestReleasesAPIURL(t *testing.T) {
 	}
 }
 
+func TestAPIURLVariants(t *testing.T) {
+	api := SearchAPIURL("x", 10, 1)
+	got := APIURLVariants(api)
+	if len(got) != len(Mirrors())+1 {
+		t.Fatalf("variants=%d want %d", len(got), len(Mirrors())+1)
+	}
+	if got[0] != api {
+		t.Errorf("直连应排首: %s", got[0])
+	}
+	for i, m := range Mirrors() {
+		want := m + api
+		if got[i+1] != want {
+			t.Errorf("variants[%d]=%s want %s", i+1, got[i+1], want)
+		}
+	}
+}
+
+func TestAPIPaths(t *testing.T) {
+	if got := APIPaths("https://api.github.com/repos/o/r/releases?per_page=30"); got != "/repos/o/r/releases?per_page=30" {
+		t.Errorf("paths=%q", got)
+	}
+}
+
 func TestBestMirror(t *testing.T) {
 	probes := []MirrorProbe{
 		{Base: "https://a/", MS: 300},

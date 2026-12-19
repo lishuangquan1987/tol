@@ -6,6 +6,7 @@ package ghx
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -105,6 +106,9 @@ func ParseReleases(body []byte) ([]Release, error) {
 	return out, nil
 }
 
+// APIHost 是 GitHub API 直连地址。
+const APIHost = "https://api.github.com"
+
 // SearchAPIURL 构造仓库搜索 API 地址（q、每页条数与页码由调用方给出；
 // page 从 1 开始）。
 func SearchAPIURL(query string, perPage, page int) string {
@@ -118,6 +122,26 @@ func SearchAPIURL(query string, perPage, page int) string {
 // ReleasesAPIURL 构造某仓库的 release 列表 API 地址。
 func ReleasesAPIURL(fullName string) string {
 	return fmt.Sprintf("https://api.github.com/repos/%s/releases?per_page=30", strings.TrimSpace(fullName))
+}
+
+// APIPaths 从完整 API URL 提取 path+query（用于镜像包装）。
+func APIPaths(apiURL string) string {
+	u, err := url.Parse(apiURL)
+	if err != nil {
+		return apiURL
+	}
+	return u.Path + "?" + u.RawQuery
+}
+
+// APIURLVariants 返回一个 API 请求的全部候选地址：直连优先，其余为可代理
+// API 的镜像包装（镜像前缀 + 完整原始 URL）。镜像是否真能代理 API 由
+// 运行时竞速决定——失败的地址自然在竞速中落选。
+func APIURLVariants(apiURL string) []string {
+	out := []string{apiURL}
+	for _, m := range Mirrors() {
+		out = append(out, m+apiURL)
+	}
+	return out
 }
 
 func urlQueryEscape(s string) string {

@@ -23,118 +23,60 @@ func (a *App) ghPageView() {
 		ant.Title(tr("gh.title"), ant.H3)
 		ant.Paragraph(tr("gh.desc"))
 
-		// 卡片 0：仓库浏览（搜索 → release → 附件 → 下载，桌面专属）
+		// 卡片 0：仓库浏览（可折叠面板，展开时才拉取数据；桌面专属）
 		ant.Card(tr("gh.browse_title"), func() {
 			if !platform.IsDesktop() {
 				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 				return
 			}
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-				mgo.Column().Style(a.fieldStyle(), s.Gap(t.Space(1))).Children(func() {
-					ant.TextInput(a.ghQuery,
-						ant.Placeholder(tr("gh.search_ph")),
-						ant.AriaLabel(tr("gh.search_aria")))
+			if a.ghCollapseKeys == nil {
+				a.ghCollapseKeys = mgo.NewSignalFunc([]string{ghCollapseSearch}, func(a, b []string) bool {
+					return len(a) == len(b) && (len(a) == 0 || a[0] == b[0])
 				})
-				ant.Button(tr("gh.search_run"), ant.Primary(), ant.OnClick(a.runGhSearch))
-			})
-			mgo.Dynamic(func() {
-				if msg := a.ghBrowseMsg.Get(); msg != "" {
-					ant.Paragraph(msg, ant.TextSecondary())
+			}
+			// 面板内容在展开时才构建（Collapse 内部用 ui.Show），配合
+			// ghLoaded* 标记实现「首次展开发请求、再展开用缓存」。
+			ensureLoaded := func(loaded *bool, load func()) {
+				if !*loaded {
+					*loaded = true
+					load()
 				}
-				if e := a.ghBrowseErr.Get(); e != "" {
-					ant.Paragraph(e, ant.TextSecondary())
-				}
-			})
-			mgo.Dynamic(func() {
-				// 信号读取必须无条件先行：短路求值会跳过订阅，
-				// 导致后续 Set 不再触发本区域重建。
-				rev := a.ghRepoRev.Get()
-				relRev := a.ghRelRev.Get()
-				assetRev := a.ghAssetRev.Get()
-				_ = relRev
-				_ = assetRev
-				if len(a.ghRepos) == 0 || rev == 0 {
-					return
-				}
-				// 仓库列表：名称 + star + 描述，点击进入 release 列表
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-					for i, r := range a.ghRepos {
-						idx := i
-						repo := r
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-								ant.Paragraph(fmt.Sprintf("★%d  %s", repo.Stars, repo.FullName), ant.TextStrong())
-								if repo.Description != "" {
-									ant.Paragraph(repo.Description, ant.TextSecondary())
-								}
-							})
-							ant.Button(tr("gh.view_releases"), ant.ButtonText(), ant.OnClick(func() { a.runGhReleases(idx) }))
-						})
-					}
-				})
-				// 分页：上一页 / 第 N 页 / 下一页
-				page := a.ghPage
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-					if page > 1 {
-						ant.Button(tr("gh.prev_page"), ant.ButtonText(), ant.OnClick(func() { a.runGhSearchPage(page - 1) }))
-					}
-					ant.Tag(tr("gh.page_n", page))
-					if a.ghHasMore {
-						ant.Button(tr("gh.next_page"), ant.ButtonText(), ant.OnClick(func() { a.runGhSearchPage(page + 1) }))
-					}
-				})
-			})
-			mgo.Dynamic(func() {
-				relRev := a.ghRelRev.Get()
-				if len(a.ghReleases) == 0 || relRev == 0 {
-					// 仓库已选但没有任何 release：给出空态说明而不是沉默
-					if relRev != 0 && a.ghRelOwner != "" && a.ghReleases != nil {
-						ant.Paragraph(tr("gh.no_releases", a.ghRelOwner), ant.TextSecondary())
-					}
-					return
-				}
-				// release 列表：标签 + 名称，点击进入附件列表
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-					for i, rel := range a.ghReleases {
-						idx := i
-						release := rel
-						name := release.Name
-						if name == "" {
-							name = release.TagName
+			}
+			items := []ant.CollapseItem{
+				{
+					Key:    ghCollapseSearch,
+					Header: tr("gh.panel_search"),
+					Content: func() {
+						ensureLoaded(&a.ghLoadedSearch, a.runGhSearch)
+						a.ghBrowseBody()
+					},
+				},
+				{
+					Key:    ghCollapseReleases,
+					Header: tr("gh.panel_releases"),
+					Content: func() {
+						// release 面板依赖选中仓库；未选中时引导先搜索
+						if a.ghSelRepo < 0 {
+							ant.Paragraph(tr("gh.need_repo_first"), ant.TextSecondary())
+							return
 						}
-						tag := release.TagName
-						if release.Prerelease {
-							tag += " · pre"
+						ensureLoaded(&a.ghLoadedReleases, func() { a.runGhReleases(a.ghSelRepo) })
+						a.ghReleasesBody()
+					},
+				},
+				{
+					Key:    ghCollapseAssets,
+					Header: tr("gh.panel_assets"),
+					Content: func() {
+						if a.ghAssetName == "" {
+							ant.Paragraph(tr("gh.need_release_first"), ant.TextSecondary())
+							return
 						}
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-								ant.Tag(tag)
-								ant.Paragraph(name)
-							})
-							ant.Button(tr("gh.view_assets"), ant.ButtonText(), ant.OnClick(func() { a.showAssets(idx) }))
-						})
-					}
-				})
-			})
-			mgo.Dynamic(func() {
-				assetRev := a.ghAssetRev.Get()
-				if len(a.ghAssetRel.Assets) == 0 || assetRev == 0 {
-					return
-				}
-				// 附件列表：名称 + 大小 + 下载按钮（自动镜像切换）
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-					for i, asset := range a.ghAssetRel.Assets {
-						idx := i
-						asset := asset
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-								ant.Paragraph(asset.Line())
-							})
-							ant.Button(tr("gh.download"), ant.OnClick(func() { a.runGhDownload(idx) }))
-						})
-					}
-				})
-			})
+						a.ghAssetsBody()
+					},
+				},
+			}
+			ant.Collapse(items, ant.CollapseActiveKeys(a.ghCollapseKeys))
 		})
 
 		// 卡片 1：链接转换（完全离线）
@@ -158,6 +100,8 @@ func (a *App) ghPageView() {
 						ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh))
 						ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.ghIn.Set(tr("gh.sample")) }))
 						a.clearButton(a.ghIn, a.ghPrefix, a.ghKindOut, a.ghMirrorsOut, a.ghGitOut, a.ghErr)
+						// 清空同时重置浏览层级与下载状态
+						ant.Button(tr("gh.browse_clear"), ant.ButtonText(), ant.OnClick(a.ghBackToSearch))
 					})
 				})
 			} else {
@@ -169,6 +113,8 @@ func (a *App) ghPageView() {
 					ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh))
 					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.ghIn.Set(tr("gh.sample")) }))
 					a.clearButton(a.ghIn, a.ghPrefix, a.ghKindOut, a.ghMirrorsOut, a.ghGitOut, a.ghErr)
+					// 清空同时重置浏览层级与下载状态
+					ant.Button(tr("gh.browse_clear"), ant.ButtonText(), ant.OnClick(a.ghBackToSearch))
 				})
 			}
 
@@ -350,7 +296,14 @@ func (a *App) gitSnippet(mirror string, lang i18n.Lang) string {
 // ghSearchPerPage 是每页仓库数。
 const ghSearchPerPage = 15
 
-// runGhSearch 用输入框关键字从第 1 页开始搜索。
+// ghCollapse 面板 key。
+const (
+	ghCollapseSearch   = "search"
+	ghCollapseReleases = "releases"
+	ghCollapseAssets   = "assets"
+)
+
+// runGhSearch 是搜索面板首次展开 / 点搜索按钮的入口：无结果时自动拉第 1 页。
 func (a *App) runGhSearch() {
 	lang := a.lang.Peek()
 	query := strings.TrimSpace(a.ghQuery.Peek())
@@ -358,7 +311,21 @@ func (a *App) runGhSearch() {
 		a.ghBrowseErr.Set(i18n.T(lang, "err.ghx.empty_search"))
 		return
 	}
+	if a.ghQueryText == query && len(a.ghRepos) > 0 {
+		return // 已有同一关键字的结果：缓存即用
+	}
 	a.ghQueryText = query
+	// 新关键字：重置层级到搜索结果
+	a.ghSelRepo = -1
+	a.ghSelRepoName = ""
+	a.ghAssetName = ""
+	a.ghAssetRel = ghx.Release{}
+	a.ghReleases = nil
+	a.ghRelOwner = ""
+	a.ghDownloads = map[int]string{}
+	a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
+	a.ghRelRev.Set(a.ghRelRev.Peek() + 1)
+	a.ghAssetRev.Set(a.ghAssetRev.Peek() + 1)
 	a.runGhSearchPage(1)
 }
 
@@ -412,19 +379,25 @@ func (a *App) runGhSearchPage(page int) {
 	}()
 }
 
-// runGhReleases 拉取某仓库的 release 列表（后台执行）。
+// runGhReleases 选中仓库并拉取其 release 列表（后台执行）。
+// 选中后搜索结果列表收起，由面包屑「返回搜索结果」恢复。
 func (a *App) runGhReleases(idx int) {
 	if idx < 0 || idx >= len(a.ghRepos) || a.ghDownloading {
 		return
 	}
 	lang := a.lang.Peek()
 	full := a.ghRepos[idx].FullName
+	a.ghSelRepo = idx
+	a.ghSelRepoName = full
+	a.ghAssetName = ""
+	a.ghAssetRel = ghx.Release{}
+	a.ghDownloads = map[int]string{}
+	a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 	a.ghBrowseErr.Set("")
 	a.ghBrowseMsg.Set(i18n.T(lang, "gh.loading_releases", full))
 	a.ghReleases = nil
 	a.ghRelRev.Set(a.ghRelRev.Peek() + 1)
-	a.ghAssetRel = ghx.Release{}
-	a.ghAssetRev.Set(a.ghAssetRev.Peek() + 1)
+	a.ghRepoRev.Set(a.ghRepoRev.Peek() + 1) // 收起搜索列表并渲染面包屑
 	url := ghx.ReleasesAPIURL(full)
 	go func() {
 		body, err := ghAPIGet(url)
@@ -455,17 +428,41 @@ func (a *App) runGhReleases(idx int) {
 	}()
 }
 
+// ghBackToSearch 返回搜索结果列表（收起 release / 附件层级）。
+func (a *App) ghBackToSearch() {
+	if a.ghDownloading {
+		return
+	}
+	a.ghSelRepo = -1
+	a.ghSelRepoName = ""
+	a.ghAssetName = ""
+	a.ghAssetRel = ghx.Release{}
+	a.ghReleases = nil
+	a.ghRelOwner = ""
+	a.ghDownloads = map[int]string{}
+	a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
+	a.ghRelRev.Set(a.ghRelRev.Peek() + 1)
+	a.ghAssetRev.Set(a.ghAssetRev.Peek() + 1)
+	a.ghBrowseMsg.Set("")
+	a.ghBrowseErr.Set("")
+	a.ghRepoRev.Set(a.ghRepoRev.Peek() + 1)
+}
+
 // showAssets 进入某 release 的附件列表（纯内存切换，无需网络）。
 func (a *App) showAssets(idx int) {
 	if idx < 0 || idx >= len(a.ghReleases) || a.ghDownloading {
 		return
 	}
 	a.ghAssetRel = a.ghReleases[idx]
+	a.ghAssetName = a.ghAssetRel.TagName
+	a.ghDownloads = map[int]string{}
+	a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 	a.ghAssetRev.Set(a.ghAssetRev.Peek() + 1)
+	a.ghRelRev.Set(a.ghRelRev.Peek() + 1) // 让面包屑区域重建
 }
 
-// runGhDownload 下载附件：先确保镜像探测缓存，按延迟优先级逐个镜像尝试，
-// 全部失败时报错。进度通过 ghBrowseMsg 更新。
+// runGhDownload 竞速下载附件：全部候选镜像同时请求，最先成功者胜出，
+// 失败自动被其余镜像顶替。进度与结果写在该附件行上（ghDownloads）。
 func (a *App) runGhDownload(idx int) {
 	if a.ghDownloading {
 		return
@@ -473,33 +470,245 @@ func (a *App) runGhDownload(idx int) {
 	if idx < 0 || idx >= len(a.ghAssetRel.Assets) {
 		return
 	}
-	lang := a.lang.Peek()
 	asset := a.ghAssetRel.Assets[idx]
 	a.ghDownloading = true
 	a.ghBrowseErr.Set("")
-	a.ghBrowseMsg.Set(i18n.T(lang, "gh.dl_probing"))
+	a.ghDownloads[idx] = "running:0"
+	a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 	go func() {
-		// 镜像探测（最多 3 秒）与下载都在后台，不阻塞主线程
-		probes := probeMirrors()
-		a.ghProbes = probes
-		fallbacks := ghx.MirrorFallbacks(probes)
+		// 顺手刷新测速缓存（探测本身也是并发，不阻塞下载竞速）
+		a.ghProbes = probeMirrors()
+		fallbacks := ghx.MirrorFallbacks(a.ghProbes)
 		path, err := a.downloadViaMirrors(asset, fallbacks, "", func(percent int) {
 			a.postUI(func() {
-				a.ghBrowseMsg.Set(i18n.T(lang, "gh.dl_progress", percent))
+				a.ghDownloads[idx] = fmt.Sprintf("running:%d", percent)
+				a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 			})
 		})
 		a.postUI(func() {
 			a.ghDownloading = false
 			if err != nil {
-				a.ghBrowseMsg.Set("")
+				a.ghDownloads[idx] = "failed"
 				a.ghBrowseErrR = err
 				a.ghBrowseErr.Set(a.errText(err))
+				a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 				return
 			}
 			a.ghBrowseErr.Set("")
-			a.ghBrowseMsg.Set(i18n.T(lang, "gh.dl_done", path))
+			a.ghDownloads[idx] = "done:" + path
+			a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 		})
 	}()
+}
+
+// ghBrowseBody 渲染搜索面板：SearchInput（Enter 提交）+ 结果列表 + 分页。
+func (a *App) ghBrowseBody() {
+	c := mgo.Current()
+	t := mgo.Untrack(c.Theme)
+	lang := a.lang.Peek()
+	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
+	ant.SearchInput(a.ghQuery,
+		ant.Placeholder(tr("gh.search_ph")),
+		ant.AriaLabel(tr("gh.search_aria")),
+		ant.OnSubmit(a.runGhSearch)).Style(s.Width(s.Fill))
+	mgo.Dynamic(func() {
+		if msg := a.ghBrowseMsg.Get(); msg != "" {
+			ant.Paragraph(msg, ant.TextSecondary())
+		}
+		if e := a.ghBrowseErr.Get(); e != "" {
+			ant.Alert(e, ant.AlertType(ant.StatusError))
+		}
+	})
+	mgo.Dynamic(func() {
+		// 信号读取必须无条件先行：短路求值会跳过订阅，
+		// 导致后续 Set 不再触发本区域重建。
+		rev := a.ghRepoRev.Get()
+		relRev := a.ghRelRev.Get()
+		assetRev := a.ghAssetRev.Get()
+		dlRev := a.ghDlRev.Get()
+		_ = relRev
+		_ = assetRev
+		_ = dlRev
+		if rev == 0 {
+			ant.Paragraph(tr("gh.search_empty_hint"), ant.TextSecondary())
+			return
+		}
+		if len(a.ghRepos) == 0 {
+			ant.Paragraph(tr("gh.search_no_result", a.ghQueryText), ant.TextSecondary())
+			return
+		}
+		// 面包屑：搜索结果 › 仓库 › release（选中后仍可回看结果）
+		if a.ghSelRepo >= 0 {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				ant.Tag(tr("gh.page_n", a.ghPage))
+				ant.Tag(a.ghSelRepoName)
+				if a.ghAssetName != "" {
+					ant.Paragraph("›", ant.TextSecondary())
+					ant.Tag(a.ghAssetName)
+				}
+			})
+		}
+		// 仓库列表
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+			for i, r := range a.ghRepos {
+				idx := i
+				repo := r
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ant.Paragraph(fmt.Sprintf("★%d  %s", repo.Stars, repo.FullName), ant.TextStrong())
+						if repo.Description != "" {
+							ant.Paragraph(repo.Description, ant.TextSecondary())
+						}
+					})
+					ant.Button(tr("gh.view_releases"), ant.ButtonText(), ant.OnClick(func() {
+						a.ghCollapseKeys.Set([]string{ghCollapseReleases})
+						a.runGhReleases(idx)
+					}))
+				})
+			}
+		})
+		// 分页：上一页 / 第 N 页 / 下一页
+		page := a.ghPage
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+			if page > 1 {
+				ant.Button(tr("gh.prev_page"), ant.ButtonText(), ant.OnClick(func() { a.runGhSearchPage(page - 1) }))
+			}
+			ant.Tag(tr("gh.page_n", page))
+			if a.ghHasMore {
+				ant.Button(tr("gh.next_page"), ant.ButtonText(), ant.OnClick(func() { a.runGhSearchPage(page + 1) }))
+			}
+		})
+	})
+}
+
+// ghReleasesBody 渲染 release 面板：面包屑 + release 列表（带附件数）。
+func (a *App) ghReleasesBody() {
+	c := mgo.Current()
+	t := mgo.Untrack(c.Theme)
+	lang := a.lang.Peek()
+	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
+	// 信号读取无条件先行（订阅 ghRelRev / ghRepoRev）
+	relRev := a.ghRelRev.Get()
+	repoRev := a.ghRepoRev.Get()
+	_ = repoRev
+	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ant.Button(tr("gh.back_search"), ant.ButtonText(), ant.OnClick(func() {
+			a.ghCollapseKeys.Set([]string{ghCollapseSearch})
+			a.ghBackToSearch()
+		}))
+		ant.Tag(a.ghSelRepoName)
+	})
+	// 拉取失败在此面板内显式展示（需求：任何失败都显示错误信息）
+	if e := a.ghBrowseErr.Get(); e != "" {
+		ant.Alert(e, ant.AlertType(ant.StatusError))
+	}
+	mgo.Dynamic(func() {
+		if relRev == 0 || a.ghSelRepoName == "" {
+			return
+		}
+		if a.ghReleases == nil {
+			ant.Paragraph(tr("gh.loading_releases", a.ghSelRepoName), ant.TextSecondary())
+			return
+		}
+		if len(a.ghReleases) == 0 {
+			ant.Paragraph(tr("gh.no_releases", a.ghSelRepoName), ant.TextSecondary())
+			return
+		}
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+			for i, rel := range a.ghReleases {
+				idx := i
+				release := rel
+				name := release.Name
+				if name == "" {
+					name = release.TagName
+				}
+				tag := release.TagName
+				if release.Prerelease {
+					tag += " · pre"
+				}
+				nAssets := len(release.Assets)
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ant.Tag(tag)
+						ant.Paragraph(name)
+					})
+					if nAssets > 0 {
+						ant.Tag(tr("gh.asset_count", nAssets))
+					}
+					ant.Button(tr("gh.view_assets"), ant.ButtonText(), ant.OnClick(func() {
+						a.ghCollapseKeys.Set([]string{ghCollapseAssets})
+						a.showAssets(idx)
+					}))
+				})
+			}
+		})
+	})
+}
+
+// ghAssetsBody 渲染附件面板：面包屑 + 附件列表（逐附件下载状态）。
+func (a *App) ghAssetsBody() {
+	c := mgo.Current()
+	t := mgo.Untrack(c.Theme)
+	lang := a.lang.Peek()
+	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
+	// 信号读取无条件先行（订阅 ghDlRev / ghAssetRev / ghBrowseErr）
+	dlRev := a.ghDlRev.Get()
+	assetRev := a.ghAssetRev.Get()
+	browseErr := a.ghBrowseErr.Get()
+	_ = assetRev
+	_ = browseErr
+	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ant.Button(tr("gh.back_releases"), ant.ButtonText(), ant.OnClick(func() {
+			a.ghCollapseKeys.Set([]string{ghCollapseReleases})
+			a.ghAssetName = ""
+			a.ghAssetRel = ghx.Release{}
+			a.ghDownloads = map[int]string{}
+			a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
+			a.ghAssetRev.Set(a.ghAssetRev.Peek() + 1)
+		}))
+		ant.Tag(a.ghSelRepoName)
+		ant.Paragraph("›", ant.TextSecondary())
+		ant.Tag(a.ghAssetName)
+	})
+	mgo.Dynamic(func() {
+		cur := a.ghDlRev.Get()
+		_ = cur
+		_ = dlRev
+		if len(a.ghAssetRel.Assets) == 0 {
+			ant.Paragraph(tr("gh.no_assets"), ant.TextSecondary())
+			return
+		}
+		if e := a.ghBrowseErr.Get(); e != "" {
+			ant.Alert(e, ant.AlertType(ant.StatusError))
+		}
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+			for i, asset := range a.ghAssetRel.Assets {
+				idx := i
+				asset := asset
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ant.Paragraph(asset.Line())
+						// 逐附件状态：进行中百分比 / 已完成路径 / 失败可重试
+						if st, ok := a.ghDownloads[idx]; ok {
+							switch {
+							case strings.HasPrefix(st, "running:"):
+								ant.Paragraph(tr("gh.dl_progress_pct", strings.TrimPrefix(st, "running:")), ant.TextSecondary())
+							case strings.HasPrefix(st, "done:"):
+								ant.Paragraph(tr("gh.dl_done_short", strings.TrimPrefix(st, "done:")), ant.TextSecondary())
+							case st == "failed":
+								ant.Paragraph(tr("gh.dl_failed_retry"), ant.TextSecondary())
+							}
+						}
+					})
+					if st, running := a.ghDownloads[idx]; running && strings.HasPrefix(st, "running:") {
+						ant.Button(tr("gh.download"), ant.Disabled(true), ant.OnClick(func() { a.runGhDownload(idx) }))
+					} else {
+						ant.Button(tr("gh.download"), ant.OnClick(func() { a.runGhDownload(idx) }))
+					}
+				})
+			}
+		})
+	})
 }
 
 // refreshGhTexts 语言切换后重译 gh 页错误与已识别结果（错误、类型标签、
