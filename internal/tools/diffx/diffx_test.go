@@ -199,3 +199,21 @@ func TestLinesOptionsAndWords(t *testing.T) {
 		t.Fatalf("unified:\n%s", uni)
 	}
 }
+
+func TestGuardTraceMemoryBudget(t *testing.T) {
+	var a, b strings.Builder
+	for i := 0; i < 3000; i++ {
+		a.WriteString("a-" + strconv.Itoa(i) + "\n")
+		b.WriteString("b-" + strconv.Itoa(i) + "\n")
+	}
+	// 编辑距离 6000，若仍按 O(D·N) 拷贝整条 v 会占用数百 MB；
+	// 带快照 + 1 MiB 内存预算应在少量迭代后停下并返回完整保底结果。
+	lines, limited := LinesGuard(a.String(), b.String(), Limit{MaxCells: 1 << 60, MaxBytes: 1 << 20, Timeout: 10 * time.Second})
+	if !limited {
+		t.Fatal("tiny memory budget should limit large diff")
+	}
+	st := Count(lines)
+	if st.Removed != 3000 || st.Added != 3000 {
+		t.Fatalf("fallback must preserve all lines: %+v", st)
+	}
+}

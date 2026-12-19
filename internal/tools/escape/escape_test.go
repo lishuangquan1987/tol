@@ -174,3 +174,21 @@ func TestURLComponentAndHexBase32(t *testing.T) {
 		t.Fatal("bad base32 should error")
 	}
 }
+
+func TestDecodeGBKInputDoesNotMangleASCII(t *testing.T) {
+	for _, s := range []string{"test", "abcd", "hello world", "foobar"} {
+		got, err := DecodeGBKInput(s)
+		if err != nil || got != s {
+			t.Errorf("DecodeGBKInput(%q) = %q, %v; want unchanged", s, got, err)
+		}
+	}
+	for _, s := range []string{"xOO6ww==", "xOO6ww"} {
+		got, err := DecodeGBKInput(s)
+		if err != nil || got != "你好" {
+			t.Errorf("DecodeGBKInput(%q) = %q, %v; want 你好", s, got, err)
+		}
+	}
+	if got, err := DecodeGBKInput("c4e3bac3"); err != nil || got != "你好" {
+		t.Fatalf("hex decode = %q, %v", got, err)
+	}
+}

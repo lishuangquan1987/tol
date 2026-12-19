@@ -132,13 +132,28 @@ func (a *App) runPassword() {
 		ExcludeAmbiguous: a.pwNoAmb.Peek(),
 	})
 	if err != nil {
+		a.pwErrRaw = err
 		a.pwOut.Set("")
 		a.pwScore.Set("")
 		a.pwErr.Set(a.errText(err))
 		return
 	}
+	a.pwErrRaw = nil
 	a.pwErr.Set("")
 	a.pwOut.Set(pw)
 	_, scoreKey := hashx.Strength(pw)
 	a.pwScore.Set(scoreKey)
+}
+
+// refreshPasswordTexts 在切换语言后只重译密码强度与错误文案，绝不重新随机生成密码，
+// 避免用户已生成 / 复制的密码被悄悄替换。强度只改 scoreKey，密码本身保持不变。
+func (a *App) refreshPasswordTexts() {
+	if pw := a.pwOut.Peek(); pw != "" {
+		if _, scoreKey := hashx.Strength(pw); scoreKey != "" {
+			a.pwScore.Set(scoreKey)
+		}
+	}
+	if a.pwErrRaw != nil {
+		a.pwErr.Set(a.errText(a.pwErrRaw))
+	}
 }

@@ -57,11 +57,11 @@ func TestVerifyAndSignHS256(t *testing.T) {
 	if dec.Algorithm != AlgHS256 || dec.PayloadClaims["name"] != "tol" {
 		t.Fatalf("decoded: %+v", dec)
 	}
-	ok, err := Verify(tok, "s3cret")
+	ok, err := Verify(tok, "s3cret", AlgHS256)
 	if err != nil || !ok {
 		t.Fatalf("verify ok: %v %v", ok, err)
 	}
-	ok, err = Verify(tok, "wrong")
+	ok, err = Verify(tok, "wrong", AlgHS256)
 	if err != nil || ok {
 		t.Fatalf("verify wrong: %v %v", ok, err)
 	}
@@ -85,14 +85,14 @@ func TestSignVerifyRS256(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, err := Verify(tok, kp.Public)
+	ok, err := Verify(tok, kp.Public, AlgRS256)
 	if err != nil || !ok {
 		t.Fatalf("verify: %v %v", ok, err)
 	}
 	// 篡改 payload 后验签失败
 	parts := strings.Split(tok, ".")
 	tampered := parts[0] + "." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"evil"}`)) + "." + parts[2]
-	if ok, err := Verify(tampered, kp.Public); err != nil || ok {
+	if ok, err := Verify(tampered, kp.Public, AlgRS256); err != nil || ok {
 		t.Fatalf("tampered: %v %v", ok, err)
 	}
 	// alg 混淆：RS256 token 当作 HS256 用公钥验签必须拒绝
@@ -100,7 +100,7 @@ func TestSignVerifyRS256(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Verify(tok, other.Public); err == nil {
+	if _, err := Verify(tok, other.Public, AlgRS256); err == nil {
 		t.Fatal("EC public key for RS256 should error")
 	}
 	if _, err := Sign(`{"a":1}`, AlgRS256, other.Private); err == nil {
@@ -124,14 +124,14 @@ func TestSignVerifyES256(t *testing.T) {
 	if dec.Algorithm != AlgES256 || !strings.Contains(dec.PayloadJSON, `1.5`) {
 		t.Fatalf("decoded: %+v", dec)
 	}
-	ok, err := Verify(tok, kp.Public)
+	ok, err := Verify(tok, kp.Public, AlgES256)
 	if err != nil || !ok {
 		t.Fatalf("verify: %v %v", ok, err)
 	}
 	// 截断签名应失败而非报错
 	parts := strings.Split(tok, ".")
 	bad := parts[0] + "." + parts[1] + "." + parts[2][:10]
-	if ok, err := Verify(bad, kp.Public); err != nil || ok {
+	if ok, err := Verify(bad, kp.Public, AlgES256); err != nil || ok {
 		t.Fatalf("bad sig: %v %v", ok, err)
 	}
 }
@@ -146,7 +146,7 @@ func TestExtraAlgorithms(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s sign: %v", alg, err)
 		}
-		ok, err := Verify(tok, kp.Public)
+		ok, err := Verify(tok, kp.Public, alg)
 		if err != nil || !ok {
 			t.Fatalf("%s verify: ok=%v err=%v", alg, ok, err)
 		}
@@ -183,5 +183,40 @@ func TestBuildClaimsAndStatus(t *testing.T) {
 	}
 	if _, err := BuildClaims(ClaimForm{Extra: "[]"}, now); err == nil {
 		t.Fatal("non-object extra should error")
+	}
+}
+
+func TestVerifyExpectedAlgRejectsConfusion(t *testing.T) {
+	kp, err := GenerateKey(AlgRS256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := Sign(`{"sub":"alice"}`, AlgRS256, kp.Private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 期望算法与 header 不一致必须报错（不能按 header 自动选算法）
+	if _, err := Verify(tok, kp.Public, AlgES256); err == nil {
+		t.Fatal("alg mismatch should error")
+	}
+	// 算法混淆攻击：把 RSA 公钥当 HMAC 密钥伪造 HS256 token
+	parts := strings.Split(tok, ".")
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	input := header + "." + parts[1]
+	mac := hmac.New(sha256.New, []byte(kp.Public))
+	mac.Write([]byte(input))
+	forged := input + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	if ok, err := Verify(forged, kp.Public, AlgHS256); err == nil || ok {
+		t.Fatalf("HS256 with PEM public key should be rejected: ok=%v err=%v", ok, err)
+	}
+	if _, err := Sign(`{"a":1}`, AlgHS256, kp.Public); err == nil {
+		t.Fatal("HS signing with PEM key should error")
+	}
+	// 空期望算法 / 不支持的算法
+	if _, err := Verify(tok, kp.Public, ""); err == nil {
+		t.Fatal("empty expected alg should error")
+	}
+	if _, err := Verify(tok, kp.Public, "NOPE"); err == nil {
+		t.Fatal("unknown expected alg should error")
 	}
 }

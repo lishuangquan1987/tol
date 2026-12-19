@@ -4,13 +4,35 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
+
+// captureTimeout 是外部抓屏命令的超时：后端异常挂起时尽快失败并恢复主窗口。
+const captureTimeout = 8 * time.Second
+
+// runCaptureCmd 以超时上下文执行抓屏外部命令，超时返回 ErrCaptureTimeout。
+func runCaptureCmd(bin string, args []string, env []string, timeout time.Duration) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	if env != nil {
+		cmd.Env = env
+	}
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return out, fmt.Errorf("%w after %s", ErrCaptureTimeout, timeout)
+	}
+	return out, err
+}
 
 // CaptureScreen 抓取主屏（Windows 为整个虚拟桌面）并返回 PNG 字节。
 func CaptureScreen() ([]byte, error) { return CaptureScreenAt(DisplayTarget{}) }
@@ -55,7 +77,7 @@ func captureDarwin(t DisplayTarget) ([]byte, error) {
 	}
 	if _, err := exec.LookPath(bin); err != nil {
 		if _, err2 := os.Stat(bin); err2 != nil {
-			return nil, fmt.Errorf("screencapture not found")
+			return nil, i18n.E("err.platform.capture_not_found")
 		}
 	}
 	args := []string{"-x", "-t", "png"}
@@ -63,9 +85,11 @@ func captureDarwin(t DisplayTarget) ([]byte, error) {
 		args = append(args, "-R", fmt.Sprintf("%d,%d,%d,%d", t.X, t.Y, t.Width, t.Height))
 	}
 	return captureFile(func(out string) error {
-		cmd := exec.Command(bin, append(args, out)...)
-		b, err := cmd.CombinedOutput()
+		b, err := runCaptureCmd(bin, append(append([]string{}, args...), out), nil, captureTimeout)
 		if err != nil {
+			if errors.Is(err, ErrCaptureTimeout) {
+				return err
+			}
 			return fmt.Errorf("screencapture failed (check Screen Recording permission in System Settings): %v: %s", err, strings.TrimSpace(string(b)))
 		}
 		return nil
@@ -106,18 +130,22 @@ func captureLinux(t DisplayTarget) ([]byte, error) {
 			continue
 		}
 		data, err := captureFile(func(out string) error {
-			cmd := exec.Command(bin, c.args(out)...)
 			env := os.Environ()
 			if c.name == "grim" && os.Getenv("WAYLAND_DISPLAY") == "" {
 				env = append(env, "WAYLAND_DISPLAY=wayland-0")
 			}
-			cmd.Env = env
-			b, err := cmd.CombinedOutput()
+			b, err := runCaptureCmd(bin, c.args(out), env, captureTimeout)
 			if err != nil {
+				if errors.Is(err, ErrCaptureTimeout) {
+					return err
+				}
 				return fmt.Errorf("%s failed: %v: %s", c.name, err, strings.TrimSpace(string(b)))
 			}
 			return nil
 		})
+		if errors.Is(err, ErrCaptureTimeout) {
+			return nil, err
+		}
 		if err == nil {
 			if !c.native && t.Width > 0 && t.Height > 0 {
 				if cropped, err2 := cropPNGPhysical(data, t); err2 == nil {

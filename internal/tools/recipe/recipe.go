@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -30,6 +31,18 @@ type Result struct {
 	Output string
 	Err    error
 }
+
+// 资源边界：防止恶意 / 异常分享串或大输入造成内存与渲染失控。
+const (
+	// MaxSteps 是单条流水线允许的最大步骤数。
+	MaxSteps = 32
+	// MaxStepArgBytes 是单步参数（如 jq 表达式）的最大字节数。
+	MaxStepArgBytes = 4096
+	// MaxDecompressBytes 是 gzip 解压输出的最大字节数（32 MiB），防范压缩炸弹。
+	MaxDecompressBytes = 32 << 20
+	// MaxShareBytes 是分享串编码前后允许的最大字节数。
+	MaxShareBytes = 512 << 10
+)
 
 // Ops 是支持的操作 ID 列表（顺序即界面下拉选项顺序）。
 var Ops = []string{
@@ -94,7 +107,11 @@ func SampleInput() string {
 }
 
 // Run 依次执行步骤。遇到失败时停止，返回已执行（含失败步）的结果。
+// 超过 MaxSteps 的额外步骤不会执行（Decode / 界面均会先限制步骤数）。
 func Run(input string, steps []Step) []Result {
+	if len(steps) > MaxSteps {
+		steps = steps[:MaxSteps]
+	}
 	results := make([]Result, 0, len(steps))
 	cur := input
 	for _, st := range steps {
@@ -189,9 +206,12 @@ func gunzip(input string) (string, error) {
 		return "", i18n.E("err.recipe.gzip", err)
 	}
 	defer func() { _ = zr.Close() }()
-	out, err := io.ReadAll(zr)
+	out, err := io.ReadAll(io.LimitReader(zr, MaxDecompressBytes+1))
 	if err != nil {
 		return "", i18n.E("err.recipe.gzip", err)
+	}
+	if len(out) > MaxDecompressBytes {
+		return "", i18n.E("err.recipe.too_large", MaxDecompressBytes>>20)
 	}
 	return string(out), nil
 }
@@ -209,12 +229,7 @@ func transformLines(input string, fn func([]string) []string) string {
 
 func sortLines(lines []string) []string {
 	out := append([]string(nil), lines...)
-	// 插入排序保证稳定且不依赖额外包；文本 diff 的行数通常不大。
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j] < out[j-1]; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
+	sort.Strings(out)
 	return out
 }
 
@@ -242,12 +257,34 @@ func Encode(steps []Step) string {
 	return sharePrefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
-// Decode 解析分享串，校验每个操作 ID。
+// Validate 校验步骤列表是否满足操作 ID、步骤数与参数长度限制。
+func Validate(steps []Step) error {
+	if len(steps) == 0 {
+		return i18n.E("err.recipe.share")
+	}
+	if len(steps) > MaxSteps {
+		return i18n.E("err.recipe.too_many_steps", MaxSteps)
+	}
+	for _, st := range steps {
+		if !IsOp(st.Op) {
+			return i18n.E("err.recipe.op", st.Op)
+		}
+		if len(st.Arg) > MaxStepArgBytes {
+			return i18n.E("err.recipe.arg_too_long", MaxStepArgBytes)
+		}
+	}
+	return nil
+}
+
+// Decode 解析分享串，校验步骤数、参数长度与每个操作 ID。
 func Decode(s string) ([]Step, error) {
 	t := strings.TrimSpace(s)
 	t = strings.TrimPrefix(t, sharePrefix)
 	if t == "" {
 		return nil, i18n.E("err.recipe.share")
+	}
+	if len(t) > MaxShareBytes {
+		return nil, i18n.E("err.recipe.share_too_large", MaxShareBytes>>10)
 	}
 	var raw []byte
 	var decErr error = i18n.E("err.recipe.share")
@@ -259,17 +296,18 @@ func Decode(s string) ([]Step, error) {
 			break
 		}
 	}
-	if decErr != nil {
+	if decErr != nil || len(raw) > MaxShareBytes {
+		if len(raw) > MaxShareBytes {
+			return nil, i18n.E("err.recipe.share_too_large", MaxShareBytes>>10)
+		}
 		return nil, i18n.E("err.recipe.share")
 	}
 	var steps []Step
 	if err := json.Unmarshal(raw, &steps); err != nil || len(steps) == 0 {
 		return nil, i18n.E("err.recipe.share")
 	}
-	for _, st := range steps {
-		if !IsOp(st.Op) {
-			return nil, i18n.E("err.recipe.op", st.Op)
-		}
+	if err := Validate(steps); err != nil {
+		return nil, err
 	}
 	return steps, nil
 }

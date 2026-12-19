@@ -241,6 +241,10 @@ func (a *App) addRecipeStep(op string) {
 	if !recipe.IsOp(op) {
 		op = recipe.Ops[0]
 	}
+	if len(a.recipeSteps) >= recipe.MaxSteps {
+		a.recipeErr.Set(a.t("err.recipe.too_many_steps", recipe.MaxSteps))
+		return
+	}
 	a.recipeSteps = append(a.recipeSteps, recipeStepState{op: mgo.NewSignal(op), arg: mgo.NewSignal("")})
 	a.saveRecipeNow()
 	a.runRecipe(false)

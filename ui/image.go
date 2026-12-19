@@ -218,21 +218,39 @@ func (a *App) runImage(op string) {
 		return
 	}
 	a.imgResult = out
-	ext := ".png"
-	if (opt.Format == "jpeg" || opt.Format == "") && !strings.HasSuffix(strings.ToLower(a.imgName), ".png") {
-		ext = ".jpg"
-	}
-	a.imgResName = "output" + ext
 	info, infoErr := imgx.Info(out)
-	format := "PNG"
-	if infoErr == nil {
-		format = strings.ToUpper(info.Format)
-	}
+	format, ext := imageResultMeta(info, infoErr, opt.Format, a.imgName)
+	a.imgResName = "output" + ext
 	a.imgResFmt = format
 	a.imgResFav = false
 	a.refreshImageInfo()
 	a.imgRev.Set(a.imgRev.Peek() + 1)
 	a.pushHistory("image", a.imgName)
+}
+
+// imageResultMeta 按实际编码结果决定展示格式与文件名扩展名（GIF 等保持原格式
+// 输入实际输出 PNG 时，文件名必须是 .png；仅 info 读取失败时退回选项 / 源文件名推断）。
+func imageResultMeta(info imgx.ImageInfo, infoErr error, optFormat, srcName string) (format, ext string) {
+	format, ext = "PNG", ".png"
+	if infoErr == nil {
+		format = strings.ToUpper(info.Format)
+		switch strings.ToLower(info.Format) {
+		case "jpeg", "jpg":
+			ext = ".jpg"
+		case "png":
+			ext = ".png"
+		default:
+			if info.Format != "" {
+				ext = "." + strings.ToLower(info.Format)
+			}
+		}
+		return format, ext
+	}
+	lowerName := strings.ToLower(srcName)
+	if optFormat == "jpeg" || (optFormat == "" && (strings.HasSuffix(lowerName, ".jpg") || strings.HasSuffix(lowerName, ".jpeg"))) {
+		return "JPEG", ".jpg"
+	}
+	return format, ext
 }
 
 func (a *App) saveImageResult() {

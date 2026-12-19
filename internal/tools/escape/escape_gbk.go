@@ -95,13 +95,21 @@ func looksChinese(s string) bool {
 }
 
 // DecodeGBKInput 从界面输入还原 GBK 字节并解码为 UTF-8：依次尝试十六进制
-// （如 c4e3bac3 或 c4 e3 ba c3）、Base64，最后把输入本身当作 GBK 字节串。
+// （如 c4e3bac3 或 c4 e3 ba c3）、明确的 Base64，最后把输入本身当作 GBK 字节串。
+// 纯 ASCII 文本本身就是合法 GBK 字节，优先原样返回，避免 "test" 这类普通词被
+// 误当成 Base64 解码成乱码。
 func DecodeGBKInput(src string) (string, error) {
 	trimmed := strings.TrimSpace(src)
 	if trimmed == "" {
 		return "", i18n.E("err.escape.empty")
 	}
-	if raw, ok := parseHexBytes(trimmed); ok {
+	if raw, ok := parseHexBytes(trimmed); ok && hexLooksExplicit(trimmed) {
+		if !gbk.ValidGBK(raw) {
+			return "", i18n.E("err.escape.utf8_invalid")
+		}
+		return string(gbk.Decode(raw)), nil
+	}
+	if raw, ok := parseHexBytes(trimmed); ok && hexAutoAcceptable(trimmed, raw) {
 		if !gbk.ValidGBK(raw) {
 			return "", i18n.E("err.escape.utf8_invalid")
 		}
@@ -113,14 +121,73 @@ func DecodeGBKInput(src string) (string, error) {
 		}
 		return r
 	}, trimmed)
-	if clean != "" && isBase64Chars(clean) {
+	if isExplicitBase64(clean) {
 		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
 			if raw, err := enc.DecodeString(clean); err == nil && len(raw) > 0 && gbk.ValidGBK(raw) {
 				return string(gbk.Decode(raw)), nil
 			}
 		}
 	}
+	if isASCII(trimmed) {
+		return trimmed, nil
+	}
 	return GBKToUTF8(src)
+}
+
+// hexLooksExplicit 判断十六进制输入是否带明确标记（0x 前缀或分组空白）。
+func hexLooksExplicit(trimmed string) bool {
+	if strings.HasPrefix(trimmed, "0x") || strings.HasPrefix(trimmed, "0X") {
+		return true
+	}
+	return strings.ContainsAny(trimmed, " \t\r\n")
+}
+
+// hexAutoAcceptable 处理无前缀无分隔的连续十六进制：要求至少 4 字节且解码后
+// 不含替换字符，避免 "abcd" 这类普通英文词被当成 2 字节 GBK 乱码。
+func hexAutoAcceptable(_ string, raw []byte) bool {
+	if len(raw) < 4 {
+		return false
+	}
+	return !strings.ContainsRune(string(gbk.Decode(raw)), utf8.RuneError)
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// isExplicitBase64 判断纯 ASCII 字符串是否明显是 Base64（含填充 / URL 安全字符，
+// 或同时包含大小写 / 数字等多种字符类别），避免把普通英文单词误判成 Base64。
+func isExplicitBase64(s string) bool {
+	if !isBase64Chars(s) {
+		return false
+	}
+	if strings.ContainsAny(s, "+/=-_") {
+		return true
+	}
+	classes := 0
+	var upper, lower, digit bool
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'A' && c <= 'Z':
+			upper = true
+		case c >= 'a' && c <= 'z':
+			lower = true
+		case c >= '0' && c <= '9':
+			digit = true
+		}
+	}
+	for _, b := range []bool{upper, lower, digit} {
+		if b {
+			classes++
+		}
+	}
+	return classes >= 2
 }
 
 func parseHexBytes(s string) ([]byte, bool) {

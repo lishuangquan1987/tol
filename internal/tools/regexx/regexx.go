@@ -10,6 +10,10 @@ import (
 // MaxInputBytes 是正则处理的输入上限，防止超大文本卡住界面。
 const MaxInputBytes = 4 << 20
 
+// MaxMatches 是单次匹配返回的最大命中数：x* 这类零宽模式在长文本上可产生数百万个
+// 空匹配，限制数量并在 Result.Truncated 标记，避免占满内存与界面渲染。
+const MaxMatches = 10_000
+
 // Group 是一个捕获组。
 type Group struct {
 	Name  string
@@ -27,8 +31,9 @@ type Match struct {
 
 // Result 是匹配结果。
 type Result struct {
-	Pattern string
-	Matches []Match
+	Pattern   string
+	Matches   []Match
+	Truncated bool // 命中数超过 MaxMatches，本次只保留前 MaxMatches 条
 }
 
 // Find 返回全部匹配（含捕获组）。
@@ -47,8 +52,12 @@ func Find(pattern, input string) (Result, error) {
 		return Result{}, i18n.E("err.regex.groups")
 	}
 	names := re.SubexpNames()
-	locs := re.FindAllStringSubmatchIndex(input, -1)
-	res := Result{Pattern: pattern, Matches: make([]Match, 0, len(locs))}
+	locs := re.FindAllStringSubmatchIndex(input, MaxMatches+1)
+	truncated := len(locs) > MaxMatches
+	if truncated {
+		locs = locs[:MaxMatches]
+	}
+	res := Result{Pattern: pattern, Matches: make([]Match, 0, len(locs)), Truncated: truncated}
 	for _, loc := range locs {
 		m := Match{Text: input[loc[0]:loc[1]], Index: loc[0]}
 		for gi := 1; gi < len(loc)/2; gi++ {

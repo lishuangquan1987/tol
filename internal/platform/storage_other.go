@@ -3,28 +3,29 @@
 package platform
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 
 	mygo "github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/preferences"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 // IsDesktop 报告当前是否为桌面端构建。
 func IsDesktop() bool { return true }
 
-// ReadFile 读取用户选择的本地文件（单文件上限 64 MiB）。
+// ReadFile 读取用户选择的本地文件（单文件上限 MaxReadFileBytes）。
 func ReadFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
 	if info.IsDir() {
-		return nil, errors.New("platform: not a file")
+		return nil, i18n.E("err.platform.not_a_file")
 	}
-	if info.Size() > 64<<20 {
-		return nil, errors.New("platform: file too large (max 64 MiB)")
+	if info.Size() > MaxReadFileBytes {
+		return nil, i18n.E("err.platform.file_too_large", MaxReadFileBytes>>20)
 	}
 	return os.ReadFile(path)
 }

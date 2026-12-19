@@ -24,3 +24,9 @@ func TestStyles(t *testing.T) {
 		t.Fatal("empty should error")
 	}
 }
+
+func TestUnknownStyleErrors(t *testing.T) {
+	if _, err := To("user_name", "bogus"); err == nil {
+		t.Fatal("unknown style should return an error instead of falling back to camel")
+	}
+}

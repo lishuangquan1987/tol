@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/png"
 	"testing"
 )
@@ -82,5 +83,26 @@ func TestSampleImage(t *testing.T) {
 	}
 	if info.Format != "png" || info.Width != 320 || info.Height != 200 || info.Bytes != len(data) {
 		t.Fatalf("info=%+v", info)
+	}
+}
+
+func TestGIFDecodeRegistered(t *testing.T) {
+	pal := color.Palette{color.Black, color.White}
+	img := image.NewPaletted(image.Rect(0, 0, 2, 2), pal)
+	img.SetColorIndex(1, 1, 1)
+	var buf bytes.Buffer
+	if err := gif.Encode(&buf, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Info(buf.Bytes())
+	if err != nil {
+		t.Fatalf("GIF should decode: %v", err)
+	}
+	if info.Format != "gif" || info.Width != 2 || info.Height != 2 {
+		t.Fatalf("gif info = %+v", info)
+	}
+	out, err := Resize(buf.Bytes(), Options{})
+	if err != nil || len(out) == 0 {
+		t.Fatalf("GIF resize/convert should work: %v", err)
 	}
 }

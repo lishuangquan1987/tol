@@ -132,9 +132,16 @@ func hashBytes(spec algSpec, data []byte) []byte {
 	return h.Sum(nil)
 }
 
-// Verify 按 header 中的 alg 校验签名：HMAC 系列使用 secret；
-// 非对称算法使用 PEM 公钥或证书。签名不匹配返回 (false, nil)。
-func Verify(token, key string) (bool, error) {
+// isPEMKey 判断密钥文本是否像 PEM 公私钥 / 证书：HMAC 只能使用共享密钥，
+// 防止把 RSA 公钥当 HMAC 密钥造成算法混淆。
+func isPEMKey(key string) bool {
+	return strings.Contains(key, "-----BEGIN ")
+}
+
+// Verify 用显式指定的期望算法校验签名：HMAC 系列使用共享密钥；
+// 非对称算法使用 PEM 公钥或证书。不再信任 header 里的 alg 自动选算法，
+// 且 header alg 必须与 expectedAlg 完全一致；签名不匹配返回 (false, nil)。
+func Verify(token, key, expectedAlg string) (bool, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return false, i18n.E("err.jwt.empty")
@@ -143,17 +150,27 @@ func Verify(token, key string) (bool, error) {
 	if len(parts) != 3 {
 		return false, i18n.E("err.jwt.parts", len(parts))
 	}
+	expected := strings.ToUpper(strings.TrimSpace(expectedAlg))
+	if expected == "" {
+		return false, i18n.E("err.jwt.verify_alg_required")
+	}
+	spec, ok := lookupAlg(expected)
+	if !ok {
+		return false, i18n.E("err.jwt.alg_unsupported", expected)
+	}
 	tok, err := Decode(token)
 	if err != nil {
 		return false, err
 	}
-	spec, ok := lookupAlg(tok.Algorithm)
-	if !ok {
-		return false, i18n.E("err.jwt.alg_unsupported", tok.Algorithm)
+	if strings.ToUpper(strings.TrimSpace(tok.Algorithm)) != expected {
+		return false, i18n.E("err.jwt.alg_mismatch", tok.Algorithm, expected)
 	}
 	if spec.family == "HS" {
 		if strings.TrimSpace(key) == "" {
 			return false, i18n.E("err.jwt.secret_empty")
+		}
+		if isPEMKey(key) {
+			return false, i18n.E("err.jwt.hmac_pem")
 		}
 		mac := hmac.New(spec.newH, []byte(key))
 		mac.Write([]byte(signedInput(parts)))
@@ -232,6 +249,9 @@ func Sign(claims, alg, key string) (string, error) {
 	if spec.family == "HS" {
 		if strings.TrimSpace(key) == "" {
 			return "", i18n.E("err.jwt.secret_empty")
+		}
+		if isPEMKey(key) {
+			return "", i18n.E("err.jwt.hmac_pem")
 		}
 		mac := hmac.New(spec.newH, []byte(key))
 		mac.Write([]byte(input))

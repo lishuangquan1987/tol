@@ -29,10 +29,8 @@ on:
         type: string
         default: "dev"
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+# 默认不给任何权限，由各 job 按需声明（最小权限）。
+permissions: {}
 
 # 同一个 tag / 站点只允许一次发布在跑；不取消进行中的那次，避免留下半套附件。
 concurrency:
@@ -48,6 +46,8 @@ jobs:
   meta:
     name: 解析发布信息
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       tag: ${{ steps.m.outputs.tag }}
       version: ${{ steps.m.outputs.version }}
@@ -90,14 +90,16 @@ jobs:
     needs: meta
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: 检出代码
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.meta.outputs.ref }}
 
       - name: 安装 Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -122,7 +124,7 @@ jobs:
           ls -lh dist/release
 
       - name: 上传构建产物（Actions artifact）
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.APP_NAME }}-${{ needs.meta.outputs.version }}-linux
           path: dist/release/*
@@ -145,14 +147,16 @@ jobs:
     needs: meta
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: 检出代码
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.meta.outputs.ref }}
 
       - name: 安装 Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -185,7 +189,7 @@ jobs:
           ls -lh dist/release
 
       - name: 上传构建产物（Actions artifact）
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.APP_NAME }}-${{ needs.meta.outputs.version }}-windows
           path: dist/release/*
@@ -208,14 +212,16 @@ jobs:
     needs: meta
     if: needs.meta.outputs.tag != ''
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - name: 检出代码
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.meta.outputs.ref }}
 
       - name: 安装 Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -251,7 +257,7 @@ jobs:
           ls -lh dist/release
 
       - name: 上传构建产物（Actions artifact）
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.APP_NAME }}-${{ needs.meta.outputs.version }}-macos
           path: dist/release/*
@@ -274,6 +280,8 @@ jobs:
     needs: [meta, desktop-linux, desktop-windows, desktop-macos]
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: 生成并上传 SHA256SUMS
         env:
@@ -308,14 +316,16 @@ jobs:
     needs: [meta, checksums]
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: 检出代码
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.meta.outputs.ref }}
 
       - name: 安装 Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -334,7 +344,7 @@ jobs:
             --repo "${{ github.repository }}" --clobber
 
       - name: 上传清单产物（Actions artifact）
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tol-${{ needs.meta.outputs.version }}-packaging
           path: dist/packaging
@@ -354,7 +364,18 @@ jobs:
           fi
           repo="${HOMEBREW_TAP_REPO:-lishuangquan1987/homebrew-tol}"
           dir="$(mktemp -d)"
-          git clone "https://x-access-token:${TOKEN}@github.com/${repo}.git" "$dir"
+          askpass="$(mktemp)"
+          trap 'rm -f "$askpass"; rm -rf "$dir"' EXIT
+          cat > "$askpass" <<'ASK'
+          #!/bin/sh
+          case "$1" in
+            *Username*) echo "x-access-token" ;;
+            *Password*) printf '%s\n' "$GIT_PUSH_TOKEN" ;;
+          esac
+          ASK
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 GIT_PUSH_TOKEN="$TOKEN"
+          git clone "https://github.com/${repo}.git" "$dir"
           mkdir -p "$dir/Formula"
           cp dist/packaging/Formula/tol.rb "$dir/Formula/tol.rb"
           cd "$dir"
@@ -376,7 +397,18 @@ jobs:
           fi
           repo="${SCOOP_BUCKET_REPO:-lishuangquan1987/scoop-bucket}"
           dir="$(mktemp -d)"
-          git clone "https://x-access-token:${TOKEN}@github.com/${repo}.git" "$dir"
+          askpass="$(mktemp)"
+          trap 'rm -f "$askpass"; rm -rf "$dir"' EXIT
+          cat > "$askpass" <<'ASK'
+          #!/bin/sh
+          case "$1" in
+            *Username*) echo "x-access-token" ;;
+            *Password*) printf '%s\n' "$GIT_PUSH_TOKEN" ;;
+          esac
+          ASK
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 GIT_PUSH_TOKEN="$TOKEN"
+          git clone "https://github.com/${repo}.git" "$dir"
           mkdir -p "$dir/bucket"
           cp dist/packaging/bucket/tol.json "$dir/bucket/tol.json"
           cd "$dir"
@@ -389,17 +421,21 @@ jobs:
     name: 在线 Web（GitHub Pages）
     needs: meta
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry_1.outputs.page_url || steps.deployment_retry_2.outputs.page_url || steps.deployment_retry_3.outputs.page_url }}
     steps:
       - name: 检出代码
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.meta.outputs.ref }}
 
       - name: 安装 Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -427,7 +463,7 @@ jobs:
           cat cmd/tol/dist/web/BUILD_VERSION.txt
 
       - name: 上传 Pages 产物
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: cmd/tol/dist/web
           # 单独重跑该 job 时 artifact 仍在保留期内
@@ -437,7 +473,7 @@ jobs:
       #（actions/deploy-pages#451）：用带退避的重试规避，5 / 20 / 60 秒。
       - name: 部署到 GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         continue-on-error: true
         with:
           artifact_name: github-pages
@@ -449,7 +485,7 @@ jobs:
       - name: 部署到 GitHub Pages（重试 1）
         id: deployment_retry_1
         if: steps.deployment.outcome == 'failure'
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         continue-on-error: true
         with:
           artifact_name: github-pages
@@ -461,7 +497,7 @@ jobs:
       - name: 部署到 GitHub Pages（重试 2）
         id: deployment_retry_2
         if: steps.deployment_retry_1.outcome == 'failure'
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         continue-on-error: true
         with:
           artifact_name: github-pages
@@ -473,7 +509,7 @@ jobs:
       - name: 部署到 GitHub Pages（重试 3）
         id: deployment_retry_3
         if: steps.deployment_retry_2.outcome == 'failure'
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: github-pages
 

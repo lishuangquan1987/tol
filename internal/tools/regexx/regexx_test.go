@@ -53,3 +53,21 @@ func TestErrors(t *testing.T) {
 		t.Fatal("超大输入应报错")
 	}
 }
+
+func TestFindTruncatesZeroWidthMatches(t *testing.T) {
+	input := strings.Repeat("a", MaxMatches+10)
+	res, err := Find("x*", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated || len(res.Matches) != MaxMatches {
+		t.Fatalf("RE2: truncated=%v matches=%d, want true/%d", res.Truncated, len(res.Matches), MaxMatches)
+	}
+	res, err = FindPCRE("x*", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated || len(res.Matches) != MaxMatches {
+		t.Fatalf("PCRE: truncated=%v matches=%d, want true/%d", res.Truncated, len(res.Matches), MaxMatches)
+	}
+}

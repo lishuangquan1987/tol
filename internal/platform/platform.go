@@ -3,16 +3,29 @@
 // 系统对话框等平台 API。
 package platform
 
-import "errors"
+import "github.com/lishuangquan1987/tol/internal/i18n"
+
+// MaxReadFileBytes 是读取单个本地文件的通用上限（64 MiB），桌面与 Web 共用。
+const MaxReadFileBytes = 64 << 20
+
+// keyError 是带 i18n key 的平台哨兵错误：Error() 默认中文，Localize 按界面语言渲染，
+// 同时保持 errors.Is(err, ErrUnsupported) 这类判断可用（比较同 key 值）。
+type keyError struct{ key string }
+
+func (e keyError) Error() string               { return i18n.T(i18n.ZhHans, e.key) }
+func (e keyError) Localize(l i18n.Lang) string { return i18n.T(l, e.key) }
 
 // ErrUnsupported 表示当前平台不支持该能力（例如 Web 端的系统文件选择对话框）。
-var ErrUnsupported = errors.New("platform: unsupported")
+var ErrUnsupported error = keyError{"err.platform.unsupported"}
 
 // ErrCaptureBackend 表示没有可用的截屏捕获后端（或处于 Wayland 等受限会话）。
-var ErrCaptureBackend = errors.New("platform: no screen capture backend")
+var ErrCaptureBackend error = keyError{"err.platform.capture_backend"}
 
 // ErrCapturePermission 表示系统拒绝了屏幕录制权限（macOS）。
-var ErrCapturePermission = errors.New("platform: screen capture permission denied")
+var ErrCapturePermission error = keyError{"err.platform.capture_permission"}
+
+// ErrCaptureTimeout 表示抓屏外部命令超时（程序挂起时快速失败并恢复主窗口）。
+var ErrCaptureTimeout error = keyError{"err.platform.capture_timeout"}
 
 // DisplayTarget 描述要抓取的显示器：位置与尺寸为屏幕坐标（DIP），Scale 为缩放系数。
 // 零值表示抓取主屏或整个虚拟桌面（由平台后端决定）。

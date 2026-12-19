@@ -153,6 +153,14 @@
 - [x] 接入与文档：注册表新增 3 个工具（共 24 个入口，分组：进制转换在“格式化”，文本处理在“文本”，加密工具在“哈希与生成”）、命令面板中英文关键词与主操作、清空按钮、移动端堆叠布局与 i18n 文案全部补齐；同步 README / AGENTS / docs 并把 `mygo.json` 升至 v0.4.0
 - [x] 验证：`textx` / `basex` / `cryptox` / `detect` / `favorites` 单测补齐；`gofmt -l .` 为空、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿，六端交叉编译通过；Playwright Web 实测深链接、刷新保持、Recipe 分享链接、进制 / 文本 / HMAC / AES 交互与 390×844 手机视口无溢出；Xvfb 桌面实测新工具入口、命令面板与页面布局；Web wasm gzip 约 6.11 MB
 
+## M15 代码审查修复（已完成）
+
+- [x] 安全与隐私：JWT 验签显式期望算法 + 拒绝 PEM 作 HMAC 密钥 + 页面验签算法下拉；JWT 不写入历史并在启动时清理旧明文令牌；发布流水线最小权限、Actions 固定 SHA、tap / bucket 推送改用临时 `GIT_ASKPASS`
+- [x] 数据正确性：JSON 转换拒绝尾随内容并保留大数 / 高精度小数；JSON Schema 精确数字比较、无截断去重、布尔子 schema 与结构对比；GBK 自动解码不误伤 ASCII；未知命名风格报错；图片输出扩展名按实际格式；GIF 解码注册；点阵字体非 ASCII 回退 `?`
+- [x] 资源边界：diff 有效带 trace + 32 MiB 预算 + 输入预检并复用受保护差异；正则 10,000 匹配上限与截断提示；Recipe 32 步 / 4 KiB 参数 / 512 KiB 分享串 / 32 MiB 解压上限与 O(n log n) 排序；抓屏外部命令 8 秒超时并恢复主窗口；Web 文件选择 64 MiB 上限与 cancel 清理
+- [x] CLI 与平台：布尔开关不吞位置参数、负数取值、数值参数非法 / 缺值 / 越界报错；平台哨兵错误与存储 / 剪贴板 / 抓屏错误中英文 key 本地化
+- [x] 回归测试与验证：新增 `ui/review_fix_test.go`、`internal/cli/cli_test.go`、`internal/platform` 超时与本地化测试、`internal/tools/shotx/font_test.go` 及各工具回归测试；`gofmt -l .` 为空、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译通过；Playwright 实测 JWT 页布局、历史明文清理，CLI 实测 favicon 开关 / 非法参数 / 负 seed / diff；Web wasm gzip 6,430,408 字节（约 6.13 MB）；文档与 `mygo.json`（0.4.1）同步
+
 ## 每个里程碑的 DoD（完成定义）
 
 1. `gofmt -l .` 为空，`go vet ./...`、`mygo vet .` 零告警

@@ -137,3 +137,69 @@ func TestValidateSchema(t *testing.T) {
 		t.Fatal("invalid schema root should error")
 	}
 }
+
+func TestSchemaPrecisionDuplicatesAndBooleanSubschemas(t *testing.T) {
+	// 大整数 const 不能因 float64 精度误判相等
+	issues, err := ValidateSchema(`{"x":9007199254740992}`, `{"type":"object","properties":{"x":{"const":9007199254740993}}}`)
+	if err != nil || len(issues) != 1 {
+		t.Fatalf("big int const: issues=%v err=%v", issues, err)
+	}
+	// 1 与 1.0 语义相等
+	issues, err = ValidateSchema(`{"x":1}`, `{"type":"object","properties":{"x":{"const":1.0}}}`)
+	if err != nil || len(issues) != 0 {
+		t.Fatalf("1 == 1.0 should pass: issues=%v err=%v", issues, err)
+	}
+	// 嵌套数值同样精确比较
+	issues, err = ValidateSchema(`{"x":[9007199254740992]}`, `{"type":"object","properties":{"x":{"const":[9007199254740993]}}}`)
+	if err != nil || len(issues) != 1 {
+		t.Fatalf("nested big int const: issues=%v err=%v", issues, err)
+	}
+	// uniqueItems：前 200 字符相同但整体不同的长字符串不是重复
+	prefix := strings.Repeat("x", 200)
+	doc := `{"a":["` + prefix + `1","` + prefix + `2"]}`
+	sch := `{"type":"object","properties":{"a":{"type":"array","uniqueItems":true}}}`
+	issues, err = ValidateSchema(doc, sch)
+	if err != nil || len(issues) != 0 {
+		t.Fatalf("long distinct strings flagged duplicate: issues=%v err=%v", issues, err)
+	}
+	// 完全相同的长字符串仍应判重
+	doc = `{"a":["` + prefix + `1","` + prefix + `1"]}`
+	issues, err = ValidateSchema(doc, sch)
+	if err != nil || len(issues) != 1 {
+		t.Fatalf("identical long strings should be duplicate: issues=%v err=%v", issues, err)
+	}
+	// 布尔子 schema：properties:false、not:true、items:false、anyOf:[true]
+	cases := []struct {
+		doc, sch string
+		want     int
+	}{
+		{`{"a":1}`, `{"type":"object","properties":{"a":false}}`, 1},
+		{`{"a":1}`, `{"type":"object","properties":{"a":true}}`, 0},
+		{`1`, `{"not":true}`, 1},
+		{`1`, `{"not":false}`, 0},
+		{`[1]`, `{"type":"array","items":false}`, 1},
+		{`[1]`, `{"type":"array","items":true}`, 0},
+		{`1`, `{"anyOf":[true,false]}`, 0},
+		{`1`, `{"oneOf":[true,false]}`, 0},
+	}
+	for _, c := range cases {
+		issues, err := ValidateSchema(c.doc, c.sch)
+		if err != nil {
+			t.Fatalf("%s / %s: %v", c.doc, c.sch, err)
+		}
+		if len(issues) != c.want {
+			t.Errorf("%s / %s: issues=%v, want %d", c.doc, c.sch, issues, c.want)
+		}
+	}
+}
+
+func TestStructDiffNoTruncationFalseEqual(t *testing.T) {
+	prefix := strings.Repeat("a", 200)
+	changes, err := StructDiff(`{"s":"`+prefix+`1","n":9007199254740992}`, `{"s":"`+prefix+`2","n":9007199254740993}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 2 {
+		t.Fatalf("expected 2 changes, got %+v", changes)
+	}
+}

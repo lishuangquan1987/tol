@@ -109,6 +109,9 @@ func (a *App) runRegex(mode string) {
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "%s\n", a.t("regex.count", len(res.Matches)))
+		if res.Truncated {
+			b.WriteString(a.t("regex.truncated", regexx.MaxMatches) + "\n")
+		}
 		if len(res.Matches) == 0 {
 			b.WriteString(a.t("regex.none") + "\n")
 		}

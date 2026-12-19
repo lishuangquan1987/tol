@@ -156,3 +156,71 @@ func TestENVRoundTrip(t *testing.T) {
 		t.Fatal("nested env should error")
 	}
 }
+
+func TestJSONTrailingContentRejected(t *testing.T) {
+	for _, src := range []string{
+		`{"a":1} trailing`,
+		`{"a":1} {"b":2}`,
+		`[1,2]  3`,
+	} {
+		if _, err := JSONToYAML(src); err == nil {
+			t.Errorf("JSONToYAML(%q) should reject trailing content", src)
+		}
+		if _, err := JSONToCSV(src); err == nil {
+			t.Errorf("JSONToCSV(%q) should reject trailing content", src)
+		}
+	}
+}
+
+func TestBigNumberPrecisionPreserved(t *testing.T) {
+	const bigInt = "123456789012345678901234567890"
+	const bigFloat = "9007199254740993.5"
+	src := `[{"id":` + bigInt + `,"f":` + bigFloat + `}]`
+
+	y, err := JSONToYAML(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(y, bigInt) || !strings.Contains(y, bigFloat) || strings.Contains(y, "e+") {
+		t.Fatalf("yaml lost precision or quoted number:\n%s", y)
+	}
+	// yaml 输出里数字不能被加引号变成字符串
+	if strings.Contains(y, `"`+bigInt+`"`) || strings.Contains(y, `"`+bigFloat+`"`) {
+		t.Fatalf("yaml quoted big numbers:\n%s", y)
+	}
+
+	csvOut, err := JSONToCSV(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(csvOut, bigInt) || !strings.Contains(csvOut, bigFloat) {
+		t.Fatalf("csv lost precision:\n%s", csvOut)
+	}
+
+	sqlOut, err := JSONToSQL(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sqlOut, "VALUES ("+bigFloat+", "+bigInt+")") {
+		t.Fatalf("sql lost precision or quoted numbers:\n%s", sqlOut)
+	}
+
+	if _, err := JSONToTOML(src); err == nil {
+		t.Fatal("array root should fail TOML")
+	}
+	tomlOut, err := JSONToTOML(`{"id":` + bigInt + `,"f":` + bigFloat + `}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(tomlOut, "id = "+bigInt) || !strings.Contains(tomlOut, "f = "+bigFloat) {
+		t.Fatalf("toml lost precision:\n%s", tomlOut)
+	}
+
+	xmlOut, err := JSONToXML(`{"row":{"id":` + bigInt + `,"f":` + bigFloat + `}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(xmlOut, "<id>"+bigInt+"</id>") || !strings.Contains(xmlOut, "<f>"+bigFloat+"</f>") {
+		t.Fatalf("xml lost precision:\n%s", xmlOut)
+	}
+}

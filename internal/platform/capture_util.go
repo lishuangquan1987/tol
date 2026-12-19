@@ -4,12 +4,13 @@ package platform
 
 import (
 	"bytes"
-	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
 	"math"
 	"os"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 func captureFile(run func(out string) error) ([]byte, error) {
@@ -28,7 +29,7 @@ func captureFile(run func(out string) error) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) == 0 {
-		return nil, fmt.Errorf("capture produced an empty image")
+		return nil, i18n.E("err.platform.capture_empty")
 	}
 	return data, nil
 }

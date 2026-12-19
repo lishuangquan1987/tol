@@ -60,7 +60,7 @@
 | 密码：口令模式（EFF 词表）、排除易混字符（`0O1lI`）、必须包含类型、批量导出、强度评估 | 生成的是能记住的，不是 `x8K#mP` |
 | JWT：解码展示 header / payload、`exp` 直接显示“已过期 3 天”、HS256 验签、签发可编辑 | 只解码不验签时明确标出“签名未校验”的风险提示 |
 
-**当前状态（v0.2.0）**：已实现解码、HS / RS / ES / PS 系列（256 / 384 / 512）验签与签发（公钥支持 PEM 公钥与证书）、生成密钥对（HMAC 共享密钥、RSA 2048、P-256 / P-384 / P-521）；`exp` 以“X 天后过期 / 已过期 X”展示并在结果顶部高亮过期状态，无 `exp` 的 token 显示“无 exp 声明”；未验签时明确提示“签名未校验”；提供表单化编辑 Payload（sub / iss / aud / jti / 附加 JSON / TTL），TTL 自动写入 `iat` 与 `exp`。
+**当前状态（v0.4.1）**：已实现解码、HS / RS / ES / PS 系列（256 / 384 / 512）验签与签发（公钥支持 PEM 公钥与证书）、生成密钥对（HMAC 共享密钥、RSA 2048、P-256 / P-384 / P-521）；`exp` 以“X 天后过期 / 已过期 X”展示并在结果顶部高亮过期状态，无 `exp` 的 token 显示“无 exp 声明”；未验签时明确提示“签名未校验”；提供表单化编辑 Payload（sub / iss / aud / jti / 附加 JSON / TTL），TTL 自动写入 `iat` 与 `exp`。v0.4.1 起验签区提供显式「验签算法」下拉（生成密钥对时自动同步签发算法），`jwtx.Verify` 要求传入期望算法并校验 header `alg` 完全一致，HMAC 系列拒绝 PEM 公私钥作为密钥以防算法混淆；JWT 令牌 / 签名结果不再写入历史记录，启动读取旧历史时自动过滤并回写清理其中残留的明文 JWT。
 
 依赖候选：`crypto/*`、`golang.org/x/crypto/bcrypt`、`github.com/golang-jwt/jwt/v5`。
 
@@ -71,7 +71,7 @@
 | 默认 RE2（标准库 `regexp`）；界面明确标注“不支持前后瞻 / 反向引用”，需要时可切 PCRE 兼容模式（`dlclark/regexp2`） | 用户知道为什么 `(?<=a)` 在默认模式下报错 |
 | 分组表格、替换预览（`$1` / 命名组）、多行样本、常用正则库、生成 Go / JS / Python 代码 | 10 MB 日志匹配设超时，不卡死 |
 
-**当前状态（v0.2.2）**：RE2 匹配 / 替换 / 分组表格已上线；新增 10 个常用预设（邮箱、手机号、URL、IPv4、日期、时间、身份证、十六进制颜色、HTML 标签、连续中文）与 Go / JavaScript / Python 代码生成；界面明确提示不支持前后瞻与反向引用。新增 PCRE 兼容模式开关（`dlclark/regexp2`）：支持前后瞻、反向引用与 `(?<name>…)` 命名分组，带 2 秒超时保护；默认仍为 RE2，切换后自动重跑上次匹配并提示语法差异。
+**当前状态（v0.2.2）**：RE2 匹配 / 替换 / 分组表格已上线；新增 10 个常用预设（邮箱、手机号、URL、IPv4、日期、时间、身份证、十六进制颜色、HTML 标签、连续中文）与 Go / JavaScript / Python 代码生成；界面明确提示不支持前后瞻与反向引用。新增 PCRE 兼容模式开关（`dlclark/regexp2`）：支持前后瞻、反向引用与 `(?<name>…)` 命名分组，带 2 秒超时保护；默认仍为 RE2，切换后自动重跑上次匹配并提示语法差异。 v0.4.1 起 RE2 与 PCRE 模式单次最多返回 `MaxMatches = 10,000` 条匹配，零宽模式（如 `x*`）超限时 `Result.Truncated=true`，界面提示已截断，避免数百万空匹配占满内存与渲染。
 
 ## 4.6 二维码
 
@@ -92,7 +92,7 @@
 | --- | --- |
 | 行级 + 词级双视图；忽略空白 / 大小写；输出 unified diff 可复制；大文件截断提示 | 两个一万行文件对比 < 500 ms |
 
-**当前状态（v0.2.0）**：行级 Myers diff 与 unified diff 已上线；新增 `LinesGuard` / `CharsGuard` 超时（默认 800 ms）与网格内存上限（默认 8000 万单元）保护，超限时回退为整段删除 + 整段新增并提示；新增词级差异视图（`[-删除-]` / `{+新增+}`）与“忽略空白 / 忽略大小写”开关（词级视图对超大输入给出提示）。
+**当前状态（v0.4.1）**：行级 Myers diff 与 unified diff 已上线；`LinesGuard` / `CharsGuard` 提供超时（默认 800 ms）、网格上限（8000 万格）、trace 内存上限（默认 32 MiB）与单侧 100 万项输入预检，回溯只保存每轮有效带（内存从 `O(D·N)` 降为 `O(D²)` 并计入预算），超限回退为整段删除 + 整段新增并提示；新增词级差异视图（`[-删除-]` / `{+新增+}`）与“忽略空白 / 忽略大小写”开关（词级视图对超大输入给出提示）。界面与 CLI 复用 `UnifiedFromLines` 基于已计算的受保护差异输出 unified diff，不重复执行无保护对比。
 
 ## 4.7.1 日常工具：单位换算 / 颜色转换
 
@@ -115,7 +115,7 @@
 
 **验收**：粘一段被压缩后的 Base64，一步看到解压后的 JSON 数组，且每步中间结果可见。
 
-**当前状态（v0.2.0）**：已实现（`internal/tools/recipe` + 界面「流水线 Recipe」），支持 18 种操作、单步失败即停、导出 / 导入分享串；桌面端保存到用户偏好、Web 端保存到 `localStorage`；内置 4 套常用模板；支持把配方编码进 `?recipe=` 链接打开即恢复。
+**当前状态（v0.4.1）**：已实现（`internal/tools/recipe` + 界面「流水线 Recipe」），支持 18 种操作、单步失败即停、导出 / 导入分享串；桌面端保存到用户偏好、Web 端保存到 `localStorage`；内置 4 套常用模板；支持把配方编码进 `?recipe=` 链接打开即恢复。资源边界：最多 32 步、单步参数 4 KiB、分享串 512 KiB、gzip 解压输出 32 MiB；载入已保存配方复用 `Validate` 校验；`sortLines` 改用 `sort.Strings`（O(n log n)）。
 
 ## 4.9 桌面截图（微信式，桌面专属）
 
@@ -146,6 +146,7 @@
 - 文字标注交互（v0.3.2）：点文字工具后直接在画布点击处弹出就地输入框并自动聚焦（无需再点输入框，可直接打字，中文与 Enter 提交 / Esc 取消），✓ / ✕ 按钮同步可点；输入框位置按屏幕宽高夹在可视区域内（靠右 / 下边缘自动向左 / 上让出，尺寸走主题间距）；已有草稿时再次点击画布先落字到原位置再在新位置继续输入，落字坐标整数物理像素对齐；未按 Enter 的草稿在点画布其他位置、切换工具、改颜色 / 线宽、撤销、复制、保存、贴到窗口、钉图前自动落字，不丢失也不悬空；重做仅恢复已撤销标注、保留当前草稿与输入框（不提前落字清空重做栈）；椭圆 / 箭头 / 画笔线条改用 `Painter.StrokePolyline` 整段绘制，曲线更连续、绘制性能更好。
 - 文字导出：优先使用系统字体（Windows 微软雅黑、macOS 苹方、Linux Noto Sans CJK / 文泉驿 / DejaVu）；找不到可用字体时回退内置 5×7 点阵（ASCII 大写）。
 - 当前边界：一次覆盖光标所在显示器，不支持跨显示器拖拽选区；Wayland 与系统截屏权限遵循系统限制；macOS 普通置顶窗位于系统菜单栏 / Dock 之下，工具栏与底部提示已让开对应区域，钉图浮窗同样位于系统菜单栏之下；钉图右键按微信“快速关闭”习惯直接关闭而不弹菜单；缺少捕获后端或权限时给出可操作提示。
+- 子进程超时（v0.4.1）：Linux / macOS 抓屏外部命令统一经 `runCaptureCmd` 执行，超时 8 秒（`captureTimeout`）并返回 `ErrCaptureTimeout`；超时后 `startShot` 复位 `shotOpen`、恢复主窗口并提示「截图失败：抓屏命令超时」，不会让全局快捷键永久失效。
 
 **不做（后续单独立项）**：OCR 识图与翻译（模型体积与成本高，系统/微信已内置）、滚动长截图（需滚动检测与拼接，Wayland 不可行）、录屏。
 
@@ -316,3 +317,29 @@
 - Playwright Web 实测：`?tool=text` / `?tool=base` / `?tool=crypto` 直达对应工具页且刷新保持；`?tool=nope` 回退首页；`?recipe=tol-recipe:v1:…` 直接打开 Recipe 页，`?recipe=bad` 回退首页；命令面板搜索 `crypto` 回车后地址更新为 `?tool=crypto`，搜索 `进制转换` 在桌面端可直达；进制输入 `0xFF` 实时得到 `11111111 / 377 / 255 / FF / 73`；HMAC（key=`key`，消息 `The quick brown fox jumps over the lazy dog`）得到 HEX `f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8`；AES 输入 `hello 世界` 点击 / 按 `Ctrl+Enter` 加密后复制密文、粘贴并解密恢复原文；文本示例统计为 53 字符 / 35 不含空白 / 71 字节 / 6 行（5 非空）/ 9 单词 / 2 汉字 / 4 秒，去重结果正确；390×844 手机视口文本处理、进制转换、加密工具页 `scrollWidth=390` 无横向溢出。
 - Xvfb 1600×1000 桌面实测：首页与侧栏出现“进制转换 / 文本处理 / 加密工具”，命令面板搜索“进制转换”显示条目并回车打开页面；进制页与加密页布局正常、下拉与标签不截断。
 - 文档同步：`README.md`、`AGENTS.md`、`docs/02-product.md`、`docs/03-architecture.md`、`docs/04-feature-specs.md`、`docs/05-roadmap.md`；`mygo.json` 版本升至 `0.4.0`；Web wasm gzip 约 6.11 MB（`mygo build -platform web` 后由 `tools/pages` 输出）。
+
+## 4.15 代码审查修复：安全 / 精度 / 资源边界 / 平台细节（v0.4.1）
+
+针对全仓代码审查列出的高 / 中 / 低优先级问题逐项修复，并补充回归测试：
+
+| 审查问题 | 修复内容 |
+| --- | --- |
+| 切换语言重新随机生成密码 | `refreshOutputs` 不再调用 `runPassword`，改走 `refreshPasswordTexts`：只重算 `pwScore` 并重译 `pwErrRaw`，已生成 / 已复制的密码保持不变 |
+| JWT 验签算法混淆 | `jwtx.Verify(token, key, expectedAlg)` 要求显式期望算法，header `alg` 必须完全一致；HMAC 系列拒绝含 PEM 标记的密钥；签发同规则；新增「验签算法」下拉与 `jwtVerifyAlg` 信号，生成密钥对时同步选择 |
+| 转换器接受尾随垃圾 | `decodeJSON` 在首个完整值后用 `Decode` 校验 `io.EOF`，尾随内容返回 `err.convert.trailing`，覆盖 YAML / CSV / SQL / XML / TOML / INI / ENV / query 等所有转换 |
+| 大数字转换丢精度 | 去掉 `normalize` 的 `int64/float64` 转换，全流程保留 `json.Number`：JSON→YAML 用 `yaml.Node` 保留原写法并按整数 / 浮点打标，CSV / SQL / TOML / XML / INI / ENV 输出原始十进制 |
+| JWT 令牌明文进历史 | `historyAllowed("jwt") == false`，`newHistoryItem` / `saveHistory` 拒绝记录；`decodeHistory` 过滤旧记录并在 `loadHistory` 时回写清理（或删除空 key） |
+| GBK 自动解码误伤 ASCII / 误判大数 | 纯 ASCII 文本原样返回；连续无前缀十六进制需 ≥4 字节且解码无替换字符才按 Hex；Base64 仅在显式填充 / URL 安全字符或同时含多类字符时尝试 |
+| diff 回溯内存 `O(D·N)` | `myers` 与 `myersLimited` 改为 `traceBand` 有效带快照（`O(D²)`）；`Limit.MaxBytes` 默认 32 MiB、单侧 `maxDiffItems=1_000_000` 预检；UI / CLI 用 `UnifiedFromLines` 复用受保护差异 |
+| JSON Schema 数字 / 去重 / 布尔子 schema 误判 | `jsonEqual` 用 `big.Rat` 精确比较数字、`canonicalKey` 无截断递归比较；`uniqueItems` 用规范键；`validateAny` / `subValidateAny` 支持 `true` / `false` 子 schema（properties / items / additionalItems / allOf / anyOf / oneOf / not / `$ref`）；结构对比也改用 `jsonEqual` |
+| 零宽正则匹配无上限 | `regexx.MaxMatches = 10_000`，RE2 请求 `MaxMatches+1` 探测截断，PCRE 计数到上限停止；`Result.Truncated` 驱动界面提示 |
+| Recipe 资源边界 | `MaxSteps=32`、`MaxStepArgBytes=4096`、`MaxShareBytes=512 KiB`、`MaxDecompressBytes=32 MiB`（`io.LimitReader` + 超限报错）；`Validate` 用于分享串、已保存配方与步骤校验；`sortLines` 改 `sort.Strings`；步骤已满时界面提示 |
+| 抓屏命令无超时 | 新增 `runCaptureCmd` 与 `captureTimeout=8s`，Darwin / Linux 抓屏统一带 `context.WithTimeout`，`ErrCaptureTimeout` 本地化并在 `startShot` 恢复主窗口 |
+| Web 文件选择无上限 / 回调泄漏 | 读取前检查 `file.size` 与 `Uint8Array` 长度上限 `MaxReadFileBytes=64 MiB`；`onChange` / `onCancel` 共享幂等清理（移除隐藏 input 并释放 `js.Func`），异常路径也释放；读取失败 / 权限错误使用 i18n key |
+| CLI 参数解析与静默默认值 | 新增 `boolCLIFlags`（`sort` / `favicon` / `hidden`）不再吞后续位置参数；支持 `-name=value`、`--` 与负数取值；`intFlag` / `int64Flag` / `rangeFlag` 对非法数字、缺值、越界返回明确错误（mock / image / qr） |
+| 发布流水线凭证与权限 | 顶层 `permissions: {}`，各 job 最小权限（元数据读、上传写、Pages 写 + OIDC）；所有 Actions 固定到 commit SHA；Homebrew / Scoop 推送改用临时 `GIT_ASKPASS`（脚本不含 token，从 `GIT_PUSH_TOKEN` 读取，trap 清理）替代 URL 拼接 token |
+| 平台错误英文直出 | 哨兵错误改为 `keyError`（实现 `Error` / `Localize`，保持 `errors.Is` 可用）；文件过大 / 非文件 / 读取失败 / 剪贴板失败 / 存储写入失败 / 抓屏缺失等改用 `i18n.E` key，中英文同步 |
+| 低优先级细节 | 点阵字体非 ASCII 统一回退 `?`；`imgx` / `qrx` 显式注册 `image/gif`；图片结果扩展名按 `info.Format` 生成；`namingx.To` 未知风格报错；`AGENTS.md` 状态同步至 M1–M15 |
+| 测试缺口 | 新增 `ui/review_fix_test.go`、`internal/cli/cli_test.go`、`internal/platform/errors_test.go`、`internal/platform/capture_other_test.go`、`internal/tools/shotx/font_test.go`，并补充 convertx / escape / namingx / regexx / diffx / jsonx / recipe / imgx 回归测试 |
+
+**验收**：`gofmt -l .` 为空，`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过；Web 构建 `wasm gzip 6,430,408 字节（约 6.13 MB）`；Playwright 实测旧 `tol:history.v1` 中明文 JWT 在页面加载后被清理并保留普通记录，JWT 页桌面 1366 与 390×844 手机视口均无横向溢出、验签算法下拉（HS256）完整显示，填入 HS256 令牌与密钥验签显示“签名校验通过（HS256）”；Web 图片页选择文件后隐藏 input 已清理；CLI 实测 `tol image icon.png --favicon -o …` 正确识别布尔开关、非法 `-n abc` 返回中文错误、负 seed 正常生成、`tol diff` 正常输出。

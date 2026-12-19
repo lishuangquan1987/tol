@@ -22,10 +22,8 @@ func loadSavedRecipe() ([]recipe.Step, bool) {
 	if err := json.Unmarshal([]byte(raw), &steps); err != nil || len(steps) == 0 {
 		return nil, false
 	}
-	for _, st := range steps {
-		if !recipe.IsOp(st.Op) {
-			return nil, false
-		}
+	if err := recipe.Validate(steps); err != nil {
+		return nil, false
 	}
 	return steps, true
 }

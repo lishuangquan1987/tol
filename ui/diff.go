@@ -122,6 +122,6 @@ func (a *App) runDiff() {
 		return
 	}
 	a.diffOut.Set(diffx.Render(lines))
-	a.diffUni.Set(diffx.UnifiedOpt(left, right, "a.txt", "b.txt", opt))
+	a.diffUni.Set(diffx.UnifiedFromLines(lines, "a.txt", "b.txt"))
 	a.pushHistory("diff", left)
 }

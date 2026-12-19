@@ -1,6 +1,8 @@
 package recipe
 
 import (
+	"bytes"
+	"compress/gzip"
 	"strings"
 	"testing"
 )
@@ -108,5 +110,40 @@ func TestNeedsArgAndKeys(t *testing.T) {
 	}
 	if !NeedsArg("json_jq") || NeedsArg("json_format") {
 		t.Fatal("NeedsArg mismatch")
+	}
+}
+
+func TestResourceLimits(t *testing.T) {
+	// 步骤数上限
+	steps := make([]Step, MaxSteps+1)
+	for i := range steps {
+		steps[i] = Step{Op: "text_trim"}
+	}
+	if err := Validate(steps); err == nil {
+		t.Fatal("too many steps should error")
+	}
+	// 参数过长
+	long := make([]Step, 1)
+	long[0] = Step{Op: "json_jq", Arg: strings.Repeat("a", MaxStepArgBytes+1)}
+	if err := Validate(long); err == nil {
+		t.Fatal("too long arg should error")
+	}
+	if _, err := Decode(strings.Repeat("A", MaxShareBytes+1)); err == nil {
+		t.Fatal("oversized share string should error")
+	}
+	// gzip 解压上限：压缩 32 MiB 零字节，输出超限必须拒绝
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	chunk := make([]byte, 1<<20)
+	for i := 0; i <= MaxDecompressBytes>>20; i++ {
+		if _, err := zw.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gunzip(buf.String()); err == nil {
+		t.Fatal("gzip bomb output should be rejected")
 	}
 }

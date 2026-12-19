@@ -7,37 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 )
-
-// normalize 把 json.Number 转成 int64 / float64，便于 YAML 与 CSV 序列化。
-func normalize(v any) any {
-	switch x := v.(type) {
-	case json.Number:
-		if i, err := x.Int64(); err == nil {
-			return i
-		}
-		if f, err := x.Float64(); err == nil {
-			return f
-		}
-		return x.String()
-	case map[string]any:
-		for k, vv := range x {
-			x[k] = normalize(vv)
-		}
-		return x
-	case []any:
-		for i, vv := range x {
-			x[i] = normalize(vv)
-		}
-		return x
-	}
-	return v
-}
 
 func decodeJSON(src string) (any, error) {
 	trimmed := strings.TrimSpace(src)
@@ -50,16 +26,64 @@ func decodeJSON(src string) (any, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, i18n.E("err.convert.json", err)
 	}
-	return normalize(v), nil
+	// 只允许一个完整 JSON 值：拒绝尾随内容，避免 {"a":1} garbage 被静默接受。
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return nil, i18n.E("err.convert.trailing")
+		}
+		return nil, i18n.E("err.convert.json", err)
+	}
+	return v, nil
 }
 
-// JSONToYAML 把 JSON 转为 YAML。
+// yamlNode 把 JSON 值构造为 yaml.Node：json.Number 保留原始十进制写法并标记为
+// !!int / !!float，避免先转 float64 丢精度或被 yaml.Marshal 当成字符串加引号。
+func yamlNode(v any) *yaml.Node {
+	switch x := v.(type) {
+	case nil:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"}
+	case string:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: x}
+	case bool:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(x)}
+	case json.Number:
+		tag := "!!float"
+		if !strings.ContainsAny(x.String(), ".eE") {
+			tag = "!!int"
+		}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: x.String()}
+	case []any:
+		n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		for _, item := range x {
+			n.Content = append(n.Content, yamlNode(item))
+		}
+		return n
+	case map[string]any:
+		n := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		for _, k := range orderedKeys(x) {
+			n.Content = append(n.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k},
+				yamlNode(x[k]),
+			)
+		}
+		return n
+	default:
+		var n yaml.Node
+		if err := n.Encode(v); err != nil {
+			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: fmt.Sprint(v)}
+		}
+		return &n
+	}
+}
+
+// JSONToYAML 把 JSON 转为 YAML（保留大整数 / 高精度小数的原始写法）。
 func JSONToYAML(src string) (string, error) {
 	v, err := decodeJSON(src)
 	if err != nil {
 		return "", err
 	}
-	b, err := yaml.Marshal(v)
+	b, err := yaml.Marshal(yamlNode(v))
 	if err != nil {
 		return "", i18n.E("err.convert.yaml", err)
 	}
@@ -304,6 +328,8 @@ func sqlValue(v any) string {
 		return fmt.Sprint(x)
 	case float64:
 		return fmt.Sprint(x)
+	case json.Number:
+		return x.String()
 	default:
 		b, _ := json.Marshal(x)
 		return "'" + strings.ReplaceAll(string(b), "'", "''") + "'"

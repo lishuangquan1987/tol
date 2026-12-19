@@ -253,14 +253,18 @@ func myers(a, b []string) []Line {
 	max := n + m
 	offset := max
 	v := make([]int, 2*max+3)
-	// trace[d] 是第 d 轮开始前的 v（即第 d-1 轮结束后的状态）
-	trace := make([][]int, 0, max+1)
+	// trace[d] 只保存第 d 轮开始前的有效带（宽度 2d-1），避免每轮拷贝整条 v
+	// 导致回溯内存为 O(D·N)。
+	trace := make([]traceBand, 1, 1+minInt(max, 1024))
 	dFound := 0
 	found := false
 	for d := 0; d <= max && !found; d++ {
-		snap := make([]int, len(v))
-		copy(snap, v)
-		trace = append(trace, snap)
+		if d > 0 {
+			width := 2*d - 1
+			xs := make([]int, width)
+			copy(xs, v[offset-(d-1):offset+d])
+			trace = append(trace, traceBand{start: -(d - 1), xs: xs})
+		}
 		for k := -d; k <= d; k += 2 {
 			var x int
 			if k == -d || (k != d && v[offset+k-1] < v[offset+k+1]) {
@@ -288,12 +292,12 @@ func myers(a, b []string) []Line {
 		vPrev := trace[d]
 		k := x - y
 		var prevK int
-		if k == -d || (k != d && vPrev[offset+k-1] < vPrev[offset+k+1]) {
+		if k == -d || (k != d && vPrev.at(k-1) < vPrev.at(k+1)) {
 			prevK = k + 1
 		} else {
 			prevK = k - 1
 		}
-		prevX := vPrev[offset+prevK]
+		prevX := vPrev.at(prevK)
 		prevY := prevX - prevK
 		for x > prevX && y > prevY {
 			x--
@@ -339,13 +343,18 @@ func Unified(a, b, nameA, nameB string) string {
 
 // UnifiedOpt 与 Unified 相同，但按选项忽略大小写 / 空白差异。
 func UnifiedOpt(a, b, nameA, nameB string, opt Options) string {
+	return UnifiedFromLines(LinesOpt(a, b, opt), nameA, nameB)
+}
+
+// UnifiedFromLines 根据已有的差异序列生成 unified diff 文本（上下文 3 行），
+// 供已带资源上限的行对比复用，避免再次执行一遍无保护 diff。
+func UnifiedFromLines(lines []Line, nameA, nameB string) string {
 	if nameA == "" {
 		nameA = "a"
 	}
 	if nameB == "" {
 		nameB = "b"
 	}
-	lines := LinesOpt(a, b, opt)
 	var bld strings.Builder
 	fmt.Fprintf(&bld, "--- %s\n+++ %s\n", nameA, nameB)
 	const ctx = 3
@@ -422,4 +431,11 @@ func UnifiedOpt(a, b, nameA, nameB string, opt Options) string {
 		}
 	}
 	return bld.String()
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

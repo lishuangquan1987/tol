@@ -124,6 +124,9 @@ func VerifyHS256(token, secret string) (bool, error) {
 	if t.Algorithm != "HS256" {
 		return false, i18n.E("err.jwt.alg", t.Algorithm)
 	}
+	if isPEMKey(secret) {
+		return false, i18n.E("err.jwt.hmac_pem")
+	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(parts[0] + "." + parts[1]))
 	want := mac.Sum(nil)

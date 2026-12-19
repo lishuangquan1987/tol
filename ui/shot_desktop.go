@@ -125,6 +125,8 @@ func (a *App) startShot() {
 					a.shotErr.Set(a.t("shot.macos_perm"))
 				case errors.Is(err, platform.ErrCaptureBackend):
 					a.shotErr.Set(a.t("shot.wayland"))
+				case errors.Is(err, platform.ErrCaptureTimeout):
+					a.shotErr.Set(a.t("shot.capture_timeout"))
 				default:
 					a.shotErr.Set(a.t("shot.capture_failed", err))
 				}

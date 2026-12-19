@@ -50,6 +50,10 @@ func FindPCRE(pattern, input string) (Result, error) {
 		if err != nil {
 			return Result{}, mapPCREErr(err)
 		}
+		if len(res.Matches) >= MaxMatches {
+			res.Truncated = true
+			break
+		}
 		groups := m.Groups()
 		match := Match{Text: m.String(), Index: runeToByteIndex(input, m.Index)}
 		for gi := 1; gi < len(groups); gi++ {

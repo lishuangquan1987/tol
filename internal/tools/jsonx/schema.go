@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"regexp"
 	"sort"
 	"strconv"
@@ -145,18 +146,102 @@ func asFloat(v any) (float64, bool) {
 	return f, true
 }
 
+// jsonEqual 按 JSON Schema 语义比较两个值：数字用精确有理数比较（9007199254740992
+// 与 9007199254740993 不相等，1 与 1.0 相等），字符串 / 容器不截断、递归比较。
 func jsonEqual(a, b any) bool {
-	an, aNum := a.(json.Number)
-	bn, bNum := b.(json.Number)
-	if aNum && bNum {
-		af, err1 := an.Float64()
-		bf, err2 := bn.Float64()
-		if err1 == nil && err2 == nil {
-			return af == bf
+	if _, ok := a.(json.Number); ok {
+		if _, ok := b.(json.Number); !ok {
+			return false
 		}
-		return an.String() == bn.String()
+	} else if _, ok := b.(json.Number); ok {
+		return false
 	}
-	return compactValue(a) == compactValue(b)
+	return canonicalKey(a) == canonicalKey(b)
+}
+
+// numberKey 把 JSON 数字转成精确、可比较的规范键；无法解析时退回原始写法。
+func numberKey(s string) string {
+	if r, ok := new(big.Rat).SetString(s); ok {
+		return r.RatString()
+	}
+	return "raw:" + s
+}
+
+// writeCanonical 把任意 JSON 值写成无截断的规范字符串，供相等性 / 去重判断。
+func writeCanonical(b *strings.Builder, v any) {
+	switch x := v.(type) {
+	case nil:
+		b.WriteString("null")
+	case bool:
+		if x {
+			b.WriteString("true")
+		} else {
+			b.WriteString("false")
+		}
+	case string:
+		raw, _ := json.Marshal(x)
+		b.WriteString(string(raw))
+	case json.Number:
+		b.WriteString("N(")
+		b.WriteString(numberKey(x.String()))
+		b.WriteByte(')')
+	case []any:
+		b.WriteByte('[')
+		for i, item := range x {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			writeCanonical(b, item)
+		}
+		b.WriteByte(']')
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		b.WriteByte('{')
+		for i, k := range keys {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			raw, _ := json.Marshal(k)
+			b.WriteString(string(raw))
+			b.WriteByte(':')
+			writeCanonical(b, x[k])
+		}
+		b.WriteByte('}')
+	default:
+		raw, _ := json.Marshal(x)
+		b.Write(raw)
+	}
+}
+
+func canonicalKey(v any) string {
+	var b strings.Builder
+	writeCanonical(&b, v)
+	return b.String()
+}
+
+// validateAny 校验任意 JSON Schema（兼容 true / false 布尔 schema）。
+func (v *schemaValidator) validateAny(doc any, sch any, path string, depth int) {
+	if depth > 64 {
+		return
+	}
+	switch s := sch.(type) {
+	case bool:
+		if !s {
+			v.add(path, "schema.not")
+		}
+	case map[string]any:
+		v.validate(doc, s, path, depth)
+	}
+}
+
+func (v *schemaValidator) subValidateAny(doc any, sch any, path string, depth int) []SchemaIssue {
+	tmp := &schemaValidator{root: v.root}
+	tmp.validateAny(doc, sch, path, depth)
+	return tmp.issues
 }
 
 func flag(s map[string]any, key string) (bool, bool) {
@@ -173,14 +258,7 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 		if err != nil {
 			v.add(path, "schema.ref", err.Error())
 		} else {
-			switch t := target.(type) {
-			case map[string]any:
-				v.validate(doc, t, path, depth+1)
-			case bool:
-				if !t {
-					v.add(path, "schema.not")
-				}
-			}
+			v.validateAny(doc, target, path, depth+1)
 		}
 	}
 
@@ -278,17 +356,20 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 		}
 		if uniq, _ := flag(sch, "uniqueItems"); uniq {
 			seen := map[string]bool{}
-			for i, item := range x {
-				k := compactValue(item)
+			for _, item := range x {
+				k := canonicalKey(item)
 				if seen[k] {
 					v.add(path, "schema.unique_items", compactValue(item))
 					break
 				}
 				seen[k] = true
-				_ = i
 			}
 		}
 		switch items := sch["items"].(type) {
+		case bool:
+			for i, item := range x {
+				v.validateAny(item, items, pathIndex(path, i), depth+1)
+			}
 		case map[string]any:
 			for i, item := range x {
 				v.validate(item, items, pathIndex(path, i), depth+1)
@@ -296,18 +377,18 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 		case []any:
 			for i, item := range x {
 				if i < len(items) {
-					if s, ok := items[i].(map[string]any); ok {
-						v.validate(item, s, pathIndex(path, i), depth+1)
-					}
+					v.validateAny(item, items[i], pathIndex(path, i), depth+1)
 					continue
 				}
-				switch extra := sch["additionalItems"].(type) {
-				case bool:
-					if !extra {
-						v.add(pathIndex(path, i), "schema.additional_properties", strconv.Itoa(i))
+				if extra, ok := sch["additionalItems"]; ok {
+					switch extra := extra.(type) {
+					case bool:
+						if !extra {
+							v.add(pathIndex(path, i), "schema.additional_properties", strconv.Itoa(i))
+						}
+					default:
+						v.validateAny(item, extra, pathIndex(path, i), depth+1)
 					}
-				case map[string]any:
-					v.validate(item, extra, pathIndex(path, i), depth+1)
 				}
 			}
 		}
@@ -336,11 +417,8 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			if ps, ok := props[k].(map[string]any); ok {
-				v.validate(x[k], ps, pathKey(path, k), depth+1)
-				continue
-			}
-			if _, defined := props[k]; defined {
+			if ps, defined := props[k]; defined {
+				v.validateAny(x[k], ps, pathKey(path, k), depth+1)
 				continue
 			}
 			switch extra := sch["additionalProperties"].(type) {
@@ -348,27 +426,23 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 				if !extra {
 					v.add(path, "schema.additional_properties", k)
 				}
-			case map[string]any:
-				v.validate(x[k], extra, pathKey(path, k), depth+1)
+			default:
+				if extra != nil {
+					v.validateAny(x[k], extra, pathKey(path, k), depth+1)
+				}
 			}
 		}
 	}
 
 	if all, ok := sch["allOf"].([]any); ok {
 		for _, s := range all {
-			if m, ok := s.(map[string]any); ok {
-				v.validate(doc, m, path, depth+1)
-			}
+			v.validateAny(doc, s, path, depth+1)
 		}
 	}
 	if anyList, ok := sch["anyOf"].([]any); ok {
 		passed := false
 		for _, s := range anyList {
-			m, ok := s.(map[string]any)
-			if !ok {
-				continue
-			}
-			if len(v.subValidate(doc, m, path, depth+1)) == 0 {
+			if len(v.subValidateAny(doc, s, path, depth+1)) == 0 {
 				passed = true
 				break
 			}
@@ -380,11 +454,7 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 	if oneList, ok := sch["oneOf"].([]any); ok {
 		count := 0
 		for _, s := range oneList {
-			m, ok := s.(map[string]any)
-			if !ok {
-				continue
-			}
-			if len(v.subValidate(doc, m, path, depth+1)) == 0 {
+			if len(v.subValidateAny(doc, s, path, depth+1)) == 0 {
 				count++
 			}
 		}
@@ -392,8 +462,8 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 			v.add(path, "schema.one_of", count)
 		}
 	}
-	if notSch, ok := sch["not"].(map[string]any); ok {
-		if len(v.subValidate(doc, notSch, path, depth+1)) == 0 {
+	if notSch, ok := sch["not"]; ok {
+		if len(v.subValidateAny(doc, notSch, path, depth+1)) == 0 {
 			v.add(path, "schema.not")
 		}
 	}

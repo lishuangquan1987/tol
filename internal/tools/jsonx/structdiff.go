@@ -125,8 +125,7 @@ func diffValue(a, b any, path string, out *[]Change) {
 		}
 		return
 	}
-	ca, cb := compactValue(a), compactValue(b)
-	if ca != cb {
-		*out = append(*out, Change{Path: path, Kind: "changed", Old: ca, New: cb})
+	if !jsonEqual(a, b) {
+		*out = append(*out, Change{Path: path, Kind: "changed", Old: compactValue(a), New: compactValue(b)})
 	}
 }

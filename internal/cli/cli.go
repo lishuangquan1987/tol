@@ -83,6 +83,20 @@ type parsed struct {
 	bools map[string]bool
 }
 
+// boolCLIFlags 是不接受取值的开关；解析器不再把紧随其后的位置参数误吞成 flag 值。
+var boolCLIFlags = map[string]bool{
+	"sort":    true,
+	"favicon": true,
+	"hidden":  true,
+}
+
+func looksNegativeNumber(s string) bool {
+	if len(s) < 2 || s[0] != '-' {
+		return false
+	}
+	return (s[1] >= '0' && s[1] <= '9') || s[1] == '.'
+}
+
 func parseArgs(args []string) parsed {
 	p := parsed{flags: map[string]string{}, bools: map[string]bool{}}
 	for i := 0; i < len(args); i++ {
@@ -94,10 +108,20 @@ func parseArgs(args []string) parsed {
 		if strings.HasPrefix(a, "-") && len(a) > 1 && a != "-" {
 			name := strings.TrimLeft(a, "-")
 			if k, v, ok := strings.Cut(name, "="); ok {
+				if boolCLIFlags[k] {
+					if b, err := strconv.ParseBool(v); err == nil {
+						p.bools[k] = b
+						continue
+					}
+				}
 				p.flags[k] = v
 				continue
 			}
-			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			if boolCLIFlags[name] {
+				p.bools[name] = true
+				continue
+			}
+			if i+1 < len(args) && (args[i+1] == "-" || !strings.HasPrefix(args[i+1], "-") || looksNegativeNumber(args[i+1])) {
 				p.flags[name] = args[i+1]
 				i++
 			} else {
@@ -115,6 +139,44 @@ func (p parsed) flag(name, def string) string {
 		return v
 	}
 	return def
+}
+
+// intFlag 解析整数参数：缺失取默认值，非法数字或缺少取值返回明确错误，不再静默回落。
+func (p parsed) intFlag(name string, def int) (int, error) {
+	if p.bools[name] {
+		return 0, i18n.E("cli.missing_value", name)
+	}
+	raw, ok := p.flags[name]
+	if !ok {
+		return def, nil
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		return 0, i18n.E("cli.bad_number", name, raw)
+	}
+	return v, nil
+}
+
+func (p parsed) int64Flag(name string, def int64) (int64, error) {
+	if p.bools[name] {
+		return 0, i18n.E("cli.missing_value", name)
+	}
+	raw, ok := p.flags[name]
+	if !ok {
+		return def, nil
+	}
+	v, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil {
+		return 0, i18n.E("cli.bad_number", name, raw)
+	}
+	return v, nil
+}
+
+func rangeFlag(name string, v, min, max int) error {
+	if v < min || v > max {
+		return i18n.E("cli.bad_range", name, strconv.Itoa(v))
+	}
+	return nil
 }
 
 func readStdin() ([]byte, error) {
@@ -319,7 +381,8 @@ func cmdDiff(args []string) error {
 	if err != nil {
 		return i18n.E("cli.read_fail", err)
 	}
-	out := diffx.Unified(string(a), string(b), fa, fb)
+	lines, _ := diffx.LinesGuardOpt(string(a), string(b), diffx.Options{}, diffx.DefaultLimit())
+	out := diffx.UnifiedFromLines(lines, fa, fb)
 	return writeOut(p, []byte(out+"\n"))
 }
 
@@ -472,12 +535,19 @@ func cmdRecipe(args []string) error {
 func cmdMock(args []string) error {
 	p := parseArgs(args)
 	opt := mockx.DefaultOptions()
-	if v, err := strconv.Atoi(p.flag("n", "10")); err == nil {
-		opt.Count = v
+	count, err := p.intFlag("n", 10)
+	if err != nil {
+		return err
 	}
-	if v, err := strconv.ParseInt(p.flag("seed", "42"), 10, 64); err == nil {
-		opt.Seed = v
+	if err := rangeFlag("n", count, 1, 1000); err != nil {
+		return err
 	}
+	seed, err := p.int64Flag("seed", 42)
+	if err != nil {
+		return err
+	}
+	opt.Count = count
+	opt.Seed = seed
 	opt.Locale = p.flag("locale", "zh")
 	opt.Format = p.flag("format", "json")
 	out, err := mockx.Generate(opt)
@@ -526,6 +596,28 @@ func cmdImage(args []string) error {
 		return i18n.E("cli.read_fail", err)
 	}
 	out := p.flag("o", "")
+	// 先校验所有数值参数，即使本次走 --favicon 分支也拒绝非法取值。
+	q, err := p.intFlag("q", 82)
+	if err != nil {
+		return err
+	}
+	if err := rangeFlag("q", q, 1, 100); err != nil {
+		return err
+	}
+	w, err := p.intFlag("w", 0)
+	if err != nil {
+		return err
+	}
+	if w < 0 {
+		return i18n.E("cli.bad_range", "w", strconv.Itoa(w))
+	}
+	h, err := p.intFlag("h", 0)
+	if err != nil {
+		return err
+	}
+	if h < 0 {
+		return i18n.E("cli.bad_range", "h", strconv.Itoa(h))
+	}
 	if p.bools["favicon"] {
 		ico, err := imgx.Favicon(data)
 		if err != nil {
@@ -536,16 +628,7 @@ func cmdImage(args []string) error {
 		}
 		return writeOut(parsed{flags: map[string]string{"o": out}}, ico)
 	}
-	opt := imgx.Options{Format: p.flag("format", ""), Quality: 82}
-	if v, err := strconv.Atoi(p.flag("q", "82")); err == nil {
-		opt.Quality = v
-	}
-	if v, err := strconv.Atoi(p.flag("w", "0")); err == nil {
-		opt.MaxWidth = v
-	}
-	if v, err := strconv.Atoi(p.flag("h", "0")); err == nil {
-		opt.MaxHeight = v
-	}
+	opt := imgx.Options{Format: p.flag("format", ""), Quality: q, MaxWidth: w, MaxHeight: h}
 	res, err := imgx.Resize(data, opt)
 	if err != nil {
 		return err
@@ -566,7 +649,13 @@ func cmdQR(args []string) error {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
 	}
 	level := p.flag("level", "M")
-	size, _ := strconv.Atoi(p.flag("size", "480"))
+	size, err := p.intFlag("size", 480)
+	if err != nil {
+		return err
+	}
+	if err := rangeFlag("size", size, 1, 4096); err != nil {
+		return err
+	}
 	switch p.pos[0] {
 	case "encode":
 		if len(p.pos) < 2 {

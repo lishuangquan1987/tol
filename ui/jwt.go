@@ -15,13 +15,15 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/timex"
 )
 
-func (a *App) jwtAlgName() string {
-	idx := a.jwtAlg.Peek()
+func jwtAlgAt(sig *mgo.Signal[int]) string {
+	idx := sig.Peek()
 	if idx < 0 || idx >= len(jwtx.Algs) {
 		return jwtx.Algs[0]
 	}
 	return jwtx.Algs[idx]
 }
+
+func (a *App) jwtAlgName() string { return jwtAlgAt(a.jwtAlg) }
 
 func (a *App) jwtPage() {
 	c := mgo.Current()
@@ -45,7 +47,15 @@ func (a *App) jwtPage() {
 			ant.TextAreaRows(3),
 			ant.AriaLabel(tr("jwt.secret_aria")))
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ant.Paragraph(tr("jwt.verify_alg"), ant.TextStrong())
+			mgo.Dynamic(func() {
+				items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
+				for i, alg := range jwtx.Algs {
+					items = append(items, ant.SelectItem[int]{Label: alg, Value: i})
+				}
+				ant.SelectOf[int](a.jwtVerifyAlg, items, ant.AriaLabel(tr("jwt.verify_alg_aria")))
+			})
 			ant.Button(tr("jwt.decode"), ant.Primary(), ant.OnClick(func() { a.runJWT("decode") }))
 			ant.Button(tr("jwt.verify"), ant.OnClick(func() { a.runJWT("verify") }))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtIn.Set(tr("jwt.sample")) }))
@@ -195,7 +205,7 @@ func (a *App) runJWT(mode string) {
 	}
 
 	if mode == "verify" {
-		ok, err := jwtx.Verify(token, a.jwtSecret.Peek())
+		ok, err := jwtx.Verify(token, a.jwtSecret.Peek(), jwtAlgAt(a.jwtVerifyAlg))
 		if err != nil {
 			a.jwtErr.Set(a.errText(err))
 			a.jwtOut.Set("")
@@ -241,6 +251,8 @@ func (a *App) runJWTKeygen() {
 	}
 	a.jwtPriv.Set(kp.Private)
 	a.jwtSecret.Set(kp.Public)
+	// 生成密钥对后把验签算法切到同一算法，免得默认 HS256 验 RS/ES/PS 令牌报错。
+	a.jwtVerifyAlg.Set(a.jwtAlg.Peek())
 	if kp.Private == kp.Public {
 		a.jwtKeyOut.Set(kp.Private)
 	} else {

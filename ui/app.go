@@ -165,6 +165,7 @@ type App struct {
 	jwtOut        *mgo.Signal[string]
 	jwtErr        *mgo.Signal[string]
 	jwtAlg        *mgo.Signal[int]
+	jwtVerifyAlg  *mgo.Signal[int]
 	jwtClaims     *mgo.Signal[string]
 	jwtPriv       *mgo.Signal[string]
 	jwtSignOut    *mgo.Signal[string]
@@ -196,18 +197,19 @@ type App struct {
 	timeZoneOut *mgo.Signal[string]
 
 	// 哈希与生成
-	hashIn  *mgo.Signal[string]
-	hashOut *mgo.Signal[string]
-	uuidOut *mgo.Signal[string]
-	pwLen   *mgo.Signal[float64]
-	pwUpper *mgo.Signal[bool]
-	pwLower *mgo.Signal[bool]
-	pwDigit *mgo.Signal[bool]
-	pwSym   *mgo.Signal[bool]
-	pwNoAmb *mgo.Signal[bool]
-	pwOut   *mgo.Signal[string]
-	pwScore *mgo.Signal[string] // 强度文案 key
-	pwErr   *mgo.Signal[string]
+	hashIn   *mgo.Signal[string]
+	hashOut  *mgo.Signal[string]
+	uuidOut  *mgo.Signal[string]
+	pwLen    *mgo.Signal[float64]
+	pwUpper  *mgo.Signal[bool]
+	pwLower  *mgo.Signal[bool]
+	pwDigit  *mgo.Signal[bool]
+	pwSym    *mgo.Signal[bool]
+	pwNoAmb  *mgo.Signal[bool]
+	pwOut    *mgo.Signal[string]
+	pwScore  *mgo.Signal[string] // 强度文案 key
+	pwErr    *mgo.Signal[string]
+	pwErrRaw error // 仅 UI 线程读写，语言切换后据此重译密码生成错误
 
 	// 正则
 	rePattern *mgo.Signal[string]
@@ -473,23 +475,24 @@ func NewApp(version string) *App {
 		qrDecOut:  mgo.NewSignal(""),
 		qrDecErr:  mgo.NewSignal(""),
 
-		jwtIn:      mgo.NewSignal(""),
-		jwtSecret:  mgo.NewSignal(""),
-		jwtOut:     mgo.NewSignal(""),
-		jwtErr:     mgo.NewSignal(""),
-		jwtAlg:     mgo.NewSignal(0),
-		jwtClaims:  mgo.NewSignal(""),
-		jwtPriv:    mgo.NewSignal(""),
-		jwtSignOut: mgo.NewSignal(""),
-		jwtSignErr: mgo.NewSignal(""),
-		jwtKeyOut:  mgo.NewSignal(""),
-		jwtSub:     mgo.NewSignal(""),
-		jwtIss:     mgo.NewSignal(""),
-		jwtAud:     mgo.NewSignal(""),
-		jwtJti:     mgo.NewSignal(""),
-		jwtTTL:     mgo.NewSignal("3600"),
-		jwtExtra:   mgo.NewSignal(""),
-		jwtStatus:  mgo.NewSignal(""),
+		jwtIn:        mgo.NewSignal(""),
+		jwtSecret:    mgo.NewSignal(""),
+		jwtOut:       mgo.NewSignal(""),
+		jwtErr:       mgo.NewSignal(""),
+		jwtAlg:       mgo.NewSignal(0),
+		jwtVerifyAlg: mgo.NewSignal(0),
+		jwtClaims:    mgo.NewSignal(""),
+		jwtPriv:      mgo.NewSignal(""),
+		jwtSignOut:   mgo.NewSignal(""),
+		jwtSignErr:   mgo.NewSignal(""),
+		jwtKeyOut:    mgo.NewSignal(""),
+		jwtSub:       mgo.NewSignal(""),
+		jwtIss:       mgo.NewSignal(""),
+		jwtAud:       mgo.NewSignal(""),
+		jwtJti:       mgo.NewSignal(""),
+		jwtTTL:       mgo.NewSignal("3600"),
+		jwtExtra:     mgo.NewSignal(""),
+		jwtStatus:    mgo.NewSignal(""),
 
 		timeIn:      mgo.NewSignal(""),
 		timeOut:     mgo.NewSignal(""),
@@ -770,7 +773,7 @@ func (a *App) refreshOutputs() {
 		a.runHash()
 	}
 	if a.pwOut.Peek() != "" || a.pwScore.Peek() != "" || a.pwErr.Peek() != "" {
-		a.runPassword()
+		a.refreshPasswordTexts()
 	}
 	if a.idErr.Peek() != "" {
 		a.runID()
@@ -1088,6 +1091,9 @@ func (a *App) navigate(id string) {
 // newHistoryItem 根据一次输入生成历史条目：Preview 为首行截断（列表展示），
 // Text 保存完整输入（最多 4096 字符），供“重新打开”恢复多行输入。
 func newHistoryItem(toolID, input string, at time.Time) (historyItem, bool) {
+	if !historyAllowed(toolID) {
+		return historyItem{}, false
+	}
 	full := strings.TrimSpace(input)
 	if full == "" {
 		return historyItem{}, false

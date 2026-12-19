@@ -336,9 +336,13 @@ func drawText5x7(dst *image.RGBA, x, y float64, text string, scale int, c color.
 	}
 	cx := int(x)
 	for _, ch := range strings.ToUpper(text) {
-		glyph, ok := font5x7[byte(ch)]
-		if !ok {
-			glyph = font5x7['?']
+		// 点阵字体只有 ASCII 字形；中文等非 ASCII 统一画 ?，不能截断成 byte
+		// 撞到其它 ASCII 字形。
+		glyph := font5x7['?']
+		if ch < 0x80 {
+			if g, ok := font5x7[byte(ch)]; ok {
+				glyph = g
+			}
 		}
 		for gy, row := range glyph {
 			for gx := 0; gx < 5; gx++ {

@@ -79,7 +79,7 @@ func To(s, style string) (string, error) {
 			b.WriteString(titleWord(w))
 		}
 		return b.String(), nil
-	default: // camel
+	case "camel":
 		var b strings.Builder
 		for i, w := range words {
 			if i == 0 {
@@ -89,5 +89,7 @@ func To(s, style string) (string, error) {
 			}
 		}
 		return b.String(), nil
+	default:
+		return "", i18n.E("err.naming.style", style)
 	}
 }

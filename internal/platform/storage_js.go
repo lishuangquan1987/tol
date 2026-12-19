@@ -3,10 +3,11 @@
 package platform
 
 import (
-	"errors"
 	"net/url"
 	"strings"
 	"syscall/js"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 func localStorage() js.Value {
@@ -32,7 +33,7 @@ func StoreGet(key string) (v string, ok bool) {
 func StoreSet(key, value string) (err error) {
 	defer func() {
 		if recover() != nil {
-			err = errors.New("localStorage write failed")
+			err = i18n.E("err.platform.storage_write")
 		}
 	}()
 	ls := localStorage()
@@ -203,52 +204,89 @@ func pickFileData(_ string, filters []FileFilter, done func(name string, data []
 		input.Set("accept", strings.Join(exts, ","))
 	}
 	input.Set("style", "display:none")
-	var onChange js.Func
+	var onChange, onCancel js.Func
+	finished := false
+	cleanup := func() {
+		if finished {
+			return
+		}
+		finished = true
+		defer func() { _ = recover() }()
+		input.Call("remove")
+		onChange.Release()
+		onCancel.Release()
+	}
+	finish := func(name string, data []byte, err error) {
+		if finished {
+			return
+		}
+		cleanup()
+		safeDone(name, data, err)
+	}
+	// fail 把回调内异常转换为可读错误并释放资源，避免隐藏 input / js.Func 泄漏。
+	fail := func() {
+		if r := recover(); r != nil {
+			finish("", nil, i18n.E("err.platform.read_failed"))
+		}
+	}
 	onChange = js.FuncOf(func(this js.Value, args []js.Value) any {
-		defer onChange.Release()
+		defer fail()
 		files := input.Get("files")
 		if files.IsUndefined() || files.IsNull() || files.Length() == 0 {
-			input.Call("remove")
-			safeDone("", nil, nil)
+			finish("", nil, nil)
 			return nil
 		}
 		file := files.Index(0)
 		name := file.Get("name").String()
-		input.Call("remove")
+		if size := file.Get("size"); !size.IsUndefined() && !size.IsNull() && size.Int() > MaxReadFileBytes {
+			finish(name, nil, i18n.E("err.platform.file_too_large", MaxReadFileBytes>>20))
+			return nil
+		}
 		var onOK, onFail js.Func
 		onOK = js.FuncOf(func(this js.Value, args []js.Value) any {
 			defer onOK.Release()
 			defer onFail.Release()
+			defer fail()
 			if len(args) == 0 {
-				safeDone(name, nil, ErrUnsupported)
+				finish(name, nil, ErrUnsupported)
 				return nil
 			}
 			u8 := js.Global().Get("Uint8Array").New(args[0])
+			if u8.Length() > MaxReadFileBytes {
+				finish(name, nil, i18n.E("err.platform.file_too_large", MaxReadFileBytes>>20))
+				return nil
+			}
 			data := make([]byte, u8.Length())
 			js.CopyBytesToGo(data, u8)
-			safeDone(name, data, nil)
+			finish(name, data, nil)
 			return nil
 		})
 		onFail = js.FuncOf(func(this js.Value, args []js.Value) any {
 			defer onOK.Release()
 			defer onFail.Release()
-			err := errors.New("file read failed")
+			err := i18n.E("err.platform.read_failed")
 			if len(args) > 0 {
 				if msg := args[0].Get("message"); msg.Type() == js.TypeString {
-					err = errors.New(msg.String())
+					err = i18n.E("err.platform.read_failed_detail", msg.String())
 				}
 			}
-			safeDone(name, nil, err)
+			finish(name, nil, err)
 			return nil
 		})
 		file.Call("arrayBuffer").Call("then", onOK, onFail)
 		return nil
 	})
+	// 现代浏览器在用户关闭文件选择器且未选文件时触发 cancel，及时释放资源。
+	onCancel = js.FuncOf(func(this js.Value, args []js.Value) any {
+		defer fail()
+		finish("", nil, nil)
+		return nil
+	})
 	input.Set("onchange", onChange)
+	input.Call("addEventListener", "cancel", onCancel)
 	doc.Get("body").Call("appendChild", input)
 	input.Call("click")
 }
-
 func readClipboardImageAsync(done func(data []byte, err error)) {
 	safeDone := func(data []byte, err error) {
 		defer func() { _ = recover() }()
@@ -304,7 +342,7 @@ func readClipboardImageAsync(done func(data []byte, err error)) {
 				onBufFail = js.FuncOf(func(this js.Value, args []js.Value) any {
 					defer onBuf.Release()
 					defer onBufFail.Release()
-					safeDone(nil, errors.New("clipboard read failed"))
+					safeDone(nil, i18n.E("err.platform.clipboard_read_failed"))
 					return nil
 				})
 				blob.Call("arrayBuffer").Call("then", onBuf, onBufFail)
@@ -317,7 +355,7 @@ func readClipboardImageAsync(done func(data []byte, err error)) {
 	onReadFail = js.FuncOf(func(this js.Value, args []js.Value) any {
 		defer onRead.Release()
 		defer onReadFail.Release()
-		safeDone(nil, errors.New("clipboard permission denied"))
+		safeDone(nil, i18n.E("err.platform.clipboard_permission"))
 		return nil
 	})
 	clip.Call("read").Call("then", onRead, onReadFail)
