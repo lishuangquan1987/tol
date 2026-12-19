@@ -1343,7 +1343,8 @@ func (ed *shotEditor) undo() {
 }
 
 func (ed *shotEditor) redoLast() {
-	ed.commitPendingText()
+	// 重做只恢复已撤销的标注，不提交当前文字草稿：避免草稿落字清空重做栈，
+	// 也让用户在输入过程中可以先恢复上一个标注再继续输入 / 按 Enter 落字。
 	if len(ed.redo) == 0 {
 		return
 	}

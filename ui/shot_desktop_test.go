@@ -371,3 +371,45 @@ func TestShotTextEditorPositionClamped(t *testing.T) {
 		t.Fatalf("tiny display pos = (%v,%v), want (8,8)", x, y)
 	}
 }
+
+func TestShotRedoKeepsTextDraft(t *testing.T) {
+	ed := newTestShotEditor(300, 200, 300, 200)
+	ed.press(10, 10, 1)
+	ed.move(240, 160, false)
+	ed.release(240, 160, false)
+	// 画一个矩形再撤销，准备重做栈
+	ed.tool = "rect"
+	ed.press(40, 40, 1)
+	ed.move(100, 90, false)
+	ed.release(100, 90, false)
+	if len(ed.anns) != 1 {
+		t.Fatalf("rect should be added, anns=%d", len(ed.anns))
+	}
+	ed.undo()
+	if len(ed.anns) != 0 || len(ed.redo) != 1 {
+		t.Fatalf("after undo anns=%d redo=%d", len(ed.anns), len(ed.redo))
+	}
+	// 打开文字输入框并输入草稿
+	ed.tool = "text"
+	ed.press(140, 70, 1)
+	ed.text.Set("进行中")
+	// 重做：恢复矩形，但保留正在输入的文字草稿与输入框
+	ed.redoLast()
+	if len(ed.anns) != 1 || ed.anns[0].Tool != "rect" {
+		t.Fatalf("redo should restore rect, anns=%+v", ed.anns)
+	}
+	if !ed.textEditing.Get() || ed.text.Get() != "进行中" {
+		t.Fatalf("redo should keep draft editing, editing=%v text=%q", ed.textEditing.Get(), ed.text.Get())
+	}
+	if len(ed.redo) != 0 {
+		t.Fatalf("redo stack should be consumed, got %d", len(ed.redo))
+	}
+	// 草稿提交后落在原位置，重做栈清零；矩形仍保留
+	ed.commitText()
+	if len(ed.anns) != 2 || ed.anns[1].Tool != "text" || ed.anns[1].Text != "进行中" || ed.anns[1].X1 != 140 || ed.anns[1].Y1 != 70 {
+		t.Fatalf("after commit anns=%+v", ed.anns)
+	}
+	if len(ed.redo) != 0 {
+		t.Fatalf("commit should clear redo, got %d", len(ed.redo))
+	}
+}
