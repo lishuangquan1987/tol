@@ -26,10 +26,12 @@ func newTestShotEditor(w, h, dispW, dispH int) *shotEditor {
 		color:       "#ff3b30",
 		width:       3,
 		rev:         mgo.NewSignal(0),
+		optRev:      mgo.NewSignal(0),
 		selRev:      mgo.NewSignal(0),
 		status:      mgo.NewSignal(""),
 		text:        mgo.NewSignal("TOL"),
 		textEditing: mgo.NewSignal(false),
+		editRev:     mgo.NewSignal(0),
 		hoverX:      -1,
 		hoverY:      -1,
 	}
@@ -296,5 +298,76 @@ func TestShotPinDisplaySize(t *testing.T) {
 	w, h = pinDisplaySize(4000, 2000, 1, 1000, 800)
 	if w != 1000 || h != 500 {
 		t.Fatalf("clamped pin size = %dx%d, want 1000x500", w, h)
+	}
+}
+
+func TestShotTextEditorReclickCommitsDraft(t *testing.T) {
+	ed := newTestShotEditor(300, 200, 300, 200)
+	// 先框选一块区域，光标落在选区内才能用文字工具
+	ed.press(10, 10, 1)
+	ed.move(240, 160, false)
+	ed.release(240, 160, false)
+	ed.tool = "text"
+	ed.press(40, 40, 1)
+	if !ed.textEditing.Get() {
+		t.Fatal("first click should open inline editor")
+	}
+	ed.text.Set("第一处")
+	rev := ed.editRev.Get()
+	// 已打开时在另一处再点：先落字，再在新位置继续输入
+	ed.press(120, 90, 1)
+	if !ed.textEditing.Get() {
+		t.Fatal("second click should keep editor open at new position")
+	}
+	if ed.editRev.Get() == rev {
+		t.Fatal("re-click should bump editRev so the editor moves")
+	}
+	if len(ed.anns) != 1 || ed.anns[0].Text != "第一处" || ed.anns[0].X1 != 40 || ed.anns[0].Y1 != 40 {
+		t.Fatalf("draft should commit at first position, anns = %+v", ed.anns)
+	}
+	if ed.text.Get() != "" {
+		t.Fatalf("draft should clear after auto commit, got %q", ed.text.Get())
+	}
+	// 新位置落字对齐到整数像素
+	ed.text.Set(" 第二处 ")
+	ed.commitText()
+	last := ed.anns[len(ed.anns)-1]
+	if last.Text != "第二处" || last.X1 != 120 || last.Y1 != 90 {
+		t.Fatalf("second annotation = %+v", last)
+	}
+}
+
+func TestShotTextDraftCommittedOnToolSwitch(t *testing.T) {
+	ed := newTestShotEditor(300, 200, 300, 200)
+	ed.press(10, 10, 1)
+	ed.move(240, 160, false)
+	ed.release(240, 160, false)
+	ed.tool = "text"
+	ed.press(40, 40, 1)
+	ed.text.Set("草稿")
+	ed.setTool("rect")
+	if ed.textEditing.Get() {
+		t.Fatal("switching tool should close inline editor")
+	}
+	if len(ed.anns) != 1 || ed.anns[0].Text != "草稿" {
+		t.Fatalf("draft should commit on tool switch, anns = %+v", ed.anns)
+	}
+}
+
+func TestShotTextEditorPositionClamped(t *testing.T) {
+	// 屏幕内位置保持不变
+	x, y := shotTextEditorPos(100, 80, 1600, 900, 300, 48, 8)
+	if x != 100 || y != 80 {
+		t.Fatalf("inside pos = (%v,%v), want (100,80)", x, y)
+	}
+	// 点击右下角时向左 / 上让出输入框范围，避免被屏幕裁掉
+	x, y = shotTextEditorPos(1580, 890, 1600, 900, 300, 48, 8)
+	if x != 1292 || y != 844 {
+		t.Fatalf("clamped pos = (%v,%v), want (1292,844)", x, y)
+	}
+	// 屏幕比输入框还窄时至少保证左边距
+	x, y = shotTextEditorPos(10, 10, 200, 40, 300, 48, 8)
+	if x != 8 || y != 8 {
+		t.Fatalf("tiny display pos = (%v,%v), want (8,8)", x, y)
 	}
 }

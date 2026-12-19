@@ -79,7 +79,7 @@ func (a *App) hashPage() {
 				actions := func() {
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 						ant.Tag(tr("hash.strength", score))
-						ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { copyText(a.pwOut.Peek()) }))
+						ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.pwOut.Peek()) }))
 					})
 				}
 				if a.isMobile() {

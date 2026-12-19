@@ -153,14 +153,14 @@ func (a *App) recipePage() {
 					a.saveRecipeNow()
 					a.runRecipe(false)
 				}))
-				ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { copyText(a.recipeShare.Peek()) }))
+				ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.recipeShare.Peek()) }))
 				ant.Button(tr("recipe.copy_link"), ant.OnClick(func() {
 					link := recipe.Encode(a.recipeStepsNow())
 					if base := platform.PageURL(); base != "" {
 						link = base + "?recipe=" + link
 					}
 					a.recipeShare.Set(link)
-					copyText(link)
+					a.copyText(link)
 				}))
 			})
 		})
@@ -225,7 +225,7 @@ func (a *App) recipeStepCard(i int) {
 			}
 			out := r.Output
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
-				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { copyText(out) }))
+				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(out) }))
 			})
 		})
 	})

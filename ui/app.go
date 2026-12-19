@@ -853,28 +853,39 @@ func (a *App) navigate(id string) {
 	a.scroll.ScrollTo(0, 0)
 }
 
+// newHistoryItem 根据一次输入生成历史条目：Preview 为首行截断（列表展示），
+// Text 保存完整输入（最多 4096 字符），供“重新打开”恢复多行输入。
+func newHistoryItem(toolID, input string, at time.Time) (historyItem, bool) {
+	full := strings.TrimSpace(input)
+	if full == "" {
+		return historyItem{}, false
+	}
+	preview := full
+	if i := strings.IndexByte(preview, '\n'); i >= 0 {
+		preview = preview[:i]
+	}
+	if r := []rune(preview); len(r) > 80 {
+		preview = string(r[:80]) + "…"
+	}
+	text := full
+	if r := []rune(text); len(r) > 4096 {
+		text = string(r[:4096]) + "…"
+	}
+	return historyItem{ToolID: toolID, Preview: preview, Text: text, At: at}, true
+}
+
 // pushHistory 记录一次处理（只保留最近 100 条，会话内）。
 func (a *App) pushHistory(toolID, input string) {
 	if a.suppressHis {
 		return
 	}
-	trimmed := strings.TrimSpace(input)
-	if trimmed == "" {
+	it, ok := newHistoryItem(toolID, input, time.Now())
+	if !ok {
 		return
-	}
-	if i := strings.IndexByte(trimmed, '\n'); i >= 0 {
-		trimmed = trimmed[:i]
-	}
-	if r := []rune(trimmed); len(r) > 80 {
-		trimmed = string(r[:80]) + "…"
-	}
-	text := trimmed
-	if r := []rune(text); len(r) > 4096 {
-		text = string(r[:4096]) + "…"
 	}
 	cur := a.history
 	next := make([]historyItem, 0, len(cur)+1)
-	next = append(next, historyItem{ToolID: toolID, Preview: trimmed, Text: text, At: time.Now()})
+	next = append(next, it)
 	if len(cur) >= 99 {
 		cur = cur[:99]
 	}
@@ -884,13 +895,21 @@ func (a *App) pushHistory(toolID, input string) {
 	a.historyRev.Set(a.historyRev.Peek() + 1)
 }
 
-// copyText 把文本写入系统剪贴板（浏览器端需要用户手势，由按钮点击触发）。
-func copyText(text string) {
+// copyText 把文本写入系统剪贴板（浏览器端需要用户手势，由按钮点击触发），
+// 成功后用顶部轻提示给出“已复制”反馈（1.5 秒自动消失）。
+func (a *App) copyText(text string) {
 	if text == "" {
 		return
 	}
-	defer func() { _ = recover() }()
-	mygo.Clipboard.WriteText(text)
+	copied := false
+	func() {
+		defer func() { _ = recover() }()
+		mygo.Clipboard.WriteText(text)
+		copied = true
+	}()
+	if copied {
+		ant.Message(a.t("common.copied"), ant.MessageType(ant.StatusSuccess), ant.MessageDuration(1500*time.Millisecond))
+	}
 }
 
 // maxShowBytes 是界面里单块结果的最大展示长度；超出截断显示但复制仍为完整内容。
@@ -919,7 +938,7 @@ func (a *App) resultCard(title string, out *mgo.Signal[string]) {
 		ant.Card(title, func() {
 			a.codeBlock(a.clip(val))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
-				ant.Button(i18n.T(lang, "common.copy_result"), ant.ButtonText(), ant.OnClick(func() { copyText(out.Peek()) }))
+				ant.Button(i18n.T(lang, "common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(out.Peek()) }))
 			})
 		})
 	})

@@ -66,6 +66,7 @@ type shotEditor struct {
 	status      *mgo.Signal[string]
 	text        *mgo.Signal[string]
 	textEditing *mgo.Signal[bool] // 文字工具就地输入中：画布上显示行内输入框
+	editRev     *mgo.Signal[int]  // 就地输入框位置变化（已打开时再次点击新位置）
 	// 浮动工具栏（微信式：紧贴选区下方，放不下时放上方；框选 / 拖动期间隐藏）
 	barShow bool
 	barX    float64
@@ -190,6 +191,7 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		status:      mgo.NewSignal(a.t("shot.overlay_hint")),
 		text:        mgo.NewSignal(""),
 		textEditing: mgo.NewSignal(false),
+		editRev:     mgo.NewSignal(0),
 		dispX:       sd.X,
 		dispY:       sd.Y,
 	}
@@ -237,11 +239,14 @@ func (ed *shotEditor) redraw() {
 
 func (ed *shotEditor) setTool(id string) {
 	if ed.tool == id {
+		if id == "text" {
+			ed.commitPendingText()
+		}
 		return
 	}
 	ed.tool = id
 	if id != "text" {
-		ed.setTextEditing(false)
+		ed.commitPendingText()
 	}
 	ed.optRev.Set(ed.optRev.Get() + 1)
 	ed.redraw()
@@ -251,6 +256,7 @@ func (ed *shotEditor) setColor(col string) {
 	if ed.color == col {
 		return
 	}
+	ed.commitPendingText()
 	ed.color = col
 	ed.optRev.Set(ed.optRev.Get() + 1)
 	ed.redraw()
@@ -260,6 +266,7 @@ func (ed *shotEditor) setWidth(w float64) {
 	if ed.width == w {
 		return
 	}
+	ed.commitPendingText()
 	ed.width = w
 	ed.optRev.Set(ed.optRev.Get() + 1)
 	ed.redraw()
@@ -272,21 +279,43 @@ func (ed *shotEditor) setTextEditing(v bool) {
 	}
 }
 
-// commitText 把就地输入中的文字作为文字标注落到点击处；空文本只关闭输入框。
+// commitText 把就地输入中的文字作为文字标注落到点击处（对齐到整数像素）；空文本只关闭输入框。
 func (ed *shotEditor) commitText() {
 	txt := strings.TrimSpace(ed.text.Get())
 	ed.setTextEditing(false)
 	if txt == "" {
 		return
 	}
+	x := clamp64(math.Round(ed.textEditPos[0]), 0, float64(ed.imgW))
+	y := clamp64(math.Round(ed.textEditPos[1]), 0, float64(ed.imgH))
 	ed.anns = append(ed.anns, shotx.Annotation{
-		Tool: "text", X1: ed.textEditPos[0], Y1: ed.textEditPos[1],
+		Tool: "text", X1: x, Y1: y,
 		Text: txt, Color: ed.color, Width: ed.width,
 	})
 	ed.text.Set("")
 	ed.redo = nil
 	ed.refreshBar()
 	ed.redraw()
+}
+
+// openTextEditor 在点击处打开就地输入框；已有草稿先落字，再在新位置继续输入。
+func (ed *shotEditor) openTextEditor(x, y float64) {
+	if ed.textEditing != nil && ed.textEditing.Get() {
+		ed.commitText()
+	}
+	ed.textEditPos = [2]float64{x, y}
+	ed.text.Set("")
+	if ed.editRev != nil {
+		ed.editRev.Set(ed.editRev.Get() + 1)
+	}
+	ed.setTextEditing(true)
+}
+
+// commitPendingText 在复制 / 保存 / 贴图等完成动作前把正在输入的文字落字，避免草稿丢失。
+func (ed *shotEditor) commitPendingText() {
+	if ed.textEditing != nil && ed.textEditing.Get() {
+		ed.commitText()
+	}
 }
 
 // cancelText 关闭就地输入框，丢弃未落下的草稿。
@@ -534,6 +563,9 @@ func (ed *shotEditor) applyResize(x, y float64) {
 }
 
 func (ed *shotEditor) press(x, y float64, clicks int) {
+	// 画布上任何新的按下都先处理正在输入的文字：原本点选区内部续写由
+	// openTextEditor 负责，点别处（缩放边缘 / 新框选 / 双击复制）也不能让草稿悬空。
+	ed.commitPendingText()
 	if clicks >= 2 && ed.hasSel {
 		ed.confirm(false)
 		return
@@ -570,9 +602,7 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 			ed.redraw()
 		case "text":
 			// 微信式就地输入：在点击处弹出输入框，Enter 落字、Esc 取消。
-			ed.textEditPos = [2]float64{x, y}
-			ed.text.Set("")
-			ed.setTextEditing(true)
+			ed.openTextEditor(x, y)
 		default:
 			ed.dragging = 2
 			ed.active = &shotx.Annotation{
@@ -823,26 +853,38 @@ func (ed *shotEditor) view() {
 				case "ellipse":
 					cx, cy := (x1+x2)/2, (y1+y2)/2
 					rx, ry := absf(x2-x1)/2, absf(y2-y1)/2
-					prevX, prevY := cx+rx, cy
-					steps := 48
-					for i := 1; i <= steps; i++ {
+					const steps = 48
+					pts := make([][2]float32, 0, steps+1)
+					for i := 0; i < steps; i++ {
 						a := 2 * math.Pi * float64(i) / float64(steps)
-						nx, ny := cx+rx*float32(math.Cos(a)), cy+ry*float32(math.Sin(a))
-						strokeSeg(p, prevX, prevY, nx, ny, w, col)
-						prevX, prevY = nx, ny
+						pts = append(pts, [2]float32{
+							cx + rx*float32(math.Cos(a)),
+							cy + ry*float32(math.Sin(a)),
+						})
 					}
+					pts = append(pts, pts[0])
+					p.StrokePolyline(pts, w, col)
 				case "arrow":
-					strokeSeg(p, x1, y1, x2, y2, w, col)
+					p.StrokePolyline([][2]float32{{x1, y1}, {x2, y2}}, w, col)
 					ang := math.Atan2(float64(y2-y1), float64(x2-x1))
 					ln := float32(math.Max(12, wPx*4) / ed.scaleX)
+					var head [][2]float32
 					for _, d := range []float64{math.Pi / 6, -math.Pi / 6} {
-						strokeSeg(p, x2, y2, x2-ln*float32(math.Cos(ang+d)), y2-ln*float32(math.Sin(ang+d)), w, col)
+						head = append(head, [2]float32{
+							x2 - ln*float32(math.Cos(ang+d)),
+							y2 - ln*float32(math.Sin(ang+d)),
+						})
 					}
+					// 两翼与箭杆端点连成一条折线，交点处圆角衔接更自然。
+					p.StrokePolyline([][2]float32{head[0], {x2, y2}, head[1]}, w, col)
 				case "pen":
-					for i := 1; i < len(an.Points); i++ {
-						ax, ay := pos(an.Points[i-1][0], an.Points[i-1][1])
-						bx, by := pos(an.Points[i][0], an.Points[i][1])
-						strokeSeg(p, ax, ay, bx, by, w, col)
+					if len(an.Points) >= 2 {
+						pts := make([][2]float32, 0, len(an.Points))
+						for _, pt := range an.Points {
+							ax, ay := pos(pt[0], pt[1])
+							pts = append(pts, [2]float32{ax, ay})
+						}
+						p.StrokePolyline(pts, w, col)
 					}
 				case "mosaic":
 					ed.drawMosaicCanvas(p, r, an, pos)
@@ -1047,50 +1089,59 @@ func (ed *shotEditor) view() {
 			})
 		})
 
-		// 文字工具就地输入框：微信式，点哪弹哪。Enter 落字，Esc 取消。
-		mgo.DynamicOn(ed.textEditing.Get, func(editing bool) {
-			if !editing {
+		// 文字工具就地输入框：微信式，点哪弹哪，弹出即自动聚焦可直接输入。
+		// Enter 落字，Esc 取消；已打开时再次点击新位置会先落字再移过去。
+		mgo.Dynamic(func() {
+			if !ed.textEditing.Get() {
 				return
 			}
-			_ = ed.optRev.Get()
-			pos := func(x, y float64) (float32, float32) {
-				sc := float32(ed.scaleX)
-				if sc <= 0 {
-					sc = 1
-				}
-				scy := float32(ed.scaleY)
-				if scy <= 0 {
-					scy = 1
-				}
-				return float32(x) / sc, float32(y) / scy
+			if ed.editRev != nil {
+				_ = ed.editRev.Get()
 			}
-			tx, ty := pos(ed.textEditPos[0], ed.textEditPos[1])
+			scX, scY := ed.scaleX, ed.scaleY
+			if scX <= 0 {
+				scX = 1
+			}
+			if scY <= 0 {
+				scY = 1
+			}
+			tx, ty := ed.textEditPos[0]/scX, ed.textEditPos[1]/scY
+			edge := float64(t.Space(2))
+			ex, ey := shotTextEditorPos(tx, ty, float64(ed.dispW), float64(ed.dispH),
+				float64(t.Space(88)), float64(t.Space(12)), edge)
 			editor := mgo.Row().Style(
 				s.Position(s.Absolute),
-				s.Left(tx),
-				s.Top(ty),
+				s.Left(float32(ex)),
+				s.Top(float32(ey)),
 				s.Background(t.Surface),
 				s.BorderWidth(1),
 				s.BorderColor(t.Accent),
 				s.Radius(t.Radius),
-				s.Padding(t.Space(0.5), t.Space(1)),
-				s.Gap(t.Space(0.5)),
+				s.Padding(t.Space(1), t.Space(1.5)),
+				s.Gap(t.Space(1)),
 				s.Align(s.Center),
-				s.MinWidth(220),
+				s.MinWidth(t.Space(80)),
+				s.MaxWidth(t.Space(140)),
 				s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, 0.4)}),
 			)
 			editor.Children(func() {
-				ant.TextInput(ed.text,
-					ant.Size(ant.Small),
-					ant.Placeholder(tr("shot.text_placeholder")),
-					ant.AriaLabel(tr("shot.tool.text")),
-					ant.OnSubmit(func() {
-						ed.commitText()
-					}),
-					ant.OnChange(func() {
-						ed.optRev.Set(ed.optRev.Get() + 1)
-					}),
-				)
+				// 用原生 TextInput 才能把焦点直接给到输入框（AutoFocus），
+				// 弹出后无需再点一下即可打字；外框由本行统一提供样式。
+				mgo.TextInput(ed.text).
+					Placeholder(tr("shot.text_placeholder")).
+					OnSubmit(ed.commitText).
+					Label(tr("shot.tool.text")).
+					AutoFocus().
+					Style(
+						s.Grow(1),
+						s.MinWidth(0),
+						s.Height(t.Space(6)),
+						s.MinHeight(0),
+						s.Padding(0, t.Space(1)),
+						s.Radius(0),
+						s.BorderWidth(0),
+						s.Background(t.Surface),
+					)
 				ant.Tooltip(tr("shot.text_confirm_tip"), func() {
 					ant.Button("✓", ant.Size(ant.Small), ant.Primary(), ant.AriaLabel(tr("shot.text_confirm")), ant.OnClick(ed.commitText))
 				})
@@ -1100,6 +1151,16 @@ func (ed *shotEditor) view() {
 			})
 		})
 	})
+}
+
+// shotTextEditorPos 把就地输入框夹在屏幕内：靠近右 / 下边缘时向左 / 上让出输入框尺寸。
+func shotTextEditorPos(x, y, dispW, dispH, editorW, editorH, edge float64) (float64, float64) {
+	if edge < 0 {
+		edge = 0
+	}
+	nx := clamp64(x, edge, math.Max(edge, dispW-editorW-edge))
+	ny := clamp64(y, edge, math.Max(edge, dispH-editorH-edge))
+	return nx, ny
 }
 
 func shotxColor(hex string) s.Color {
@@ -1270,35 +1331,8 @@ func (ed *shotEditor) drawMosaicCanvas(p *mgo.Painter, r mgo.Rect, an shotx.Anno
 	_ = r
 }
 
-func strokeSeg(p *mgo.Painter, x1, y1, x2, y2, w float32, c s.Color) {
-	dx, dy := x2-x1, y2-y1
-	steps := int(math.Max(math.Abs(float64(dx)), math.Abs(float64(dy))))
-	if steps < 1 {
-		steps = 1
-	}
-	// 性能：逐像素 Fill 在长线段（1000+ 像素）时每次重绘生成上千个矩形，
-	// 是拖动标注掉帧的主因。按 8 像素一段合并成连续小矩形；相邻段端点相接，
-	// 视觉上仍是连续线条。
-	const chunk = 8
-	for start := 0; start < steps; start += chunk {
-		end := start + chunk
-		if end > steps {
-			end = steps
-		}
-		t0 := float32(start) / float32(steps)
-		t1 := float32(end) / float32(steps)
-		segX0, segY0 := x1+dx*t0-w/2, y1+dy*t0-w/2
-		segX1, segY1 := x1+dx*t1-w/2, y1+dy*t1-w/2
-		p.Fill(mgo.Rect{
-			X: minf(segX0, segX1),
-			Y: minf(segY0, segY1),
-			W: absf(segX1-segX0) + w,
-			H: absf(segY1-segY0) + w,
-		}, c, 0)
-	}
-}
-
 func (ed *shotEditor) undo() {
+	ed.commitPendingText()
 	if len(ed.anns) == 0 {
 		return
 	}
@@ -1309,6 +1343,7 @@ func (ed *shotEditor) undo() {
 }
 
 func (ed *shotEditor) redoLast() {
+	ed.commitPendingText()
 	if len(ed.redo) == 0 {
 		return
 	}
@@ -1345,6 +1380,7 @@ func (ed *shotEditor) composePNG() ([]byte, bool) {
 }
 
 func (ed *shotEditor) confirm(save bool) {
+	ed.commitPendingText()
 	data, ok := ed.composePNG()
 	if !ok {
 		return
@@ -1379,6 +1415,7 @@ func (ed *shotEditor) confirm(save bool) {
 
 // attach 把合成后的截图贴到 TOL 主窗口的图片工具中预览。
 func (ed *shotEditor) attach() {
+	ed.commitPendingText()
 	data, ok := ed.composePNG()
 	if !ok {
 		return
@@ -1400,6 +1437,7 @@ func (ed *shotEditor) attach() {
 
 // pinDesktop 把截图钉在桌面最上层（微信式钉图）：关闭覆盖层后打开一个可拖动的小窗。
 func (ed *shotEditor) pinDesktop() {
+	ed.commitPendingText()
 	out, ok := ed.composeImage()
 	if !ok {
 		return
@@ -1448,13 +1486,6 @@ func clampf(v, lo, hi float32) float32 {
 
 func minf(a, b float32) float32 {
 	if a < b {
-		return a
-	}
-	return b
-}
-
-func maxf(a, b float32) float32 {
-	if a > b {
 		return a
 	}
 	return b

@@ -119,7 +119,7 @@ func (a *App) jsonPage() {
 			}
 			ant.Card(title, func() {
 				a.codeBlock(a.clip(out))
-				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { copyText(a.jsonOut.Peek()) }))
+				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.jsonOut.Peek()) }))
 			})
 		})
 	})
