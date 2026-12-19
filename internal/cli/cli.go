@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/composex"
 	"github.com/lishuangquan1987/tol/internal/tools/convertx"
 	"github.com/lishuangquan1987/tol/internal/tools/diffx"
 	"github.com/lishuangquan1987/tol/internal/tools/escape"
+	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 	"github.com/lishuangquan1987/tol/internal/tools/imgx"
 	"github.com/lishuangquan1987/tol/internal/tools/jsonx"
@@ -55,6 +57,8 @@ func Run(args []string, version string) int {
 		err = cmdRegex(rest)
 	case "hash":
 		err = cmdHash(rest)
+	case "github":
+		err = cmdGithub(rest)
 	case "time":
 		err = cmdTime(rest)
 	case "recipe":
@@ -416,6 +420,10 @@ func cmdRegex(args []string) error {
 
 func cmdHash(args []string) error {
 	p := parseArgs(args)
+	// tol hash crack -h <md5> ...：MD5 本地 / 在线反查
+	if len(p.pos) > 0 && p.pos[0] == "crack" {
+		return cmdHashCrack(p.pos[1:])
+	}
 	src, err := readInput(p, "")
 	if err != nil {
 		return err
@@ -439,6 +447,94 @@ func cmdHash(args []string) error {
 		}
 	}
 	return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.hash_usage"))
+}
+
+// cmdHashCrack 处理 `tol hash crack`：本地字典 / 枚举反查，-online 走桌面在线渠道。
+func cmdHashCrack(args []string) error {
+	p := parseArgs(args)
+	// hash 值：-h / -hash flag 或位置参数
+	target := p.flag("h", p.flag("hash", ""))
+	if target == "" && len(p.pos) > 0 {
+		target = p.pos[0]
+	}
+	if target == "" {
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.hash_crack_usage"))
+	}
+	if p.bools["online"] {
+		res, err := platform.LookupMD5(target, "")
+		if err != nil {
+			return err
+		}
+		for _, r := range res {
+			fmt.Printf("%s (%s)\n", r.Plaintext, r.Provider)
+		}
+		return nil
+	}
+	mode := hashx.CrackMode(p.flag("mode", string(hashx.ModeDict)))
+	maxLen, err := p.intFlag("max", 0)
+	if err != nil {
+		return err
+	}
+	plain, status, err := hashx.CrackMD5(target, hashx.CrackOptions{Mode: mode, MaxLen: maxLen})
+	if err != nil {
+		return err
+	}
+	switch status {
+	case hashx.CrackFound:
+		fmt.Println(plain)
+	case hashx.CrackBudget:
+		return i18n.E("hash.crack_budget")
+	default:
+		return i18n.E("hash.crack_not_found")
+	}
+	return nil
+}
+
+// cmdGithub 处理 `tol github`：镜像链接生成（links）或 git 配置片段（config）。
+func cmdGithub(args []string) error {
+	p := parseArgs(args)
+	link := ""
+	if len(p.pos) > 0 {
+		link = p.pos[0]
+	}
+	if link == "" {
+		link = strings.TrimSpace(readPipeOrEmpty())
+	}
+	if link == "" {
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.github_usage"))
+	}
+	switch p.flag("mode", "links") {
+	case "links":
+		links, err := ghx.Accelerate(link, p.flag("prefix", ""))
+		if err != nil {
+			return err
+		}
+		for _, m := range links {
+			fmt.Printf("%s: %s\n", m.Name, m.URL)
+		}
+		return nil
+	case "config":
+		if _, err := ghx.Parse(link); err != nil {
+			return err
+		}
+		fmt.Print(ghx.GitConfigSnippet("https://ghfast.top/"))
+		return nil
+	default:
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.github_usage"))
+	}
+}
+
+// readPipeOrEmpty 在 stdin 为管道时读入内容，终端模式返回空串。
+func readPipeOrEmpty() string {
+	info, err := os.Stdin.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice != 0 {
+		return ""
+	}
+	data, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 func cmdTime(args []string) error {

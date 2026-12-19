@@ -211,6 +211,31 @@ type App struct {
 	pwErr    *mgo.Signal[string]
 	pwErrRaw error // 仅 UI 线程读写，语言切换后据此重译密码生成错误
 
+	// MD5 反查
+	crackIn      *mgo.Signal[string]
+	crackDict    *mgo.Signal[bool]
+	crackDigits  *mgo.Signal[bool]
+	crackLower   *mgo.Signal[bool]
+	crackAlnum   *mgo.Signal[bool]
+	crackOut     *mgo.Signal[string]
+	crackErr     *mgo.Signal[string]
+	crackErrRaw  error // 仅 UI 线程读写，语言切换后据此重译反查错误
+	crackRunning *mgo.Signal[bool]
+
+	// GitHub 加速
+	ghIn         *mgo.Signal[string]
+	ghPrefix     *mgo.Signal[string]
+	ghKindOut    *mgo.Signal[string]
+	ghMirrorsOut *mgo.Signal[string]
+	ghGitOut     *mgo.Signal[string]
+	ghErr        *mgo.Signal[string]
+	ghErrRaw     error // 仅 UI 线程读写，语言切换后据此重译
+	ghSpeedOut   *mgo.Signal[string]
+	ghSpeedErr   *mgo.Signal[string]
+	ghHostsOut   *mgo.Signal[string]
+	ghHostsErr   *mgo.Signal[string]
+	ghRunning    *mgo.Signal[bool]
+
 	// 正则
 	rePattern *mgo.Signal[string]
 	reInput   *mgo.Signal[string]
@@ -521,6 +546,27 @@ func NewApp(version string) *App {
 		pwOut:   mgo.NewSignal(""),
 		pwScore: mgo.NewSignal(""),
 		pwErr:   mgo.NewSignal(""),
+
+		crackIn:      mgo.NewSignal(""),
+		crackDict:    mgo.NewSignal(true),
+		crackDigits:  mgo.NewSignal(false),
+		crackLower:   mgo.NewSignal(false),
+		crackAlnum:   mgo.NewSignal(false),
+		crackOut:     mgo.NewSignal(""),
+		crackErr:     mgo.NewSignal(""),
+		crackRunning: mgo.NewSignal(false),
+
+		ghIn:         mgo.NewSignal(""),
+		ghPrefix:     mgo.NewSignal(""),
+		ghKindOut:    mgo.NewSignal(""),
+		ghMirrorsOut: mgo.NewSignal(""),
+		ghGitOut:     mgo.NewSignal(""),
+		ghErr:        mgo.NewSignal(""),
+		ghSpeedOut:   mgo.NewSignal(""),
+		ghSpeedErr:   mgo.NewSignal(""),
+		ghHostsOut:   mgo.NewSignal(""),
+		ghHostsErr:   mgo.NewSignal(""),
+		ghRunning:    mgo.NewSignal(false),
 
 		idKind:   mgo.NewSignal(string(idgen.ULID)),
 		idCount:  mgo.NewSignal(float64(5)),
@@ -836,6 +882,7 @@ var toolKeywords = map[string]string{
 	"regex":   "regex 正则 匹配 替换 match replace zhengze",
 	"naming":  "naming case 命名 风格 下划线 驼峰 snake camel pascal kebab mingming",
 	"net":     "url cidr 解析 子网 掩码 ip 网段 链接 query lianjie ziwang",
+	"github":  "github 加速 镜像 ghproxy clone release 下载 hosts gitclone jiasu jingxiang mirror",
 	"qr":      "qr qrcode 二维码 扫码 erweima",
 	"jwt":     "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
 	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
@@ -981,6 +1028,8 @@ func (a *App) page(id string) {
 		a.recipePage()
 	case "net":
 		a.netPage()
+	case "github":
+		a.ghPage()
 	case "qr":
 		a.qrPage()
 	case "jwt":
@@ -1043,6 +1092,9 @@ func (a *App) openWith(toolID, text string) {
 		a.recipeIn.Set(text)
 	case "net":
 		a.urlIn.Set(text)
+	case "github":
+		a.ghIn.Set(strings.TrimSpace(text))
+		a.runGh()
 	case "qr":
 		a.qrIn.Set(text)
 	case "jwt":

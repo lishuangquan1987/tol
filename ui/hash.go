@@ -9,6 +9,7 @@ import (
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 )
 
@@ -36,6 +37,43 @@ func (a *App) hashPage() {
 
 		a.resultCard(tr("hash.hash_result"), a.hashOut)
 		a.resultCard(tr("hash.uuid_result"), a.uuidOut)
+
+		// MD5 反查卡片
+		ant.Card(tr("hash.crack_title"), func() {
+			ant.Paragraph(tr("hash.crack_desc"), ant.TextSecondary())
+			textArea(a.crackIn,
+				ant.Placeholder(tr("hash.crack_ph")),
+				ant.TextAreaRows(2),
+				ant.AriaLabel(tr("hash.crack_aria")))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Checkbox(a.crackDict, tr("hash.crack_dict"))
+				ant.Checkbox(a.crackDigits, tr("hash.crack_digits"))
+				ant.Checkbox(a.crackLower, tr("hash.crack_lower"))
+				ant.Checkbox(a.crackAlnum, tr("hash.crack_alnum"))
+			})
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+				ant.Button(tr("hash.crack_local_run"), ant.Primary(), ant.OnClick(a.runCrack))
+				if platform.IsDesktop() {
+					ant.Button(tr("hash.crack_online_run"), ant.OnClick(a.runCrackOnline))
+				}
+				a.clearButton(a.crackIn, a.crackOut, a.crackErr)
+			})
+			if !platform.IsDesktop() {
+				ant.Paragraph(tr("hash.crack_online_desktop_only"), ant.TextSecondary())
+			}
+			mgo.Dynamic(func() {
+				if e := a.crackErr.Get(); e != "" {
+					ant.Paragraph(e, ant.TextSecondary())
+					return
+				}
+				if out := a.crackOut.Get(); out != "" {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+						a.codeBlock(out)
+						ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.crackOut.Peek()) }))
+					})
+				}
+			})
+		})
 
 		ant.Card(tr("hash.pw_card"), func() {
 			// 长度输入框占满“生成”按钮之外的全部宽度；移动端上下堆叠。
@@ -156,4 +194,90 @@ func (a *App) refreshPasswordTexts() {
 	if a.pwErrRaw != nil {
 		a.pwErr.Set(a.errText(a.pwErrRaw))
 	}
+	if a.crackErrRaw != nil {
+		a.crackErr.Set(a.errText(a.crackErrRaw))
+	}
+}
+
+// selectedCrackModes 读取勾选的反查模式集合。
+func (a *App) selectedCrackModes() []hashx.CrackMode {
+	var modes []hashx.CrackMode
+	if a.crackDict.Peek() {
+		modes = append(modes, hashx.ModeDict)
+	}
+	if a.crackDigits.Peek() {
+		modes = append(modes, hashx.ModeDigits)
+	}
+	if a.crackLower.Peek() {
+		modes = append(modes, hashx.ModeLower)
+	}
+	if a.crackAlnum.Peek() {
+		modes = append(modes, hashx.ModeAlnum)
+	}
+	if len(modes) == 0 {
+		modes = []hashx.CrackMode{hashx.ModeDict}
+	}
+	return modes
+}
+
+// runCrack 本地反查：依次跑勾选的模式，命中即停。
+func (a *App) runCrack() {
+	lang := a.lang.Peek()
+	raw := a.crackIn.Peek()
+	if strings.TrimSpace(raw) == "" {
+		a.crackErr.Set(i18n.T(lang, "err.hashx.crack_empty"))
+		a.crackOut.Set("")
+		return
+	}
+	a.crackErr.Set("")
+	a.crackOut.Set("")
+	budgetHit := false
+	for _, mode := range a.selectedCrackModes() {
+		plain, status, err := hashx.CrackMD5(raw, hashx.CrackOptions{Mode: mode})
+		if err != nil {
+			a.crackErrRaw = err
+			a.crackErr.Set(a.errText(err))
+			return
+		}
+		if status == hashx.CrackFound {
+			a.crackOut.Set(fmt.Sprintf(i18n.T(lang, "hash.crack_found")+"\n%s", plain))
+			return
+		}
+		if status == hashx.CrackBudget {
+			budgetHit = true
+			break
+		}
+	}
+	if budgetHit {
+		a.crackErrRaw = i18n.E("hash.crack_budget")
+		a.crackErr.Set(i18n.T(lang, "hash.crack_budget"))
+		return
+	}
+	a.crackErrRaw = nil
+	a.crackErr.Set(i18n.T(lang, "hash.crack_not_found"))
+}
+
+// runCrackOnline 在线反查（桌面端专属）：命中结果已在 platform 层本地复核。
+func (a *App) runCrackOnline() {
+	lang := a.lang.Peek()
+	raw := a.crackIn.Peek()
+	if strings.TrimSpace(raw) == "" {
+		a.crackErr.Set(i18n.T(lang, "err.hashx.crack_empty"))
+		a.crackOut.Set("")
+		return
+	}
+	a.crackErr.Set("")
+	a.crackOut.Set("")
+	res, err := platform.LookupMD5(raw, "")
+	if err != nil {
+		a.crackErrRaw = err
+		a.crackErr.Set(a.errText(err))
+		return
+	}
+	var lines []string
+	for _, r := range res {
+		lines = append(lines, fmt.Sprintf("%s\n%s", r.Plaintext, r.Provider))
+	}
+	a.crackErrRaw = nil
+	a.crackOut.Set(strings.Join(lines, "\n"))
 }
