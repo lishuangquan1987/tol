@@ -241,19 +241,22 @@ func (a *App) runCrack() {
 	a.crackOut.Set("")
 	a.crackRunning.Set(true)
 	modes := a.selectedCrackModes()
+	// 信号只能在主线程写：后台算完经 postUI（Window.Update）回主线程更新。
 	go func() {
 		plain, status := hashx.CrackMD5Multi(raw, modes)
-		a.crackRunning.Set(false)
-		switch status {
-		case hashx.CrackFound:
-			a.crackOut.Set(i18n.T(lang, "hash.crack_found", plain))
-		case hashx.CrackBudget:
-			a.crackErrRaw = i18n.E("hash.crack_budget")
-			a.crackErr.Set(i18n.T(lang, "hash.crack_budget"))
-		default:
-			a.crackErrRaw = nil
-			a.crackErr.Set(i18n.T(lang, "hash.crack_not_found"))
-		}
+		a.postUI(func() {
+			a.crackRunning.Set(false)
+			switch status {
+			case hashx.CrackFound:
+				a.crackOut.Set(i18n.T(lang, "hash.crack_found", plain))
+			case hashx.CrackBudget:
+				a.crackErrRaw = i18n.E("hash.crack_budget")
+				a.crackErr.Set(i18n.T(lang, "hash.crack_budget"))
+			default:
+				a.crackErrRaw = nil
+				a.crackErr.Set(i18n.T(lang, "hash.crack_not_found"))
+			}
+		})
 	}()
 }
 
@@ -276,17 +279,19 @@ func (a *App) runCrackOnline() {
 	key := a.md5decryptKey.Peek()
 	go func() {
 		res, err := platform.LookupMD5(raw, key)
-		a.crackRunning.Set(false)
-		if err != nil {
-			a.crackErrRaw = err
-			a.crackErr.Set(a.errText(err))
-			return
-		}
-		var lines []string
-		for _, r := range res {
-			lines = append(lines, fmt.Sprintf("%s\n%s", r.Plaintext, r.Provider))
-		}
-		a.crackErrRaw = nil
-		a.crackOut.Set(strings.Join(lines, "\n"))
+		a.postUI(func() {
+			a.crackRunning.Set(false)
+			if err != nil {
+				a.crackErrRaw = err
+				a.crackErr.Set(a.errText(err))
+				return
+			}
+			var lines []string
+			for _, r := range res {
+				lines = append(lines, fmt.Sprintf("%s\n%s", r.Plaintext, r.Provider))
+			}
+			a.crackErrRaw = nil
+			a.crackOut.Set(strings.Join(lines, "\n"))
+		})
 	}()
 }

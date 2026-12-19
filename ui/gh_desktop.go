@@ -64,37 +64,42 @@ func (a *App) runGhSpeed() {
 			results[i] = result{name: m, ms: int(time.Since(start).Milliseconds())}
 		}(i, m)
 	}
-	wg.Wait()
-	a.ghRunning.Set(false)
+	// 信号只能在主线程写：探测在后台并发，完成后经 postUI 回主线程渲染。
+	go func() {
+		wg.Wait()
+		a.postUI(func() { a.ghRunning.Set(false) })
 
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].err != results[j].err {
-			return !results[i].err
+		sort.Slice(results, func(i, j int) bool {
+			if results[i].err != results[j].err {
+				return !results[i].err
+			}
+			if results[i].ms != results[j].ms {
+				return results[i].ms < results[j].ms
+			}
+			return results[i].name < results[j].name
+		})
+		var b strings.Builder
+		best := ""
+		for _, r := range results {
+			if r.err {
+				fmt.Fprintf(&b, tr("gh.speed_fail")+"\n", r.name)
+				continue
+			}
+			fmt.Fprintf(&b, tr("gh.speed_line")+"\n", r.name, r.ms)
+			if best == "" {
+				best = r.name
+			}
 		}
-		if results[i].ms != results[j].ms {
-			return results[i].ms < results[j].ms
-		}
-		return results[i].name < results[j].name
-	})
-	var b strings.Builder
-	best := ""
-	for _, r := range results {
-		if r.err {
-			fmt.Fprintf(&b, tr("gh.speed_fail")+"\n", r.name)
-			continue
-		}
-		fmt.Fprintf(&b, tr("gh.speed_line")+"\n", r.name, r.ms)
-		if best == "" {
-			best = r.name
-		}
-	}
-	if best != "" {
-		fmt.Fprintf(&b, "\n%s\n", fmt.Sprintf(tr("gh.speed_best"), best))
-		b.WriteString(tr("gh.speed_hint") + "\n")
-		a.ghSpeedOut.Set(strings.TrimRight(b.String(), "\n"))
-	} else {
-		a.ghSpeedErr.Set(tr("err.ghx.speed_all_fail"))
-	}
+		a.postUI(func() {
+			if best != "" {
+				fmt.Fprintf(&b, "\n%s\n", fmt.Sprintf(tr("gh.speed_best"), best))
+				b.WriteString(tr("gh.speed_hint") + "\n")
+				a.ghSpeedOut.Set(strings.TrimRight(b.String(), "\n"))
+			} else {
+				a.ghSpeedErr.Set(tr("err.ghx.speed_all_fail"))
+			}
+		})
+	}()
 }
 
 // runGhHosts 拉取社区 hosts 内容（多源回退，桌面端专属），后台执行。
@@ -117,8 +122,10 @@ func (a *App) runGhHosts() {
 			}
 		}
 		if content == "" {
-			a.ghRunning.Set(false)
-			a.ghHostsErr.Set(i18n.T(lang, "err.ghx.hosts_fetch_fail"))
+			a.postUI(func() {
+				a.ghRunning.Set(false)
+				a.ghHostsErr.Set(i18n.T(lang, "err.ghx.hosts_fetch_fail"))
+			})
 			return
 		}
 		// 只保留 GitHub 相关条目，减少无关内容
@@ -132,8 +139,10 @@ func (a *App) runGhHosts() {
 			}
 		}
 		out := i18n.T(lang, "gh.hosts_source", srcName) + "\n\n" + strings.Join(kept, "\n")
-		a.ghRunning.Set(false)
-		a.ghHostsOut.Set(out)
+		a.postUI(func() {
+			a.ghRunning.Set(false)
+			a.ghHostsOut.Set(out)
+		})
 	}()
 }
 

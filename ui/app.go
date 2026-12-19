@@ -241,31 +241,21 @@ type App struct {
 	ghHostsErr   *mgo.Signal[string]
 	ghRunning    *mgo.Signal[bool]
 
-	// GitHub 浏览（搜索 → 仓库 → release → 附件）
-	ghQuery          *mgo.Signal[string]
-	ghRepos          []ghx.RepoSummary
-	ghRepoRev        *mgo.Signal[int]
-	ghPage           int    // 当前页码（从 1 起）
-	ghQueryText      string // 当前搜索关键字（翻页复用）
-	ghHasMore        bool   // 上一页结果满页说明可能还有下一页
-	ghSelRepo        int    // 当前选中仓库下标（-1 未选中）
-	ghSelRepoName    string // 当前选中仓库 owner/name（面包屑与 release 加载用）
-	ghRelOwner       string // 当前查看 release 的仓库（owner/name）
-	ghReleases       []ghx.Release
-	ghRelRev         *mgo.Signal[int]
-	ghAssetRel       ghx.Release // 当前查看附件的 release
-	ghAssetName      string      // 当前查看附件的 release 标签（面包屑用）
-	ghAssetRev       *mgo.Signal[int]
-	ghDownloads      map[int]string // 附件下标 → 下载状态（running:<pct> / done:<path> / failed）
-	ghDlRev          *mgo.Signal[int]
-	ghCollapseKeys   *mgo.Signal[[]string] // 浏览折叠面板展开集（NewSignalFunc，切片不可比较）
-	ghLoadedSearch   bool                  // 面板已加载标记（首次展开发请求，再展开用缓存）
-	ghLoadedReleases bool
-	ghBrowseMsg      *mgo.Signal[string] // 浏览区状态（搜索中 / 加载中 / 下载进度）
-	ghBrowseErr      *mgo.Signal[string]
-	ghBrowseErrR     error // 仅 UI 线程读写，语言切换后据此重译
-	ghProbes         []ghx.MirrorProbe
-	ghDownloading    bool
+	// GitHub 浏览（搜索结果树：仓库节点折叠展开 release，release 节点折叠展开附件）
+	ghQuery       *mgo.Signal[string]
+	ghTree        []ghRepoNode
+	ghTreeRev     *mgo.Signal[int]
+	ghPage        int               // 当前页码（从 1 起）
+	ghQueryText   string            // 当前搜索关键字（翻页复用）
+	ghHasMore     bool              // 上一页结果满页说明可能还有下一页
+	ghDownloads   map[string]string // 下载状态，键 repoIdx/tag/assetName → running:<pct> / done:<path> / failed
+	ghRelOpen     map[string]bool   // release 折叠展开状态，键 ni/ri
+	ghDlRev       *mgo.Signal[int]
+	ghBrowseMsg   *mgo.Signal[string] // 浏览区状态（搜索中 / 下载中）
+	ghBrowseErr   *mgo.Signal[string]
+	ghBrowseErrR  error // 仅 UI 线程读写，语言切换后据此重译
+	ghProbes      []ghx.MirrorProbe
+	ghDownloading bool
 
 	// 正则
 	rePattern *mgo.Signal[string]
@@ -612,12 +602,10 @@ func NewApp(version string) *App {
 		ghRunning:    mgo.NewSignal(false),
 
 		ghQuery:     mgo.NewSignal(""),
-		ghRepoRev:   mgo.NewSignal(0),
-		ghRelRev:    mgo.NewSignal(0),
-		ghAssetRev:  mgo.NewSignal(0),
+		ghTreeRev:   mgo.NewSignal(0),
 		ghDlRev:     mgo.NewSignal(0),
-		ghSelRepo:   -1,
-		ghDownloads: map[int]string{},
+		ghDownloads: map[string]string{},
+		ghRelOpen:   map[string]bool{},
 		ghBrowseMsg: mgo.NewSignal(""),
 		ghBrowseErr: mgo.NewSignal(""),
 
