@@ -65,11 +65,15 @@ func Detect(s string) Result {
 	}
 
 	if isURL(t) {
+		actions := []Action{{LabelKey: "detect.url.action", ToolID: "net"}}
+		if isGitHubURL(t) {
+			actions = append(actions, Action{LabelKey: "detect.github.action", ToolID: "github"})
+		}
 		return Result{
 			Kind:     KindURL,
 			LabelKey: "detect.url.label",
 			HintKey:  "detect.url.hint",
-			Actions:  []Action{{LabelKey: "detect.url.action", ToolID: "net"}},
+			Actions:  actions,
 		}
 	}
 
@@ -146,6 +150,26 @@ func isURL(s string) bool {
 	}
 	u, err := url.Parse(s)
 	return err == nil && u.Host != ""
+}
+
+// githubHosts 是需要给出 GitHub 加速动作的域名。
+var githubHosts = map[string]bool{
+	"github.com":                    true,
+	"raw.githubusercontent.com":     true,
+	"gist.github.com":               true,
+	"gist.githubusercontent.com":    true,
+	"codeload.github.com":           true,
+	"objects.githubusercontent.com": true,
+	"avatars.githubusercontent.com": true,
+}
+
+// isGitHubURL 报告链接是否指向 GitHub 系站点。
+func isGitHubURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	return githubHosts[strings.ToLower(u.Hostname())]
 }
 
 func isTimestamp(s string) bool {

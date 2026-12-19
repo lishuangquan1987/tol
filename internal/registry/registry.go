@@ -30,6 +30,7 @@ var entries = []Entry{
 	{ID: "net", NameKey: "tool.net.name", Group: "group.net", SummaryKey: "tool.net.summary"},
 	{ID: "qr", NameKey: "tool.qr.name", Group: "group.net", SummaryKey: "tool.qr.summary"},
 	{ID: "jwt", NameKey: "tool.jwt.name", Group: "group.net", SummaryKey: "tool.jwt.summary"},
+	{ID: "github", NameKey: "tool.github.name", Group: "group.net", SummaryKey: "tool.github.summary"},
 	{ID: "time", NameKey: "tool.time.name", Group: "group.time", SummaryKey: "tool.time.summary"},
 	{ID: "hash", NameKey: "tool.hash.name", Group: "group.generate", SummaryKey: "tool.hash.summary"},
 	{ID: "crypto", NameKey: "tool.crypto.name", Group: "group.generate", SummaryKey: "tool.crypto.summary"},

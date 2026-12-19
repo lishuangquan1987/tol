@@ -262,6 +262,10 @@ func (a *App) runPrimary() {
 		} else if strings.TrimSpace(a.cidrIn.Peek()) != "" {
 			a.runCIDR()
 		}
+	case "github":
+		if strings.TrimSpace(a.ghIn.Peek()) != "" {
+			a.runGh()
+		}
 	case "qr":
 		if strings.TrimSpace(a.qrIn.Peek()) != "" {
 			a.runQR()
