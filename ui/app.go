@@ -21,6 +21,7 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 	"github.com/lishuangquan1987/tol/internal/tools/idgen"
 	"github.com/lishuangquan1987/tol/internal/tools/recipe"
+	"github.com/lishuangquan1987/tol/internal/tools/vaultx"
 )
 
 // pageHome 是「总览 · 粘贴即识别」页的 ID；其它页 ID 与 registry 中一致。
@@ -259,6 +260,28 @@ type App struct {
 	ghBrowseErrR  error // 仅 UI 线程读写，语言切换后据此重译
 	ghProbes      []ghx.MirrorProbe
 	ghDownloading bool
+
+	// 密码箱（桌面专属：全局加密文件 + 主口令）
+	vaultUnlocked bool           // 本次会话已解锁（主口令校验通过）
+	vaultPass     string         // 主口令（仅内存，永不落盘）
+	vaultEntries  []vaultx.Entry // 解锁后的全部条目
+	vaultRev      *mgo.Signal[int]
+	vaultErr      *mgo.Signal[string]
+	vaultErrRaw   error
+	vaultPassIn   *mgo.Signal[string] // 解锁口令输入
+	vaultNewPass  *mgo.Signal[string] // 首次创建口令
+	vaultNewPass2 *mgo.Signal[string] // 首次创建口令确认
+	vaultSearch   *mgo.Signal[string] // 条目搜索关键字
+	vaultRevealed map[string]bool     // 条目密码明文显示状态
+	vaultFormOpen *mgo.Signal[bool]   // 新增 / 编辑表单开关
+	vaultEditID   string              // 正在编辑的条目 ID（空 = 新增）
+	vaultFTitle   *mgo.Signal[string]
+	vaultFUser    *mgo.Signal[string]
+	vaultFPass    *mgo.Signal[string]
+	vaultFURL     *mgo.Signal[string]
+	vaultFNote    *mgo.Signal[string]
+	vaultFormErr  *mgo.Signal[string]
+	vaultFormErrR error
 
 	// 正则
 	rePattern *mgo.Signal[string]
@@ -613,6 +636,21 @@ func NewApp(version string) *App {
 		ghBrowseMsg: mgo.NewSignal(""),
 		ghBrowseErr: mgo.NewSignal(""),
 
+		vaultRev:      mgo.NewSignal(0),
+		vaultErr:      mgo.NewSignal(""),
+		vaultPassIn:   mgo.NewSignal(""),
+		vaultNewPass:  mgo.NewSignal(""),
+		vaultNewPass2: mgo.NewSignal(""),
+		vaultSearch:   mgo.NewSignal(""),
+		vaultRevealed: map[string]bool{},
+		vaultFormOpen: mgo.NewSignal(false),
+		vaultFTitle:   mgo.NewSignal(""),
+		vaultFUser:    mgo.NewSignal(""),
+		vaultFPass:    mgo.NewSignal(""),
+		vaultFURL:     mgo.NewSignal(""),
+		vaultFNote:    mgo.NewSignal(""),
+		vaultFormErr:  mgo.NewSignal(""),
+
 		idKind:   mgo.NewSignal(string(idgen.ULID)),
 		idCount:  mgo.NewSignal(float64(5)),
 		idLength: mgo.NewSignal(float64(idgen.DefaultNanoLen)),
@@ -935,6 +973,7 @@ var toolKeywords = map[string]string{
 	"jwt":     "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
 	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
 	"hash":    "hash md5 sha 哈希 uuid password 密码 随机 强度 反查 crack reverse lookup haxi mima fancha",
+	"vault":   "vault password box 密码箱 密码管理 保险箱 凭据 账号 mima xiang mimaguanli mibao",
 	"crypto":  "crypto hmac aes gcm encrypt decrypt cipher 加密 解密 签名 对称 密钥 口令 jiami jiemi qianming",
 	"id":      "id uuid ulid nanoid 标识 唯一 随机 生成 uuidv7 biaozhi shengcheng",
 	"barcode": "barcode 条形码 条码 code128 ean13 ean-13 商品码 扫码 tiaoxingma tiaoma",
@@ -1086,6 +1125,8 @@ func (a *App) page(id string) {
 		a.timePage()
 	case "hash":
 		a.hashPage()
+	case "vault":
+		a.vaultPage()
 	case "crypto":
 		a.cryptoPage()
 	case "id":

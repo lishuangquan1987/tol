@@ -37,6 +37,7 @@ var entries = []Entry{
 	{ID: "id", NameKey: "tool.id.name", Group: "group.generate", SummaryKey: "tool.id.summary"},
 	{ID: "barcode", NameKey: "tool.barcode.name", Group: "group.generate", SummaryKey: "tool.barcode.summary"},
 	{ID: "mock", NameKey: "tool.mock.name", Group: "group.generate", SummaryKey: "tool.mock.summary"},
+	{ID: "vault", NameKey: "tool.vault.name", Group: "group.generate", SummaryKey: "tool.vault.summary", DesktopOnly: true},
 	{ID: "compose", NameKey: "tool.compose.name", Group: "group.dev", SummaryKey: "tool.compose.summary"},
 	{ID: "cert", NameKey: "tool.cert.name", Group: "group.dev", SummaryKey: "tool.cert.summary"},
 	{ID: "unit", NameKey: "tool.unit.name", Group: "group.daily", SummaryKey: "tool.unit.summary"},
