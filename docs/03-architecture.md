@@ -8,7 +8,7 @@
 | UI 框架 | **MyGo v1.x**：`github.com/egoist/mygo v1.0.0-beta.13`（保留模式 + 信号） |
 | 控件库 | **mygo-antdesign v2**：`github.com/lishuangquan1987/mygo-antdesign/v2/ant`（当前 `v2.0.0-rc.1`） |
 | 桌面形态 | 同一份代码交叉编译到 Windows / macOS / Linux（amd64、arm64） |
-| Web 形态 | `mygo build -platform web` 产出 WebAssembly，部署到 GitHub Pages |
+| Web 形态 | `mygo build -platform web` 产出 WebAssembly，部署到 GitHub Pages；当前工具同步到地址栏 `?tool=<id>`（`platform.SetURLParam`，保留其它参数与 hash），`?recipe=` 分享串自动打开 Recipe |
 | 分发 | GitHub Releases（桌面安装包）+ GitHub Pages（Web 预览） |
 | 包管理 | Homebrew tap / Scoop bucket 清单由 `tools/packaging` 自动渲染（与 mygo-antdesign 同套做法） |
 

@@ -215,7 +215,7 @@ func (a *App) recordRecent(id string) {
 func hasPrimaryAction(id string) bool {
 	switch id {
 	case "json", "escape", "convert", "naming", "recipe", "net", "qr", "jwt",
-		"time", "hash", "id", "barcode", "cert", "regex", "diff", "mock",
+		"time", "hash", "crypto", "id", "barcode", "cert", "regex", "diff", "mock",
 		"compose", "unit", "color":
 		return true
 	}
@@ -309,5 +309,9 @@ func (a *App) runPrimary() {
 		a.runUnit()
 	case "color":
 		a.runColor(true)
+	case "crypto":
+		if strings.TrimSpace(a.cryptoAesIn.Peek()) != "" {
+			a.runAES("encrypt")
+		}
 	}
 }

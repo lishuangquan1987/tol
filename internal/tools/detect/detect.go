@@ -112,6 +112,7 @@ func Detect(s string) Result {
 		LabelKey: "detect.text.label",
 		HintKey:  "detect.text.hint",
 		Actions: []Action{
+			{LabelKey: "detect.text.action_text", ToolID: "text"},
 			{LabelKey: "detect.text.action_regex", ToolID: "regex"},
 			{LabelKey: "detect.text.action_diff", ToolID: "diff"},
 			{LabelKey: "detect.text.action_hash", ToolID: "hash"},

@@ -40,3 +40,19 @@ func TestDetectBase64OfJSON(t *testing.T) {
 		t.Fatalf("res=%+v", res)
 	}
 }
+
+func TestDetectPlainTextActionsIncludeText(t *testing.T) {
+	res := Detect("some plain text")
+	if res.Kind != KindText {
+		t.Fatalf("kind = %s", res.Kind)
+	}
+	found := false
+	for _, act := range res.Actions {
+		if act.ToolID == "text" && act.LabelKey == "detect.text.action_text" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("plain text actions should include text tool: %+v", res.Actions)
+	}
+}

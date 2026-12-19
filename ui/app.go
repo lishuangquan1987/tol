@@ -314,6 +314,29 @@ type App struct {
 	certOut *mgo.Signal[string]
 	certErr *mgo.Signal[string]
 
+	// 文本处理
+	textIn         *mgo.Signal[string]
+	textOut        *mgo.Signal[string]
+	textFind       *mgo.Signal[string]
+	textRepl       *mgo.Signal[string]
+	textIgnoreCase *mgo.Signal[bool]
+
+	// 进制转换
+	baseIn   *mgo.Signal[string]
+	baseFrom *mgo.Signal[int]
+	baseOut  *mgo.Signal[string]
+	baseErr  *mgo.Signal[string]
+
+	// HMAC 与 AES-256-GCM
+	cryptoHmacMsg  *mgo.Signal[string]
+	cryptoHmacKey  *mgo.Signal[string]
+	cryptoHmacAlgo *mgo.Signal[int]
+	cryptoHmacOut  *mgo.Signal[string]
+	cryptoPass     *mgo.Signal[string]
+	cryptoAesIn    *mgo.Signal[string]
+	cryptoAesOut   *mgo.Signal[string]
+	cryptoAesErr   *mgo.Signal[string]
+
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
 	lastJSONOp  string
 	lastEscOp   string
@@ -344,6 +367,20 @@ func NewApp(version string) *App {
 	if v, ok := platform.StoreGet("tray.min"); ok {
 		trayMinInit = v != "false"
 	}
+	// Web 端支持 ?tool=<id> 深链接直达工具页；带合法 ?recipe= 分享参数时默认打开 Recipe。
+	initialID := pageHome
+	if id := platform.URLParam("tool"); id != "" {
+		if _, ok := registry.Get(id); ok {
+			initialID = id
+		}
+	}
+	if initialID == pageHome {
+		if raw := platform.URLParam("recipe"); raw != "" {
+			if _, err := recipe.Decode(raw); err == nil {
+				initialID = "recipe"
+			}
+		}
+	}
 	a := &App{
 		Version:   version,
 		mobileNow: vw > 0 && float32(vw) < mobileBreakpoint,
@@ -352,7 +389,7 @@ func NewApp(version string) *App {
 		compact:    mgo.NewSignal(compactInit),
 		lang:       mgo.NewSignal(i18n.Parse(mygo.App.Locale())),
 		themeRev:   mgo.NewSignal(0),
-		selected:   mgo.NewSignal(pageHome),
+		selected:   mgo.NewSignal(initialID),
 		scroll:     mgo.NewScrollState(),
 		pal:        command.NewState(),
 		historyRev: mgo.NewSignal(0),
@@ -544,6 +581,26 @@ func NewApp(version string) *App {
 		colorOut: mgo.NewSignal(""),
 		colorErr: mgo.NewSignal(""),
 
+		textIn:         mgo.NewSignal(""),
+		textOut:        mgo.NewSignal(""),
+		textFind:       mgo.NewSignal(""),
+		textRepl:       mgo.NewSignal(""),
+		textIgnoreCase: mgo.NewSignal(false),
+
+		baseIn:   mgo.NewSignal(""),
+		baseFrom: mgo.NewSignal(0),
+		baseOut:  mgo.NewSignal(""),
+		baseErr:  mgo.NewSignal(""),
+
+		cryptoHmacMsg:  mgo.NewSignal(""),
+		cryptoHmacKey:  mgo.NewSignal(""),
+		cryptoHmacAlgo: mgo.NewSignal(0),
+		cryptoHmacOut:  mgo.NewSignal(""),
+		cryptoPass:     mgo.NewSignal(""),
+		cryptoAesIn:    mgo.NewSignal(""),
+		cryptoAesOut:   mgo.NewSignal(""),
+		cryptoAesErr:   mgo.NewSignal(""),
+
 		imgInfo:    mgo.NewSignal(""),
 		imgResInfo: mgo.NewSignal(""),
 		imgMsg:     mgo.NewSignal(""),
@@ -564,6 +621,9 @@ func NewApp(version string) *App {
 	a.recentTools = loadToolList(recentStoreKey, maxRecentTools)
 	a.initRecipe()
 	a.runID()
+	if initialID != pageHome {
+		a.recordRecent(initialID)
+	}
 	return a
 }
 
@@ -767,6 +827,8 @@ var toolKeywords = map[string]string{
 	"json":    "json 格式化 压缩 校验 jq 结构体 接口 format minify validate struct typescript geshihua",
 	"escape":  "escape unescape 转义 去转义 编码 解码 base64 url html zhuan yi bian ma",
 	"convert": "convert 转换 格式 yaml csv sql 互转 zhuanhuan geshi",
+	"base":    "base radix 进制 二进制 八进制 十进制 十六进制 三十六 大数 转换 jinzhi erjinzhi shiliujinzhi",
+	"text":    "text word count 文本 字数 统计 去重 排序 大小写 全半角 替换 清理 换行 段落 wenben zishu tongji quchong paixu daxie quanbanjiao",
 	"diff":    "diff 对比 文本 compare 差异 duibi wenben",
 	"regex":   "regex 正则 匹配 替换 match replace zhengze",
 	"naming":  "naming case 命名 风格 下划线 驼峰 snake camel pascal kebab mingming",
@@ -775,6 +837,7 @@ var toolKeywords = map[string]string{
 	"jwt":     "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
 	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
 	"hash":    "hash md5 sha 哈希 uuid password 密码 随机 强度 haxi mima",
+	"crypto":  "crypto hmac aes gcm encrypt decrypt cipher 加密 解密 签名 对称 密钥 口令 jiami jiemi qianming",
 	"id":      "id uuid ulid nanoid 标识 唯一 随机 生成 uuidv7 biaozhi shengcheng",
 	"barcode": "barcode 条形码 条码 code128 ean13 ean-13 商品码 扫码 tiaoxingma tiaoma",
 	"cert":    "cert certificate x509 pem 证书 指纹 有效期 到期 san 域名 tls ssl zhengshu",
@@ -905,6 +968,10 @@ func (a *App) page(id string) {
 		a.escapePage()
 	case "convert":
 		a.convertPage()
+	case "base":
+		a.basePage()
+	case "text":
+		a.textPage()
 	case "naming":
 		a.namingPage()
 	case "recipe":
@@ -919,6 +986,8 @@ func (a *App) page(id string) {
 		a.timePage()
 	case "hash":
 		a.hashPage()
+	case "crypto":
+		a.cryptoPage()
 	case "id":
 		a.idPage()
 	case "barcode":
@@ -957,6 +1026,14 @@ func (a *App) openWith(toolID, text string) {
 		a.escIn.Set(text)
 	case "convert":
 		a.convIn.Set(text)
+	case "base":
+		a.baseIn.Set(strings.TrimSpace(text))
+		a.runBase()
+	case "text":
+		a.textIn.Set(text)
+	case "crypto":
+		a.cryptoHmacMsg.Set(text)
+		a.runHMAC()
 	case "naming":
 		a.nameIn.Set(text)
 	case "recipe":
@@ -992,9 +1069,18 @@ func (a *App) openWith(toolID, text string) {
 }
 
 // navigate 切换页面并回到内容顶部，避免从长页面切换后停在中途。
+// Web 端同时把当前工具写入地址栏 ?tool=，刷新或分享链接可直接回到该工具。
 func (a *App) navigate(id string) {
 	a.selected.Set(id)
 	a.recordRecent(id)
+	if id == pageHome || id == pageSettings {
+		platform.SetURLParam("tool", "")
+	} else {
+		platform.SetURLParam("tool", id)
+	}
+	if id != "recipe" {
+		platform.SetURLParam("recipe", "")
+	}
 	a.navOpen.Set(false)
 	a.scroll.ScrollTo(0, 0)
 }

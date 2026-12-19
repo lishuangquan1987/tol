@@ -81,6 +81,9 @@ JSON 格式化 + jq、转义 / 去转义、Base64 / URL、时间戳、正则测�
 | 二维码 | 草料二维码、QRCode Monkey | 参数改动实时预览；下载 PNG / SVG 清晰可扫 |
 | 桌面截图 | 微信截图、Snipaste | 热键唤起快（< 150 ms）；选区尺寸实时显示；放大镜取色与颜色值复制；工具栏紧贴选区；标注顺手；复制即用；可钉在桌面 |
 | 流水线 recipe | CyberChef、DevToys | 步骤可增删排序；每步中间结果可见；失败停在原地不丢上下文 |
+| 文本处理 | DevToys 文本分析器、it-tools List converter、在线字数统计 | 字符 / 不含空白 / 字节 / 行 / 单词 / 汉字 / 阅读时间实时统计；去空行、去重、排序、反转、大小写、全半角、BOM / 换行清理、查找替换；结果可回填继续处理 |
+| 进制转换 | it-tools Integer base converter、DevToys Number base | 2–36 任意进制大整数实时并列（二 / 八 / 十 / 十六 / 三十六进制）；自动识别 0x / 0b / 0o、支持负数与分隔符；错误指出非法字符位置 |
+| 加密工具 | it-tools HMAC / Encrypt-decrypt、CyberChef、DevToys | HMAC-SHA256 / 512 / 1 / MD5 实时输出 HEX 与 Base64；AES-256-GCM 随机 nonce 本地加解密与随机口令，全部本地完成 |
 
 **通用体验底线（所有工具都要过）**：
 
@@ -93,6 +96,7 @@ JSON 格式化 + jq、转义 / 去转义、Base64 / URL、时间戳、正则测�
 - **键盘可达**：常用动作有快捷键（`Ctrl/Cmd+K` 命令面板、`Ctrl/Cmd+Enter` 执行当前工具主操作，命令面板条目显示快捷键提示），清空 / 重置一键可达。
 - **常用置顶**：任意工具可在侧栏点 ☆ 收藏（置顶“收藏”分组，跨会话保存），并自动记录最近使用；首页输入为空时展示收藏 / 最近使用 / 首次使用的常用推荐快捷入口，对标 it-tools 的收藏与最近使用、DevToys 的 Smart Detection、uTools / Raycast 的最近使用排序。
 - **两端一致**：桌面与 Web 行为一致；Web 受限能力置灰并写明原因，不出现“点了没反应”。
+- **地址可直达**：Web 端当前工具同步到 `?tool=<id>`，刷新 / 收藏 / 分享链接回到同一工具；带合法 `?recipe=` 分享串的链接自动打开流水线 Recipe（对标 it-tools / DevToys Web 每工具独立 URL）。
 
 ### 功能入口清晰
 

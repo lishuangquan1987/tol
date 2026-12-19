@@ -64,6 +64,9 @@ func StoreDelete(key string) {
 // URLParam 在桌面端没有页面 URL 参数。
 func URLParam(string) string { return "" }
 
+// SetURLParam 在桌面端没有页面地址，空操作。
+func SetURLParam(string, string) {}
+
 // PageURL 在桌面端没有页面地址。
 func PageURL() string { return "" }
 

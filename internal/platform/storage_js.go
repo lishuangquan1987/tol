@@ -91,6 +91,31 @@ func URLParam(name string) string {
 	return ""
 }
 
+// SetURLParam 更新浏览器地址里的 query 参数（value 为空则删除），保留其它参数与 hash，
+// 用 history.replaceState 原地更新，不刷新页面也不产生新的浏览历史。
+func SetURLParam(name, value string) {
+	defer func() { _ = recover() }()
+	if name == "" {
+		return
+	}
+	href := locationPart("href")
+	if href == "" {
+		return
+	}
+	u, err := url.Parse(href)
+	if err != nil {
+		return
+	}
+	q := u.Query()
+	if value == "" {
+		q.Del(name)
+	} else {
+		q.Set(name, value)
+	}
+	u.RawQuery = q.Encode()
+	js.Global().Get("history").Call("replaceState", js.Null(), "", u.String())
+}
+
 // PageURL 返回当前页面的 origin + pathname（去掉 query / hash），用于生成分享链接。
 func PageURL() string {
 	origin := locationPart("origin")

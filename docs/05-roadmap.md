@@ -143,6 +143,16 @@
 - [x] 侧栏细节：导航内容右侧留 8 DIP 避开浮在内容上的 ScrollView 滚动条，星标可正常点击
 - [x] 验证：新增 `ui/favorites_test.go`；`gofmt -l .` 为空、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译通过；Xvfb 1600×1000 实测收藏 / 取消 / 快捷入口 / 命令面板 / Ctrl+Enter 格式化 / 清空；Playwright 390×844 手机视口实测单栏无溢出（scrollWidth=390）、星标不压滚动条、localStorage 刷新保留；Web wasm gzip 6,357,613 字节（约 6.06 MB）；文档同步、`mygo.json` 版本升至 v0.3.4
 
+## M14 功能补全与工具深链接（已完成）
+
+- [x] 对标：DevToys（文本分析、去重排序、全半角、进制转换、AES/HMAC）、it-tools（Text tools、Integer base converter、HMAC/AES、独立工具 URL）、CyberChef 与在线工具站，取舍记录于 `docs/04` §4.14
+- [x] 文本处理工具（`internal/tools/textx` + `ui/text.go`）：实时统计（字符 / 不含空白 / 字节 / 行 / 非空行 / 单词 / 汉字 / 阅读秒数）；行处理（去空行、去重、忽略大小写去重、升序 / 降序 / 按长度排序、反转行序）；空白与符号（去首尾空白、去行尾空格、合并空白、去 BOM、全角 ↔ 半角）；大小写与换行（大写 / 小写 / 标题格式 / 反转文本 / CRLF ↔ LF）；查找替换（忽略大小写、`$` 字面量）；结果可复制 / 回填为输入继续处理，支持历史恢复；首页纯文本识别新增“文本处理”动作
+- [x] 进制转换工具（`internal/tools/basex` + `ui/base.go`）：任意 2–36 进制大整数（`math/big`，最多 4096 位）实时并列输出二 / 八 / 十 / 十六 / 三十六进制；自动识别 `0x`/`0b`/`0o` 前缀，支持负数、空格与下划线分隔；错误定位到非法字符位置
+- [x] 加密工具（`internal/tools/cryptox` + `ui/crypto.go`）：HMAC-SHA-256/512/1/MD5 实时输出 HEX 与 Base64；AES-256-GCM（SHA-256 派生口令、随机 nonce、认证标签）加解密与“生成随机口令”；`Ctrl/Cmd+Enter` 执行加密主操作；全部本地完成，不写入历史
+- [x] Web 工具深链接：导航同步 `?tool=<id>`（`history.replaceState`，保留其它参数与 hash）；启动读取合法工具 ID 并记录最近使用，未知 ID 回退首页；合法 `?recipe=` 分享串自动打开流水线 Recipe 页；桌面端 URL 接口为空操作
+- [x] 接入与文档：注册表新增 3 个工具（共 24 个入口，分组：进制转换在“格式化”，文本处理在“文本”，加密工具在“哈希与生成”）、命令面板中英文关键词与主操作、清空按钮、移动端堆叠布局与 i18n 文案全部补齐；同步 README / AGENTS / docs 并把 `mygo.json` 升至 v0.4.0
+- [x] 验证：`textx` / `basex` / `cryptox` / `detect` / `favorites` 单测补齐；`gofmt -l .` 为空、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿，六端交叉编译通过；Playwright Web 实测深链接、刷新保持、Recipe 分享链接、进制 / 文本 / HMAC / AES 交互与 390×844 手机视口无溢出；Xvfb 桌面实测新工具入口、命令面板与页面布局；Web wasm gzip 约 6.11 MB
+
 ## 每个里程碑的 DoD（完成定义）
 
 1. `gofmt -l .` 为空，`go vet ./...`、`mygo vet .` 零告警
