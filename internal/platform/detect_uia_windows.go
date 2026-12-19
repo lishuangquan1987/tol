@@ -349,3 +349,9 @@ func coInitThread() uintptr {
 	}
 	return 0
 }
+
+// WarmupUIA 预热 UIA：初始化 COM、创建 CUIAutomation 实例并加载 provider。
+// 覆盖层打开时后台调用，让用户移动鼠标时的首次探测 <30ms（微信级响应）。
+func WarmupUIA() {
+	uiaEnsure()
+}

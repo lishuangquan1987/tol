@@ -87,6 +87,7 @@ type shotEditor struct {
 	detectBusy    bool             // UIA 探测进行中（异步，只记录待测位置）
 	detectLast    time.Time        // 上次探测触发时间（节流）
 	detectPending [2]int           // 节流期间记录的最后位置（探测完成后补测）
+	detectWarmed  bool             // UIA 已预热（首次 CoCreateInstance 较慢，提前后台完成）
 	// 微信式光标：边缘 / 角变缩放形状，选区内变移动，其余十字。
 	cursorSig *mgo.Signal[s.CursorShape]
 	hoverSig  *mgo.Signal[[2]float64] // 指针位置变化：驱动 Cursor 函数式绑定重算
@@ -362,6 +363,24 @@ func (ed *shotEditor) commitPendingText() {
 // "移动到其他应用没有吸附效果"的根因（探测排队阻塞了渲染与事件）。
 func (ed *shotEditor) detectWindowAt(px, py int) {
 	if ed.detectRev == nil {
+		return
+	}
+	// 覆盖层刚打开的第一次探测之前，先在后台预热 UIA（CoCreateInstance +
+	// provider 加载约 200–500ms，预热后后续探测 <30ms）——微信级响应的关键。
+	if !ed.detectWarmed {
+		ed.detectWarmed = true
+		ed.detectBusy = true
+		go func(px, py int) {
+			platform.WarmupUIA()
+			rect, title, ok := platform.ControlRectAtPoint(px, py)
+			mygo.RunOnMain(func() {
+				ed.detectBusy = false
+				if ok && rect != ed.detectRect {
+					ed.detectRect, ed.detectTitle = rect, title
+					ed.detectRev.Set(ed.detectRev.Get() + 1)
+				}
+			})
+		}(px, py)
 		return
 	}
 	now := time.Now()

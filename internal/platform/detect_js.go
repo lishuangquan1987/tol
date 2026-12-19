@@ -15,3 +15,6 @@ func CaptureScreenRGBAAt(t DisplayTarget) (*image.RGBA, error) {
 
 // WindowRectAtPoint 浏览器端不可用。
 func WindowRectAtPoint(x, y int) (Rect, string, bool) { return Rect{}, "", false }
+
+// WarmupUIA 浏览器端无操作。
+func WarmupUIA() {}
