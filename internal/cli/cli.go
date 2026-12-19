@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -490,9 +491,19 @@ func cmdHashCrack(args []string) error {
 	return nil
 }
 
-// cmdGithub 处理 `tol github`：镜像链接生成（links）或 git 配置片段（config）。
+// cmdGithub 处理 `tol github`：search / releases 子命令与镜像链接生成（links）
+// 或 git 配置片段（config）。
 func cmdGithub(args []string) error {
 	p := parseArgs(args)
+	// 子命令：search / releases（其余按链接处理）
+	if len(p.pos) > 0 {
+		switch p.pos[0] {
+		case "search":
+			return cmdGithubSearch(p)
+		case "releases":
+			return cmdGithubReleases(p)
+		}
+	}
 	link := ""
 	if len(p.pos) > 0 {
 		link = p.pos[0]
@@ -526,9 +537,109 @@ func cmdGithub(args []string) error {
 		}
 		fmt.Print(ghx.GitConfigSnippet(base))
 		return nil
+	case "search":
+		return cmdGithubSearch(p)
+	case "releases":
+		return cmdGithubReleases(p)
 	default:
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.github_usage"))
 	}
+}
+
+// cmdGithubSearch 处理 `tol github search <关键字>`：搜索仓库并列出。
+// rest 从关键字开始（pos[0] 是 search 子命令本身）。
+func cmdGithubSearch(p parsed) error {
+	rest := p.pos[1:]
+	query := ""
+	if len(rest) > 0 {
+		query = strings.Join(rest, " ")
+	}
+	if query == "" {
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.github_search_usage"))
+	}
+	body, err := ghAPIGet(ghx.SearchAPIURL(query, intFlagOr(p, 10)))
+	if err != nil {
+		return err
+	}
+	repos, err := ghx.ParseRepoSearch(body)
+	if err != nil {
+		return err
+	}
+	for _, r := range repos {
+		desc := r.Description
+		if len(desc) > 60 {
+			desc = desc[:60] + "…"
+		}
+		fmt.Printf("★%-6d %s  %s\n", r.Stars, r.FullName, desc)
+	}
+	return nil
+}
+
+// cmdGithubReleases 处理 `tol github releases <owner/repo>`：列出 release
+// 与附件。
+func cmdGithubReleases(p parsed) error {
+	rest := p.pos[1:]
+	full := ""
+	if len(rest) > 0 {
+		full = rest[0]
+	}
+	if full == "" || !strings.Contains(full, "/") {
+		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.github_releases_usage"))
+	}
+	body, err := ghAPIGet(ghx.ReleasesAPIURL(full))
+	if err != nil {
+		return err
+	}
+	rels, err := ghx.ParseReleases(body)
+	if err != nil {
+		return err
+	}
+	for _, r := range rels {
+		name := r.Name
+		if name == "" {
+			name = r.TagName
+		}
+		pre := ""
+		if r.Prerelease {
+			pre = " (pre)"
+		}
+		fmt.Printf("%s%s  %s\n", r.TagName, pre, name)
+		for _, a := range r.Assets {
+			fmt.Printf("    %s\n", a.Line())
+		}
+	}
+	return nil
+}
+
+// intFlagOr 读取整数 flag，缺失 / 非法返回默认值。
+func intFlagOr(p parsed, def int) int {
+	v, err := p.intFlag("n", def)
+	if err != nil {
+		return def
+	}
+	return v
+}
+
+// ghAPIGet 通过 GitHub API 取 JSON（CLI 桌面环境直连）。
+func ghAPIGet(url string) ([]byte, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		return nil, i18n.E("err.ghx.api_rate")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, i18n.E("err.ghx.api_status", resp.StatusCode)
+	}
+	return io.ReadAll(resp.Body)
 }
 
 // readPipeOrEmpty 在 stdin 为管道时读入内容，终端模式返回空串。

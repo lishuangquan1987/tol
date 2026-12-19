@@ -81,12 +81,13 @@ MD5 在数学上不可逆，不存在一般性求逆算法。本工具提供「�
 
 | 卡片 | 深度规格 | 验收标准 |
 | --- | --- | --- |
+| ⓪ 仓库浏览与 release 下载（桌面专属） | 关键字搜索仓库（GitHub Search API，按 star 排序取前 15）→ 点仓库列 Releases → 点 release 列附件（名称 + 人类可读大小）→ 点附件下载；下载前并发探测全部镜像延迟并缓存，**按延迟最小优先逐个镜像自动后台切换**（网络错误 / 非 2xx 即换下一个）；进度按百分比显示，结果给出保存路径。API 解析为 ghx 纯函数（`ParseRepoSearch` / `ParseReleases`，标准库 JSON），网络只在 UI 桌面层 | 搜索「dev sidecar」能列出 dev-sidecar；附件下载在首选镜像失败时自动切换次选；API 限流（403/429）给出明确提示；Web 端降级说明 |
 | ① 链接转换 | 识别 `github.com` 仓库 / blob / tree、`raw.githubusercontent.com`、gist（页面与 raw）、`codeload`（archive）、`/releases/download/` 附件（路径段级匹配）、`git@github.com:` SSH、`.git` clone 与 `owner/repo` 简写；生成 gh-proxy 系镜像（ghfast.top / gh-proxy.com / ghproxy.net / hub.gitmirror.com）完整 URL + clone 命令 + `git config insteadOf` 片段（含恢复直连，注释按界面语言渲染）；支持自定义镜像前缀（同样进入 config 片段） | 粘贴 release 附件地址一键得到 4 个镜像下载地址；SSH 地址自动转 https 并提示 |
 | ② 镜像测速 | 桌面端并发 HEAD 请求（3 秒超时）按延迟排序，标出最快镜像；**非 2xx 响应视为失败**；Web 端降级并说明原因 | 镜像失效（超时 / 4xx / 5xx）显示"失败"而非卡死，僵尸镜像不会被推荐 |
 | ③ hosts 加速 | 拉取 GitHub520（每日更新，30k+ star，**经镜像 URL 包装**）与 ineo6/hosts（每日更新，托管 gitlab.com 直连）hosts 内容；多源回退，5 秒超时；只保留 GitHub 相关系目；**内容展示 + 复制 + 来源标注** + 三平台 hosts 文件路径与刷新 DNS 指引；**绝不自动写系统文件** | 断网时明确报错；Windows 指引含 `ipconfig /flushdns` |
 | ④ 深度加速指引 | 推荐成熟独立开源方案：dev-sidecar 开发者边车（25.5k star，本地代理覆盖 GitHub/npm/StackOverflow，2026-12 仍活跃）与 FastGithub 社区维护版；说明其需安装与系统代理 / 证书配置，附官方仓库地址 | 需要完整“打开就顺畅”体验的用户有明确去处；TOL 保持零权限零安装 |
 
-CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（prefix 对两种模式都生效，也可从 stdin 传入链接）。首页粘贴 GitHub 链接（https / SSH / owner-repo 简写）时自动追加"去 GitHub 加速"动作。镜像站会随时间失效：测速卡验证可用性、自定义前缀兜底，清单集中在 `ghx.Mirrors()` 便于维护。
+CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（prefix 对两种模式都生效，也可从 stdin 传入链接）；`tol github search <关键字> [-n 条数]` 搜索仓库；`tol github releases <owner/repo>` 列出 release 与附件。首页粘贴 GitHub 链接（https / SSH / owner-repo 简写）时自动追加"去 GitHub 加速"动作。镜像站会随时间失效：测速卡验证可用性、自定义前缀兜底，清单集中在 `ghx.Mirrors()` 便于维护。GitHub API 未认证限流为 10 次/分钟，界面与 CLI 均给出明确提示。
 
 依赖：`internal/tools/ghx` 纯函数（不碰网络）；网络请求在 `ui/gh_desktop.go`（`//go:build !js`）与 `internal/platform`。
 

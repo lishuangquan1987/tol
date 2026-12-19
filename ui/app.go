@@ -17,6 +17,7 @@ import (
 	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/registry"
 	"github.com/lishuangquan1987/tol/internal/tools/barcodex"
+	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 	"github.com/lishuangquan1987/tol/internal/tools/idgen"
 	"github.com/lishuangquan1987/tol/internal/tools/recipe"
 )
@@ -241,18 +242,18 @@ type App struct {
 	ghRunning    *mgo.Signal[bool]
 
 	// GitHub 浏览（搜索 → 仓库 → release → 附件）
-	ghQuery      *mgo.Signal[string]
-	ghRepos      []ghx.RepoSummary
-	ghRepoRev    *mgo.Signal[int]
-	ghRelOwner   string // 当前查看 release 的仓库（owner/name）
-	ghReleases   []ghx.Release
-	ghRelRev     *mgo.Signal[int]
-	ghAssetRel   ghx.Release // 当前查看附件的 release
-	ghAssetRev   *mgo.Signal[int]
-	ghBrowseMsg  *mgo.Signal[string] // 浏览区状态（搜索中 / 加载中 / 下载进度）
-	ghBrowseErr  *mgo.Signal[string]
-	ghBrowseErrR error // 仅 UI 线程读写，语言切换后据此重译
-	ghProbes     []ghx.MirrorProbe
+	ghQuery       *mgo.Signal[string]
+	ghRepos       []ghx.RepoSummary
+	ghRepoRev     *mgo.Signal[int]
+	ghRelOwner    string // 当前查看 release 的仓库（owner/name）
+	ghReleases    []ghx.Release
+	ghRelRev      *mgo.Signal[int]
+	ghAssetRel    ghx.Release // 当前查看附件的 release
+	ghAssetRev    *mgo.Signal[int]
+	ghBrowseMsg   *mgo.Signal[string] // 浏览区状态（搜索中 / 加载中 / 下载进度）
+	ghBrowseErr   *mgo.Signal[string]
+	ghBrowseErrR  error // 仅 UI 线程读写，语言切换后据此重译
+	ghProbes      []ghx.MirrorProbe
 	ghDownloading bool
 
 	// 正则
@@ -598,6 +599,13 @@ func NewApp(version string) *App {
 		ghHostsOut:   mgo.NewSignal(""),
 		ghHostsErr:   mgo.NewSignal(""),
 		ghRunning:    mgo.NewSignal(false),
+
+		ghQuery:     mgo.NewSignal(""),
+		ghRepoRev:   mgo.NewSignal(0),
+		ghRelRev:    mgo.NewSignal(0),
+		ghAssetRev:  mgo.NewSignal(0),
+		ghBrowseMsg: mgo.NewSignal(""),
+		ghBrowseErr: mgo.NewSignal(""),
 
 		idKind:   mgo.NewSignal(string(idgen.ULID)),
 		idCount:  mgo.NewSignal(float64(5)),
