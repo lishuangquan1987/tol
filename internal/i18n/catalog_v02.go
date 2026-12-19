@@ -496,7 +496,7 @@ var extraZh = map[string]string{
 
 	"err.color.parse": "无法识别的颜色：%q（支持 #RGB、#RRGGBB、rgb(...)、hsl(...)）",
 
-	"cli.usage":         "用法：tol <子命令> [参数] 或 tol 不传参数打开桌面窗口\n子命令：json escape convert diff regex hash time recipe mock compose image qr\n示例：tol json -i a.json   echo '{\"a\":1}' | tol json format",
+	"cli.usage":         "用法：tol <子命令> [参数] 或 tol 不传参数打开桌面窗口\n子命令：json escape convert diff regex hash time recipe mock compose image qr github\n示例：tol json -i a.json   echo '{\"a\":1}' | tol json format",
 	"cli.no_input":      "缺少输入：请用 -i 指定文件或通过 stdin 传入内容",
 	"cli.unknown":       "未知子命令：%s",
 	"cli.read_fail":     "读取输入失败：%v",
@@ -1013,7 +1013,7 @@ var extraEn = map[string]string{
 
 	"err.color.parse": "Unrecognized color: %q (use #RGB, #RRGGBB, rgb(...), hsl(...))",
 
-	"cli.usage":         "Usage: tol <subcommand> [options] or run tol with no args to open the desktop window\nSubcommands: json escape convert diff regex hash time recipe mock compose image qr\nExample: tol json -i a.json   echo '{\"a\":1}' | tol json format",
+	"cli.usage":         "Usage: tol <subcommand> [options] or run tol with no args to open the desktop window\nSubcommands: json escape convert diff regex hash time recipe mock compose image qr github\nExample: tol json -i a.json   echo '{\"a\":1}' | tol json format",
 	"cli.no_input":      "Missing input: pass -i <file> or pipe content via stdin",
 	"cli.unknown":       "Unknown subcommand: %s",
 	"cli.read_fail":     "Cannot read input: %v",

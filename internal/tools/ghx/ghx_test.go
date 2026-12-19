@@ -71,22 +71,69 @@ func TestAccelerate(t *testing.T) {
 		t.Fatalf("镜像数=%d", len(links))
 	}
 	for _, m := range links {
-		want := m.URL
-		if !strings.HasPrefix(want, "https://") || !strings.Contains(want, "https://github.com/o/r/releases/download/v1/app.zip") {
-			t.Errorf("镜像 URL 异常: %s", m.URL)
+		if m.Base == "" || !strings.HasSuffix(m.Base, "/") {
+			t.Errorf("镜像 Base 异常: %+v", m)
+		}
+		if !strings.HasPrefix(m.URL, m.Base) {
+			t.Errorf("URL 应以 Base 开头: %+v", m)
 		}
 	}
-	// 自定义前缀
+	// 自定义前缀：Custom 标记 + Base 记录（名称不含任何语言字面量）
 	links, err = Accelerate("o/r", "https://my.mirror.example")
 	if err != nil {
 		t.Fatal(err)
 	}
 	last := links[len(links)-1]
-	if last.URL != "https://my.mirror.example/https://github.com/o/r" {
-		t.Errorf("自定义前缀: %s", last.URL)
+	if !last.Custom {
+		t.Error("自定义镜像应标记 Custom")
 	}
-	if !strings.Contains(last.Name, "自定义") {
+	if last.Base != "https://my.mirror.example/" || last.URL != "https://my.mirror.example/https://github.com/o/r" {
+		t.Errorf("自定义前缀: %+v", last)
+	}
+	if last.Name != "my.mirror.example" {
 		t.Errorf("自定义镜像名: %s", last.Name)
+	}
+	// git 配置命令应可基于自定义 Base 生成
+	cmds := GitConfigCommands(last.Base)
+	if len(cmds) != 3 || !strings.Contains(cmds[0], `"https://my.mirror.example/https://github.com/"`) {
+		t.Errorf("自定义 Base 的配置命令: %v", cmds)
+	}
+}
+
+func TestParseRepoDotGitPath(t *testing.T) {
+	// 仅 owner/repo 两段：.git 视为 clone 后缀剥离，Original 同步规范化
+	l, err := Parse("https://github.com/o/r.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Original != "https://github.com/o/r" || l.Repo != "r" {
+		t.Errorf("got %+v", l)
+	}
+	// 带深路径：仓库段 .git 可能是仓库名本身，保留原样
+	l, err = Parse("https://github.com/o/r.git/info/refs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Repo != "r.git" || l.Path != "info/refs" {
+		t.Errorf("got %+v", l)
+	}
+	l, err = Parse("https://github.com/o/my.repo.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Repo != "my.repo" {
+		t.Errorf("repo=%q", l.Repo)
+	}
+}
+
+func TestParseReleaseSegmentMatch(t *testing.T) {
+	// 文件名含 releases/download 字样但不是 release 路径 → 仍是 repo
+	l, err := Parse("https://github.com/o/r/blob/main/docs/releases/download.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Kind == KindRelease {
+		t.Errorf("误判为 release: %+v", l)
 	}
 }
 
@@ -106,6 +153,15 @@ func TestGitConfigSnippet(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("片段缺少 %q", want)
 		}
+	}
+}
+
+func TestIsGitHubHost(t *testing.T) {
+	if !IsGitHubHost("github.com") || !IsGitHubHost("raw.githubusercontent.com") {
+		t.Error("GitHub 系域名应命中")
+	}
+	if IsGitHubHost("example.com") {
+		t.Error("非 GitHub 域名不应命中")
 	}
 }
 

@@ -360,6 +360,20 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 			a.errorAlert(a.trayErr)
 		})
 	})
+
+	// MD5 在线反查（md5decrypt.net）免费 key：本地偏好存储，仅桌面端。
+	ant.Card(tr("settings.md5key_card"), func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			ant.Paragraph(tr("settings.md5key_desc"), ant.TextSecondary())
+			ant.TextInput(a.md5decryptKey,
+				ant.Placeholder(tr("settings.md5key_ph")),
+				ant.AriaLabel(tr("settings.md5key_aria")),
+				ant.OnChange(func() {
+					_ = platform.StoreSet("md5decrypt.key", a.md5decryptKey.Peek())
+				}))
+			ant.Paragraph(tr("settings.md5key_hint"), ant.TextSecondary())
+		})
+	})
 }
 
 func boolText(v bool) string {

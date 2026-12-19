@@ -514,10 +514,17 @@ func cmdGithub(args []string) error {
 		}
 		return nil
 	case "config":
+		// prefix 语义与 links 一致：缺省用首个内置镜像
+		base := strings.TrimSpace(p.flag("prefix", ""))
+		if base == "" {
+			base = ghx.Mirrors()[0]
+		} else if !strings.HasSuffix(base, "/") {
+			base += "/"
+		}
 		if _, err := ghx.Parse(link); err != nil {
 			return err
 		}
-		fmt.Print(ghx.GitConfigSnippet("https://ghfast.top/"))
+		fmt.Print(ghx.GitConfigSnippet(base))
 		return nil
 	default:
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.github_usage"))

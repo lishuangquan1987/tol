@@ -72,12 +72,25 @@ func (a *App) ghPage() {
 							if line == "" {
 								continue
 							}
+							// ssh 提示行没有竖线分隔，直接文本展示；
+							// 镜像行格式为 name|URL，URL 提供复制按钮。
+							name, url, hasURL := strings.Cut(line, "|")
 							mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
 								mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-									ant.Paragraph(line)
+									if hasURL {
+										ant.Tag(name)
+										ant.Paragraph(url)
+									} else {
+										ant.Paragraph(line, ant.TextSecondary())
+									}
 								})
-								ant.Button(tr("gh.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(line) }))
 							})
+							if hasURL {
+								text := url
+								mgo.Row().Style(s.Gap(t.Space(2))).Children(func() {
+									ant.Button(tr("gh.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(text) }))
+								})
+							}
 						}
 					})
 				}
@@ -102,13 +115,17 @@ func (a *App) ghPage() {
 		// 卡片 2：镜像测速（桌面专属）
 		ant.Card(tr("gh.speed_title"), func() {
 			if !platform.IsDesktop() {
-				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.speed_hint")))
+				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 				return
 			}
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(a.speedButtonText(tr), ant.Primary(), ant.OnClick(a.runGhSpeed))
+				ant.Button(tr("gh.speed_run"), ant.Primary(), ant.OnClick(a.runGhSpeed))
 			})
 			mgo.Dynamic(func() {
+				if a.ghRunning.Get() {
+					ant.Paragraph(tr("gh.speed_running"), ant.TextSecondary())
+					return
+				}
 				if e := a.ghSpeedErr.Get(); e != "" {
 					ant.Paragraph(e, ant.TextSecondary())
 					return
@@ -123,19 +140,26 @@ func (a *App) ghPage() {
 		ant.Card(tr("gh.hosts_title"), func() {
 			ant.Paragraph(tr("gh.hosts_desc"), ant.TextSecondary())
 			if !platform.IsDesktop() {
-				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning))
+				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 				return
 			}
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(a.hostsButtonText(tr), ant.OnClick(a.runGhHosts))
-				if a.ghHostsOut.Peek() != "" {
-					ant.Button(tr("gh.hosts_copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.ghHostsOut.Peek()) }))
-				}
+				ant.Button(tr("gh.hosts_fetch"), ant.OnClick(a.runGhHosts))
 			})
 			mgo.Dynamic(func() {
+				if a.ghRunning.Get() {
+					ant.Paragraph(tr("gh.hosts_fetching"), ant.TextSecondary())
+					return
+				}
 				if e := a.ghHostsErr.Get(); e != "" {
 					ant.Paragraph(e, ant.TextSecondary())
 					return
+				}
+				if out := a.ghHostsOut.Get(); out != "" {
+					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+						a.codeBlock(out)
+						ant.Button(tr("gh.hosts_copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.ghHostsOut.Peek()) }))
+					})
 				}
 			})
 			ant.Paragraph(tr("gh.hosts_path_win"), ant.TextSecondary())
@@ -151,21 +175,6 @@ func (a *App) ghPage() {
 			ant.Paragraph(tr("gh.ghproxy_ref"), ant.TextSecondary())
 		})
 	})
-}
-
-// speedButtonText / hostsButtonText 在测速 / 拉取进行中切换按钮文案。
-func (a *App) speedButtonText(tr func(string, ...any) string) string {
-	if a.ghRunning.Peek() {
-		return tr("gh.speed_running")
-	}
-	return tr("gh.speed_run")
-}
-
-func (a *App) hostsButtonText(tr func(string, ...any) string) string {
-	if a.ghRunning.Peek() {
-		return tr("gh.hosts_fetching")
-	}
-	return tr("gh.hosts_fetch")
 }
 
 // runGh 执行链接识别与镜像生成（离线，同步）。
@@ -193,37 +202,67 @@ func (a *App) runGh() {
 	l, _ := ghx.Parse(raw)
 	kindLabel := i18n.T(lang, l.Kind.Label())
 	var b strings.Builder
-	if l.Owner != "" && l.Repo != "" {
-		fmt.Fprintf(&b, "%s / %s", l.Owner, l.Repo)
-		if l.Path != "" {
-			fmt.Fprintf(&b, " · %s", l.Path)
-		}
-		b.WriteString("\n")
-	}
 	if l.IsSSH {
 		b.WriteString(a.t("gh.ssh_line") + "\n")
 	}
 	for _, m := range links {
-		fmt.Fprintf(&b, "%s\n", m.URL)
+		name := m.Name
+		if m.Custom {
+			name = a.t("gh.mirror_custom", m.Name)
+		}
+		fmt.Fprintf(&b, "%s|%s\n", name, m.URL)
 	}
 	a.ghKindOut.Set(kindLabel)
 	a.ghMirrorsOut.Set(strings.TrimRight(b.String(), "\n"))
-	a.ghGitOut.Set(ghx.GitConfigSnippet(links[0].URL[:strings.Index(links[0].URL, "https://github.")]))
+	a.ghGitOut.Set(a.gitSnippet(links[0].Base, lang))
 	a.pushHistory("github", raw)
 }
 
-// refreshGhTexts 语言切换后重译 gh 页错误与已识别结果。
+// gitSnippet 用当前语言的注释说明 + ghx 命令数据拼装 git 配置片段。
+func (a *App) gitSnippet(mirror string, lang i18n.Lang) string {
+	notes := []string{
+		i18n.T(lang, "gh.git_note_1"),
+		i18n.T(lang, "gh.git_note_2"),
+		i18n.T(lang, "gh.git_note_3"),
+	}
+	var b strings.Builder
+	for i, cmd := range ghx.GitConfigCommands(mirror) {
+		b.WriteString("# " + notes[i] + "\n")
+		b.WriteString(cmd + "\n\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// refreshGhTexts 语言切换后重译 gh 页错误与已识别结果（错误、类型标签、
+// 镜像列表与 git 片段基于缓存输入重新生成）。
 func (a *App) refreshGhTexts() {
 	if a.ghErrRaw != nil {
 		a.ghErr.Set(a.errText(a.ghErrRaw))
-	}
-	if a.ghKindOut.Peek() == "" {
 		return
 	}
-	// ghKindOut 已是翻译后文本；重新识别一次拿到最新语言标签。
-	if raw := strings.TrimSpace(a.ghIn.Peek()); raw != "" {
-		if l, err := ghx.Parse(raw); err == nil {
-			a.ghKindOut.Set(i18n.T(a.lang.Peek(), l.Kind.Label()))
-		}
+	raw := strings.TrimSpace(a.ghIn.Peek())
+	if raw == "" || a.ghKindOut.Peek() == "" {
+		return
 	}
+	links, err := ghx.Accelerate(raw, a.ghPrefix.Peek())
+	if err != nil {
+		return
+	}
+	lang := a.lang.Peek()
+	if l, perr := ghx.Parse(raw); perr == nil {
+		a.ghKindOut.Set(i18n.T(lang, l.Kind.Label()))
+	}
+	var b strings.Builder
+	if strings.Contains(a.ghMirrorsOut.Peek(), a.t("gh.ssh_line")) {
+		b.WriteString(a.t("gh.ssh_line") + "\n")
+	}
+	for _, m := range links {
+		name := m.Name
+		if m.Custom {
+			name = i18n.T(lang, "gh.mirror_custom", m.Name)
+		}
+		fmt.Fprintf(&b, "%s|%s\n", name, m.URL)
+	}
+	a.ghMirrorsOut.Set(strings.TrimRight(b.String(), "\n"))
+	a.ghGitOut.Set(a.gitSnippet(links[0].Base, lang))
 }

@@ -13,12 +13,11 @@ import (
 type Kind string
 
 const (
-	KindRepo    Kind = "repo"    // 仓库主页 / 树页（blob / tree / commits）
+	KindRepo    Kind = "repo"    // 仓库主页 / 树页（blob / tree / commits / .git clone 地址）
 	KindRaw     Kind = "raw"     // raw.githubusercontent.com 文件
 	KindGist    Kind = "gist"    // gist（页面或 raw）
 	KindArchive Kind = "archive" // codeload 打包下载
 	KindRelease Kind = "release" // /releases/download/ 附件
-	KindClone   Kind = "clone"   // .git clone 地址（https 或 ssh）
 )
 
 // githubHosts 是需要加速的 GitHub 站点域名。
@@ -32,6 +31,9 @@ var githubHosts = map[string]bool{
 	"avatars.githubusercontent.com": true,
 }
 
+// IsGitHubHost 报告域名是否为 GitHub 系站点（detect 与本包共用一份清单）。
+func IsGitHubHost(host string) bool { return githubHosts[strings.ToLower(host)] }
+
 // Mirrors 返回内置加速镜像清单（前缀代理型，见 hunshcn/gh-proxy 系）。
 // 镜像站可能随时间失效，UI 层提供测速与自定义前缀兜底。
 func Mirrors() []string {
@@ -44,37 +46,33 @@ func Mirrors() []string {
 }
 
 // HostsSources 返回社区维护的 GitHub hosts 文件原始内容地址。
-// 这些地址经镜像代理包装，避免"拉取源本身打不开"的矛盾。
+// GitHub520 托管在 raw.githubusercontent.com（本身可能打不开），经镜像
+// 代理包装；ineo6 托管在 gitlab.com，直连即可，不需要 GitHub 镜像包装。
+// 镜像失效时 UI 层按清单顺序做多源回退。
 func HostsSources() []HostsSource {
-	proxy := Mirrors()[0]
-	wrap := func(raw string) string {
-		return proxy + raw
-	}
+	wrap := func(raw string) string { return Mirrors()[0] + raw }
 	return []HostsSource{
 		{
-			Name:   "GitHub520",
-			Repo:   "https://github.com/521xueweihan/GitHub520",
-			Raw:    "https://raw.githubusercontent.com/521xueweihan/GitHub520/main/hosts",
-			Via:    wrap("https://raw.githubusercontent.com/521xueweihan/GitHub520/main/hosts"),
-			Update: "每天自动更新",
+			Name: "GitHub520",
+			Repo: "https://github.com/521xueweihan/GitHub520",
+			Raw:  "https://raw.githubusercontent.com/521xueweihan/GitHub520/main/hosts",
+			Via:  wrap("https://raw.githubusercontent.com/521xueweihan/GitHub520/main/hosts"),
 		},
 		{
-			Name:   "ineo6/hosts",
-			Repo:   "https://github.com/ineo6/hosts",
-			Raw:    "https://gitlab.com/ineo6/hosts/-/raw/master/hosts",
-			Via:    "https://gitlab.com/ineo6/hosts/-/raw/master/hosts",
-			Update: "每天自动更新",
+			Name: "ineo6/hosts",
+			Repo: "https://github.com/ineo6/hosts",
+			Raw:  "https://gitlab.com/ineo6/hosts/-/raw/master/hosts",
+			Via:  "https://gitlab.com/ineo6/hosts/-/raw/master/hosts",
 		},
 	}
 }
 
-// HostsSource 是一个社区 hosts 源：原始地址与镜像包装地址。
+// HostsSource 是一个社区 hosts 源：原始地址与建议实际请求的地址。
 type HostsSource struct {
-	Name   string
-	Repo   string
-	Raw    string // 原始内容地址
-	Via    string // 建议实际请求的地址（可能已包装镜像前缀）
-	Update string // 更新频率说明 key 不翻译，此处为字面量说明
+	Name string
+	Repo string
+	Raw  string // 原始内容地址
+	Via  string // 建议实际请求的地址（可能已包装镜像前缀）
 }
 
 // Link 是识别结果。
@@ -104,10 +102,11 @@ func Parse(raw string) (Link, error) {
 		isSSH = true
 		s = "https://github.com/" + strings.TrimPrefix(s, "ssh://git@github.com/")
 	}
-	s = strings.TrimSuffix(s, ".git")
 	if !strings.Contains(s, "://") {
-		// 容错：owner/repo 简写
-		if isShortRepo(s) {
+		// 容错：owner/repo 简写（允许带 .git 后缀）
+		if short, ok := strings.CutSuffix(s, ".git"); ok && isShortRepo(short) {
+			s = "https://github.com/" + short
+		} else if isShortRepo(s) {
 			s = "https://github.com/" + s
 		} else {
 			return Link{}, i18n.E("err.ghx.not_github")
@@ -126,6 +125,15 @@ func Parse(raw string) (Link, error) {
 	}
 	path := strings.Trim(u.Path, "/")
 	segs := strings.Split(path, "/")
+	// 仅 owner/repo 两段的链接，末段 .git 是 clone 后缀：剥离并把 Original
+	// 规范化为去 .git 的地址；有更深的路径时仓库段的 .git 可能是仓库名本身，
+	// 保留原样（避免破坏 …/raw/repo.git/config 这类地址）。
+	if len(segs) == 2 {
+		if repo, changed := strings.CutSuffix(segs[1], ".git"); changed {
+			segs[1] = repo
+			s = strings.TrimSuffix(s, ".git")
+		}
+	}
 	l := Link{Original: s, IsSSH: isSSH}
 	switch host {
 	case "raw.githubusercontent.com":
@@ -153,7 +161,7 @@ func Parse(raw string) (Link, error) {
 		}
 		l.Owner, l.Repo = segs[0], segs[1]
 		rest := strings.Join(segs[2:], "/")
-		if strings.Contains(rest, "releases/download/") {
+		if hasReleaseDownload(segs[2:]) {
 			l.Kind = KindRelease
 			l.Path = rest
 		} else if rest == "" {
@@ -164,6 +172,17 @@ func Parse(raw string) (Link, error) {
 		}
 	}
 	return l, nil
+}
+
+// hasReleaseDownload 用路径段匹配判断是否为 release 附件下载地址
+// （避免子串匹配误伤文件名里恰好含该串的普通路径）。
+func hasReleaseDownload(segs []string) bool {
+	for i, seg := range segs {
+		if seg == "releases" && i+1 < len(segs) && segs[i+1] == "download" {
+			return true
+		}
+	}
+	return false
 }
 
 func isShortRepo(s string) bool {
@@ -181,8 +200,10 @@ func isShortRepo(s string) bool {
 
 // MirrorLink 是一个镜像加速结果。
 type MirrorLink struct {
-	Name string // 镜像名（域名）
-	URL  string // 完整加速 URL
+	Name   string // 镜像名（域名）
+	Base   string // 镜像前缀（生成 git 配置用）
+	URL    string // 完整加速 URL
+	Custom bool   // 用户自定义镜像
 }
 
 // Accelerate 为链接生成各镜像的加速 URL；customPrefix 非空时追加为最后一项。
@@ -194,36 +215,57 @@ func Accelerate(raw, customPrefix string) ([]MirrorLink, error) {
 	}
 	var out []MirrorLink
 	for _, m := range Mirrors() {
-		out = append(out, MirrorLink{Name: strings.Trim(strings.TrimPrefix(m, "https://"), "/"), URL: m + l.Original})
+		out = append(out, MirrorLink{
+			Name: strings.Trim(strings.TrimPrefix(m, "https://"), "/"),
+			Base: m,
+			URL:  m + l.Original,
+		})
 	}
 	if cp := strings.TrimSpace(customPrefix); cp != "" {
 		if !strings.HasSuffix(cp, "/") {
 			cp += "/"
 		}
-		out = append(out, MirrorLink{Name: strings.Trim(strings.TrimPrefix(strings.TrimPrefix(cp, "https://"), "http://"), "/") + "（自定义）", URL: cp + l.Original})
+		out = append(out, MirrorLink{
+			Name:   strings.Trim(strings.TrimPrefix(strings.TrimPrefix(cp, "https://"), "http://"), "/"),
+			Base:   cp,
+			URL:    cp + l.Original,
+			Custom: true,
+		})
 	}
 	return out, nil
 }
 
-// GitConfigSnippet 生成把 github.com 永久重定向到镜像的 git 配置片段与
-// 对应 clone 命令。返回多行纯文本（代码块内容，不翻译）。
-func GitConfigSnippet(mirror string) string {
+// GitConfigSnippet 生成把 github.com 重定向到镜像的 git 配置片段与对应
+// clone 命令。注释说明是给用户看的指引性文字，由调用方（UI/CLI）先翻译
+// 注释 key 再与本数据拼装；此处只返回命令数据行（无自然语言）。
+func GitConfigCommands(mirror string) []string {
 	m := strings.TrimSuffix(strings.TrimSpace(mirror), "/")
+	return []string{
+		"git config --global url.\"" + m + "/https://github.com/\".insteadOf \"https://github.com/\"",
+		"git config --global --unset url.\"" + m + "/https://github.com/\".insteadOf",
+		"git clone " + m + "/https://github.com/<owner>/<repo>.git",
+	}
+}
+
+// GitConfigSnippet 用默认中文注释拼装完整片段（CLI 用，CLI 输出即中文）。
+func GitConfigSnippet(mirror string) string {
+	cmds := GitConfigCommands(mirror)
+	notes := []string{
+		i18n.T(i18n.ZhHans, "gh.git_note_1"),
+		i18n.T(i18n.ZhHans, "gh.git_note_2"),
+		i18n.T(i18n.ZhHans, "gh.git_note_3"),
+	}
 	var b strings.Builder
-	b.WriteString("# 对 https clone 生效（push 请换回官方地址或 ssh）\n")
-	b.WriteString("git config --global url.\"" + m + "/https://github.com/\".insteadOf \"https://github.com/\"\n\n")
-	b.WriteString("# 恢复直连\n")
-	b.WriteString("git config --global --unset url.\"" + m + "/https://github.com/\".insteadOf\n\n")
-	b.WriteString("# 或单次 clone 时使用\n")
-	b.WriteString("git clone " + m + "/https://github.com/<owner>/<repo>.git\n")
-	return b.String()
+	for i, cmd := range cmds {
+		b.WriteString("# " + notes[i] + "\n")
+		b.WriteString(cmd + "\n\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // KindLabel 返回链接类型的文案 key（由 UI / CLI 翻译）。
 func (k Kind) Label() string {
 	switch k {
-	case KindRepo:
-		return "gh.kind_repo"
 	case KindRaw:
 		return "gh.kind_raw"
 	case KindGist:
@@ -232,8 +274,6 @@ func (k Kind) Label() string {
 		return "gh.kind_archive"
 	case KindRelease:
 		return "gh.kind_release"
-	case KindClone:
-		return "gh.kind_clone"
 	}
 	return "gh.kind_repo"
 }

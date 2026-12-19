@@ -6,12 +6,14 @@ import (
 	"bufio"
 	"crypto/md5"
 	"encoding/hex"
-	"fmt"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 )
 
 // MD5Result 是一个在线反查渠道的结果。
@@ -27,8 +29,16 @@ const md5ProviderTimeout = 5 * time.Second
 // nitrxgenURL / md5decryptURL 是渠道端点（测试时可注入 httptest 地址）。
 var (
 	nitrxgenURL   = "https://www.nitrxgen.net/md5db/"
-	md5decryptURL = "https://api.md5decrypt.net/?action=lookup&hash="
+	md5decryptURL = "https://api.md5decrypt.net/"
 )
+
+// md5decryptResp 是 api.md5decrypt.net lookup 的响应结构（只取需要的字段）。
+type md5decryptResp struct {
+	Results []struct {
+		Found     bool   `json:"found"`
+		Plaintext string `json:"plaintext"`
+	} `json:"results"`
+}
 
 // LookupMD5 依次查询免费在线 MD5 反查渠道（桌面端专属）：
 //  1. nitrxgen.net/md5db —— 无需 key，返回纯文本原文
@@ -37,7 +47,8 @@ var (
 // 每个候选原文都先经本地 md5 复核，不匹配的结果直接丢弃并记录渠道名，
 // 防止第三方返回错误明文。网络不可用或全部失败时返回 err（由 UI 渲染）。
 func LookupMD5(hash string, md5decryptKey string) ([]MD5Result, error) {
-	h, err := normalizeForLookup(hash)
+	// 哈希规范化与校验复用 hashx，避免两处逻辑漂移。
+	h, err := hashx.NormalizeHash(hash)
 	if err != nil {
 		return nil, err
 	}
@@ -66,14 +77,18 @@ func LookupMD5(hash string, md5decryptKey string) ([]MD5Result, error) {
 		add("nitrxgen.net", plain, plain != "")
 	}
 
-	// 2) md5decrypt.net（需要免费 key）
+	// 2) md5decrypt.net（需要免费 key，Bearer 鉴权）
 	if key := strings.TrimSpace(md5decryptKey); key != "" {
-		req, rerr := http.NewRequest(http.MethodGet, md5decryptURL+h, nil)
+		req, rerr := http.NewRequest(http.MethodGet, md5decryptURL+"?action=lookup&hash="+url.QueryEscape(h), nil)
 		if rerr == nil {
 			req.Header.Set("Authorization", "Bearer "+key)
 			if body, gerr := httpDo(client, req); gerr == nil {
-				plain, found := parseMd5decryptJSON(body)
-				add("md5decrypt.net", plain, found)
+				var resp md5decryptResp
+				if jerr := json.Unmarshal([]byte(body), &resp); jerr == nil {
+					for _, r := range resp.Results {
+						add("md5decrypt.net", r.Plaintext, r.Found)
+					}
+				}
 			}
 		}
 	}
@@ -84,89 +99,15 @@ func LookupMD5(hash string, md5decryptKey string) ([]MD5Result, error) {
 	return out, nil
 }
 
-// parseMd5decryptJSON 极简解析 api.md5decrypt.net 的成功响应
-// {"success":true,...,"results":[{"found":true,"plaintext":"..."}]}。
-// 只取第一个命中项；解析失败返回未命中。
-func parseMd5decryptJSON(body string) (string, bool) {
-	if !strings.Contains(body, `"found":true`) && !strings.Contains(body, `"found": true`) {
-		return "", false
-	}
-	// 提取 plaintext 字段值（JSON 字符串，处理常见转义）
-	const field = `"plaintext"`
-	idx := strings.Index(body, field)
-	if idx < 0 {
-		return "", false
-	}
-	rest := body[idx+len(field):]
-	rest = strings.TrimLeft(rest, " \t:")
-	if !strings.HasPrefix(rest, `"`) {
-		return "", false
-	}
-	rest = rest[1:]
-	var b strings.Builder
-	for i := 0; i < len(rest); i++ {
-		c := rest[i]
-		if c == '\\' && i+1 < len(rest) {
-			i++
-			switch rest[i] {
-			case 'n':
-				b.WriteByte('\n')
-			case 't':
-				b.WriteByte('\t')
-			case 'r':
-				b.WriteByte('\r')
-			case '"':
-				b.WriteByte('"')
-			case '\\':
-				b.WriteByte('\\')
-			case 'u':
-				if i+4 < len(rest) {
-					var r rune
-					if _, err := fmt.Sscanf(rest[i+1:i+5], "%04x", &r); err == nil {
-						b.WriteRune(r)
-						i += 4
-					}
-				}
-			}
-			continue
-		}
-		if c == '"' {
-			return b.String(), true
-		}
-		b.WriteByte(c)
-	}
-	return "", false
-}
-
-func normalizeForLookup(s string) (string, error) {
-	t := strings.ToLower(strings.TrimSpace(s))
-	if len(t) != 32 {
-		return "", i18n.E("err.hashx.crack_len", len(t))
-	}
-	for _, r := range t {
-		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
-			return "", i18n.E("err.hashx.crack_hex", string(r))
-		}
-	}
-	return t, nil
-}
-
-func httpGet(client *http.Client, url string) (string, error) {
-	return httpDo(client, nilOrGet(url))
-}
-
-func nilOrGet(url string) *http.Request {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+func httpGet(client *http.Client, target string) (string, error) {
+	req, err := http.NewRequest(http.MethodGet, target, nil)
 	if err != nil {
-		return nil
+		return "", err // 构造失败直接上抛，不与"无命中"混淆
 	}
-	return req
+	return httpDo(client, req)
 }
 
 func httpDo(client *http.Client, req *http.Request) (string, error) {
-	if req == nil {
-		return "", i18n.E("err.hashx.crack_online_none")
-	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err

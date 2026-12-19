@@ -82,6 +82,90 @@ func NormalizeHash(s string) (string, error) {
 	return t, nil
 }
 
+// CrackExceedsLimit 报告目标原文长度是否超出某模式的枚举上限（如 9 位纯
+// 数字对 digits 模式）。只有能从哈希看出目标属于该字符集且长度超限时才返回
+// true（MD5 无法得知原文，这里只做保守判断：枚举模式不存在此判断场景，
+// 实际的超限提示由「模式上限即硬边界」保证——超限候选根本不会被枚举到）。
+func CrackExceedsLimit(target string, mode CrackMode, maxLen int) bool {
+	_, ok := modeMaxLen[mode]
+	if !ok || mode == ModeDict {
+		return false
+	}
+	if _, err := NormalizeHash(target); err != nil {
+		return false
+	}
+	return maxLen > modeMaxLen[mode]
+}
+
+// CrackMD5Multi 按顺序跑多个模式（命中即停），全部模式共享一份候选预算：
+// 多选时总尝试次数仍受 MaxCrackCandidates 约束。目标长度超出某模式上限时
+// 该模式跳过（避免整轮空跑后只能报笼统的未命中）。
+func CrackMD5Multi(target string, modes []CrackMode) (string, CrackStatus) {
+	t, err := NormalizeHash(target)
+	if err != nil {
+		return "", CrackNotFound
+	}
+	budget := MaxCrackCandidates
+	var targetRaw [md5.Size]byte
+	if raw, derr := hex.DecodeString(t); derr == nil {
+		copy(targetRaw[:], raw)
+	}
+	budgetHit := false
+	var candidate string
+	try := func(s string, maxLen int) bool {
+		if len(s) > maxLen || budget <= 0 {
+			return false
+		}
+		budget--
+		sum := md5.Sum([]byte(s))
+		if sum == targetRaw {
+			candidate = s
+			return true
+		}
+		return false
+	}
+	for _, mode := range modes {
+		maxLen, ok := modeMaxLen[mode]
+		if !ok {
+			continue
+		}
+		switch mode {
+		case ModeDict:
+			for _, pw := range commonPasswords {
+				if try(pw, maxLen) {
+					return candidate, CrackFound
+				}
+			}
+		case ModeDigits:
+			for n := 0; n <= pow10(maxLen); n++ {
+				if try(itoa(n), maxLen) {
+					return candidate, CrackFound
+				}
+				if budget <= 0 {
+					budgetHit = true
+					break
+				}
+			}
+		case ModeLower:
+			if enumerate(targetRaw, "abcdefghijklmnopqrstuvwxyz", maxLen, &budget, &candidate) {
+				return candidate, CrackFound
+			}
+		case ModeAlnum:
+			if enumerate(targetRaw, "abcdefghijklmnopqrstuvwxyz0123456789", maxLen, &budget, &candidate) {
+				return candidate, CrackFound
+			}
+		}
+		if budget <= 0 {
+			budgetHit = true
+			break
+		}
+	}
+	if budgetHit {
+		return "", CrackBudget
+	}
+	return "", CrackNotFound
+}
+
 // CrackMD5 对目标 MD5 做本地反查：字典或有限枚举。命中前用标准库复核，
 // 保证返回的原文一定与目标哈希一致。
 func CrackMD5(target string, opt CrackOptions) (string, CrackStatus, error) {
@@ -275,4 +359,30 @@ var commonPasswords = []string{
 	"zxcvbasdf", "1a2b3c4d", "2wsx3edc", "5tgb6yhn", "7ujm8ik",
 	"abcdef", "abcdefg", "abcdefgh", "abcabc", "aabbcc", "xyz123",
 	"okokok", "yesyes", "nonono", "hahaha", "hehehe", "lalala",
+	// 补充：连号 / 重复 / 键盘竖排 / 短数字
+	"1122", "2233", "3344", "5566", "7788", "9900", "1357", "2468",
+	"135791", "246810", "98765", "56789", "789456", "456123",
+	"789456123", "147258", "369258", "147369", "357159", "246857",
+	"0123", "3210", "0451", "10086", "10010", "114114", "120120",
+	"a12345678", "aa123456789", "qq123456789", "111213", "5201314",
+	"1314520", "1314521", "7758521", "147852369", "1597532468",
+	// 补充：拼音与词组
+	"nimabi", "caonima", "woaidepos", "xiaoxue", "dazhong", "xiaomi123",
+	"woshinige", "nihaowoyaohao", "zuiaini", "aiwo", "suibian", "wunai",
+	"jiayou", "fanghui", "nianqing", "yonggan", "zizhu", "ziyou",
+	"minzhu", "pingan", "xingfu", "kuaile", "jiankang", "caifu",
+	// 补充：常见英文口令续
+	"matrix", "phoenix", "corvette", "gibson", "thunder", "mercedes",
+	"bmw123", "porsche", "ferrari", "lamborghini", "corolla", "civic",
+	"ncc1701", "pepper", "maggie", "banana", "chicken", "candy",
+	"orange", "hammer", "fender", "guitar", "samsung", "google123",
+	"apple123", "facebook", "twitter", "instagram", "tiktok", "douyin",
+	"bilibili", "zhihu123", "alipay", "wechat123", "qqq123", "email123",
+	// 补充：模式口令
+	"zaq1xsw2", "xsw2zaq1", "1qazxsw2", "qazwsxedc", "wsxedcrfv",
+	"!@#$%^", "!@#$%^&*", "q1w2e3", "q1w2e3r4", "1a2b3c", "7y8u9i",
+	"abcdefg123", "asd123", "zxc123", "qwe789", "asd456", "zxc456",
+	"1234ab", "abcd12", "10241024", "520520520", "666888", "999777",
+	"88886666", "5201314520", "1234567890123", "000123", "100200",
+	"135246", "789789", "456456", "321321", "147147", "258258", "369369",
 }

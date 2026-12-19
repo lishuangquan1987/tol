@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 	"github.com/lishuangquan1987/tol/internal/tools/jsonx"
 )
 
@@ -74,6 +75,16 @@ func Detect(s string) Result {
 			LabelKey: "detect.url.label",
 			HintKey:  "detect.url.hint",
 			Actions:  actions,
+		}
+	}
+
+	// SSH / owner-repo 简写的 GitHub 链接不是 http(s) URL，单独识别。
+	if isGitHubSSHOrgShort(t) {
+		return Result{
+			Kind:     KindURL,
+			LabelKey: "detect.github.label",
+			HintKey:  "detect.url.hint",
+			Actions:  []Action{{LabelKey: "detect.github.action", ToolID: "github"}},
 		}
 	}
 
@@ -152,24 +163,32 @@ func isURL(s string) bool {
 	return err == nil && u.Host != ""
 }
 
-// githubHosts 是需要给出 GitHub 加速动作的域名。
-var githubHosts = map[string]bool{
-	"github.com":                    true,
-	"raw.githubusercontent.com":     true,
-	"gist.github.com":               true,
-	"gist.githubusercontent.com":    true,
-	"codeload.github.com":           true,
-	"objects.githubusercontent.com": true,
-	"avatars.githubusercontent.com": true,
-}
-
-// isGitHubURL 报告链接是否指向 GitHub 系站点。
+// isGitHubURL 报告链接是否指向 GitHub 系站点（域名表复用 ghx，避免双份清单）。
 func isGitHubURL(s string) bool {
 	u, err := url.Parse(s)
 	if err != nil {
 		return false
 	}
-	return githubHosts[strings.ToLower(u.Hostname())]
+	return ghx.IsGitHubHost(strings.ToLower(u.Hostname()))
+}
+
+// isGitHubSSHOrgShort 识别 git@github.com:o/r、ssh://git@github.com/o/r 与
+// owner/repo 简写三种非 URL 形态（gh 页同样支持它们）。
+func isGitHubSSHOrgShort(s string) bool {
+	if strings.HasPrefix(s, "git@github.com:") || strings.HasPrefix(s, "ssh://git@github.com/") {
+		return true
+	}
+	// owner/repo 简写：恰好一段斜杠、两段均非空且无空白
+	parts := strings.Split(s, "/")
+	if len(parts) != 2 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" || strings.ContainsAny(p, " \t\n?#") {
+			return false
+		}
+	}
+	return true
 }
 
 func isTimestamp(s string) bool {

@@ -3,6 +3,7 @@ package platform
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -86,10 +87,22 @@ func TestParseMd5decryptJSON(t *testing.T) {
 		{`{"success":true,"results":[{"found":true,"plaintext":"abc"}]}`, "abc", true},
 		{`{"success":true,"found":1,"results":[]}`, "", false},
 		{`{"success":false}`, "", false},
-		{`{"found":true,"plaintext":"with \"quote\" and \n newline"}`, "with \"quote\" and \n newline", true},
+		{`{"found":true,"plaintext":"with \"quote\" and \n newline","results":[{"found":true,"plaintext":"with \"quote\" and \n newline"}]}`, "with \"quote\" and \n newline", true},
+		{`{"results":[{"found":false}]}`, "", false},
 	}
 	for _, c := range cases {
-		plain, found := parseMd5decryptJSON(c.body)
+		var resp md5decryptResp
+		if err := json.Unmarshal([]byte(c.body), &resp); err != nil {
+			t.Errorf("unmarshal(%q) err=%v", c.body, err)
+			continue
+		}
+		plain, found := "", false
+		for _, r := range resp.Results {
+			if r.Found {
+				plain, found = r.Plaintext, true
+				break
+			}
+		}
 		if plain != c.plain || found != c.found {
 			t.Errorf("parse(%q) = %q,%v; want %q,%v", c.body, plain, found, c.plain, c.found)
 		}

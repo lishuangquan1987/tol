@@ -222,6 +222,9 @@ type App struct {
 	crackErrRaw  error // 仅 UI 线程读写，语言切换后据此重译反查错误
 	crackRunning *mgo.Signal[bool]
 
+	// md5decrypt.net 免费 API key（设置页录入，桌面偏好存储）
+	md5decryptKey *mgo.Signal[string]
+
 	// GitHub 加速
 	ghIn         *mgo.Signal[string]
 	ghPrefix     *mgo.Signal[string]
@@ -394,6 +397,10 @@ func NewApp(version string) *App {
 	if v, ok := platform.StoreGet("tray.min"); ok {
 		trayMinInit = v != "false"
 	}
+	md5KeyInit := ""
+	if v, ok := platform.StoreGet("md5decrypt.key"); ok {
+		md5KeyInit = v
+	}
 	// Web 端支持 ?tool=<id> 深链接直达工具页；带合法 ?recipe= 分享参数时默认打开 Recipe。
 	initialID := pageHome
 	if id := platform.URLParam("tool"); id != "" {
@@ -555,6 +562,8 @@ func NewApp(version string) *App {
 		crackOut:     mgo.NewSignal(""),
 		crackErr:     mgo.NewSignal(""),
 		crackRunning: mgo.NewSignal(false),
+
+		md5decryptKey: mgo.NewSignal(md5KeyInit),
 
 		ghIn:         mgo.NewSignal(""),
 		ghPrefix:     mgo.NewSignal(""),
@@ -818,8 +827,11 @@ func (a *App) refreshOutputs() {
 	if a.hashOut.Peek() != "" {
 		a.runHash()
 	}
-	if a.pwOut.Peek() != "" || a.pwScore.Peek() != "" || a.pwErr.Peek() != "" {
+	if a.pwOut.Peek() != "" || a.pwScore.Peek() != "" || a.pwErr.Peek() != "" || a.crackErrRaw != nil {
 		a.refreshPasswordTexts()
+	}
+	if a.ghErrRaw != nil || a.ghKindOut.Peek() != "" || a.ghMirrorsOut.Peek() != "" {
+		a.refreshGhTexts()
 	}
 	if a.idErr.Peek() != "" {
 		a.runID()
@@ -886,7 +898,7 @@ var toolKeywords = map[string]string{
 	"qr":      "qr qrcode 二维码 扫码 erweima",
 	"jwt":     "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
 	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
-	"hash":    "hash md5 sha 哈希 uuid password 密码 随机 强度 haxi mima",
+	"hash":    "hash md5 sha 哈希 uuid password 密码 随机 强度 反查 crack reverse lookup haxi mima fancha",
 	"crypto":  "crypto hmac aes gcm encrypt decrypt cipher 加密 解密 签名 对称 密钥 口令 jiami jiemi qianming",
 	"id":      "id uuid ulid nanoid 标识 唯一 随机 生成 uuidv7 biaozhi shengcheng",
 	"barcode": "barcode 条形码 条码 code128 ean13 ean-13 商品码 扫码 tiaoxingma tiaoma",

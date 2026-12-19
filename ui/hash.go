@@ -62,6 +62,10 @@ func (a *App) hashPage() {
 				ant.Paragraph(tr("hash.crack_online_desktop_only"), ant.TextSecondary())
 			}
 			mgo.Dynamic(func() {
+				if a.crackRunning.Get() {
+					ant.Paragraph(tr("hash.crack_running"), ant.TextSecondary())
+					return
+				}
 				if e := a.crackErr.Get(); e != "" {
 					ant.Paragraph(e, ant.TextSecondary())
 					return
@@ -220,8 +224,12 @@ func (a *App) selectedCrackModes() []hashx.CrackMode {
 	return modes
 }
 
-// runCrack 本地反查：依次跑勾选的模式，命中即停。
+// runCrack 本地反查：依次跑勾选的模式（命中即停），后台执行避免冻结界面。
+// 预算为全部模式共享一份：多选时总尝试次数仍受 MaxCrackCandidates 约束。
 func (a *App) runCrack() {
+	if a.crackRunning.Peek() {
+		return
+	}
 	lang := a.lang.Peek()
 	raw := a.crackIn.Peek()
 	if strings.TrimSpace(raw) == "" {
@@ -231,53 +239,54 @@ func (a *App) runCrack() {
 	}
 	a.crackErr.Set("")
 	a.crackOut.Set("")
-	budgetHit := false
-	for _, mode := range a.selectedCrackModes() {
-		plain, status, err := hashx.CrackMD5(raw, hashx.CrackOptions{Mode: mode})
+	a.crackRunning.Set(true)
+	modes := a.selectedCrackModes()
+	go func() {
+		plain, status := hashx.CrackMD5Multi(raw, modes)
+		a.crackRunning.Set(false)
+		switch status {
+		case hashx.CrackFound:
+			a.crackOut.Set(i18n.T(lang, "hash.crack_found", plain))
+		case hashx.CrackBudget:
+			a.crackErrRaw = i18n.E("hash.crack_budget")
+			a.crackErr.Set(i18n.T(lang, "hash.crack_budget"))
+		default:
+			a.crackErrRaw = nil
+			a.crackErr.Set(i18n.T(lang, "hash.crack_not_found"))
+		}
+	}()
+}
+
+// runCrackOnline 在线反查（桌面端专属）：命中结果已在 platform 层本地复核。
+// md5decrypt key 来自设置页（本地偏好存储）。
+func (a *App) runCrackOnline() {
+	if a.crackRunning.Peek() {
+		return
+	}
+	lang := a.lang.Peek()
+	raw := a.crackIn.Peek()
+	if strings.TrimSpace(raw) == "" {
+		a.crackErr.Set(i18n.T(lang, "err.hashx.crack_empty"))
+		a.crackOut.Set("")
+		return
+	}
+	a.crackErr.Set("")
+	a.crackOut.Set("")
+	a.crackRunning.Set(true)
+	key := a.md5decryptKey.Peek()
+	go func() {
+		res, err := platform.LookupMD5(raw, key)
+		a.crackRunning.Set(false)
 		if err != nil {
 			a.crackErrRaw = err
 			a.crackErr.Set(a.errText(err))
 			return
 		}
-		if status == hashx.CrackFound {
-			a.crackOut.Set(fmt.Sprintf(i18n.T(lang, "hash.crack_found")+"\n%s", plain))
-			return
+		var lines []string
+		for _, r := range res {
+			lines = append(lines, fmt.Sprintf("%s\n%s", r.Plaintext, r.Provider))
 		}
-		if status == hashx.CrackBudget {
-			budgetHit = true
-			break
-		}
-	}
-	if budgetHit {
-		a.crackErrRaw = i18n.E("hash.crack_budget")
-		a.crackErr.Set(i18n.T(lang, "hash.crack_budget"))
-		return
-	}
-	a.crackErrRaw = nil
-	a.crackErr.Set(i18n.T(lang, "hash.crack_not_found"))
-}
-
-// runCrackOnline 在线反查（桌面端专属）：命中结果已在 platform 层本地复核。
-func (a *App) runCrackOnline() {
-	lang := a.lang.Peek()
-	raw := a.crackIn.Peek()
-	if strings.TrimSpace(raw) == "" {
-		a.crackErr.Set(i18n.T(lang, "err.hashx.crack_empty"))
-		a.crackOut.Set("")
-		return
-	}
-	a.crackErr.Set("")
-	a.crackOut.Set("")
-	res, err := platform.LookupMD5(raw, "")
-	if err != nil {
-		a.crackErrRaw = err
-		a.crackErr.Set(a.errText(err))
-		return
-	}
-	var lines []string
-	for _, r := range res {
-		lines = append(lines, fmt.Sprintf("%s\n%s", r.Plaintext, r.Provider))
-	}
-	a.crackErrRaw = nil
-	a.crackOut.Set(strings.Join(lines, "\n"))
+		a.crackErrRaw = nil
+		a.crackOut.Set(strings.Join(lines, "\n"))
+	}()
 }

@@ -68,10 +68,10 @@ MD5 在数学上不可逆，不存在一般性求逆算法。本工具提供「�
 
 | 深度规格 | 验收标准 |
 | --- | --- |
-| 本地反查：内置约 300 条常见口令字典 + 有界枚举（纯数字 ≤8 位 / 小写字母 ≤6 位 / 数字+小写 ≤5 位），候选预算硬上限 4×10⁸ | `123456` / `password` / `12345678` 秒级命中；9 位数与 7 位小写明确提示超出范围而不是长时间卡死 |
-| 在线反查（桌面专属）：nitrxgen.net（无 key）与 md5decrypt.net（免费 key，100 次/月）双渠道，单渠道 5 秒超时、失败跳下一家；**命中明文先本地重算 MD5 复核再展示** | Web 端置灰并提示“需桌面端”；渠道返回错误明文被复核丢弃；全部失败提示“收录有限不代表不存在” |
-| 多模式并行：字典 / 纯数字 / 小写 / 数字+小写复选，命中即停 | 勾选多模式后自动依次尝试 |
-| CLI：`tol hash crack -h <md5> [-mode ...] [-max N] [-online]` | `tol hash crack -mode digits 25d55ad283aa400af464c76d713c07ad` 输出 `12345678` |
+| 本地反查：内置约 300 条常见口令字典 + 有界枚举（纯数字 ≤8 位 / 小写字母 ≤6 位 / 数字+小写 ≤5 位），全部模式共享 4×10⁸ 候选预算硬上限 | `123456` / `password` / `12345678` 命中；9 位数与 7 位小写不在枚举空间内（枚举到上限即止并提示收窄），不会长时间卡死；反查在后台执行，界面显示进行中状态 |
+| 在线反查（桌面专属）：nitrxgen.net（无 key）与 md5decrypt.net（免费 key，100 次/月，**设置页录入、本地偏好存储**）双渠道，单渠道 5 秒超时、失败跳下一家；**命中明文先本地重算 MD5 复核再展示**；解析用标准库 `encoding/json` | Web 端置灰并提示"需桌面端"；渠道返回错误明文被复核丢弃；全部失败提示"收录有限不代表不存在"；未配置 key 时文案如实说明只有 nitrxgen 渠道 |
+| 多模式并行：字典 / 纯数字 / 小写 / 数字+小写复选，命中即停 | 勾选多模式后自动依次尝试，预算跨模式共享 |
+| CLI：`tol hash crack -h <md5> [-mode ...] [-max N] [-online]`（`-online` 读取设置页 key） | `tol hash crack -mode digits 25d55ad283aa400af464c76d713c07ad` 输出 `12345678` |
 
 依赖：纯标准库 `crypto/md5` / `net/http`；不内置任何硬编码 API key。
 
@@ -81,12 +81,12 @@ MD5 在数学上不可逆，不存在一般性求逆算法。本工具提供「�
 
 | 卡片 | 深度规格 | 验收标准 |
 | --- | --- | --- |
-| ① 链接转换 | 识别 `github.com` 仓库 / blob / tree、`raw.githubusercontent.com`、gist（页面与 raw）、`codeload`（archive）、`/releases/download/` 附件、`git@github.com:` SSH、`.git` clone 与 `owner/repo` 简写；生成 gh-proxy 系镜像（ghfast.top / gh-proxy.com / ghproxy.net / hub.gitmirror.com）完整 URL + clone 命令 + `git config insteadOf` 片段（含恢复直连）；支持自定义镜像前缀 | 粘贴 release 附件地址一键得到 4 个镜像下载地址；SSH 地址自动转 https 并提示 |
-| ② 镜像测速 | 桌面端并发 HEAD 请求（3 秒超时）按延迟排序，标出最快镜像；Web 端降级提示 | 镜像失效时显示“失败”而非卡死 |
-| ③ hosts 加速 | 拉取 GitHub520（每日更新，30k+ star）与 ineo6/hosts（每日更新）hosts 内容（经镜像 URL 包装，避免拉取源本身打不开；多源回退，5 秒超时）；只保留 GitHub 相关系目；展示 + 复制 + 三平台 hosts 文件路径与刷新 DNS 指引；**绝不自动写系统文件** | 断网时明确报错；Windows 指引含 `ipconfig /flushdns` |
+| ① 链接转换 | 识别 `github.com` 仓库 / blob / tree、`raw.githubusercontent.com`、gist（页面与 raw）、`codeload`（archive）、`/releases/download/` 附件（路径段级匹配）、`git@github.com:` SSH、`.git` clone 与 `owner/repo` 简写；生成 gh-proxy 系镜像（ghfast.top / gh-proxy.com / ghproxy.net / hub.gitmirror.com）完整 URL + clone 命令 + `git config insteadOf` 片段（含恢复直连，注释按界面语言渲染）；支持自定义镜像前缀（同样进入 config 片段） | 粘贴 release 附件地址一键得到 4 个镜像下载地址；SSH 地址自动转 https 并提示 |
+| ② 镜像测速 | 桌面端并发 HEAD 请求（3 秒超时）按延迟排序，标出最快镜像；**非 2xx 响应视为失败**；Web 端降级并说明原因 | 镜像失效（超时 / 4xx / 5xx）显示"失败"而非卡死，僵尸镜像不会被推荐 |
+| ③ hosts 加速 | 拉取 GitHub520（每日更新，30k+ star，**经镜像 URL 包装**）与 ineo6/hosts（每日更新，托管 gitlab.com 直连）hosts 内容；多源回退，5 秒超时；只保留 GitHub 相关系目；**内容展示 + 复制 + 来源标注** + 三平台 hosts 文件路径与刷新 DNS 指引；**绝不自动写系统文件** | 断网时明确报错；Windows 指引含 `ipconfig /flushdns` |
 | ④ 深度加速指引 | 推荐成熟独立开源方案：dev-sidecar 开发者边车（25.5k star，本地代理覆盖 GitHub/npm/StackOverflow，2026-12 仍活跃）与 FastGithub 社区维护版；说明其需安装与系统代理 / 证书配置，附官方仓库地址 | 需要完整“打开就顺畅”体验的用户有明确去处；TOL 保持零权限零安装 |
 
-CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`。首页粘贴 GitHub 链接时自动追加“去 GitHub 加速”动作。镜像站会随时间失效：测速卡验证可用性、自定义前缀兜底，清单集中在 `ghx.Mirrors()` 便于维护。
+CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（prefix 对两种模式都生效，也可从 stdin 传入链接）。首页粘贴 GitHub 链接（https / SSH / owner-repo 简写）时自动追加"去 GitHub 加速"动作。镜像站会随时间失效：测速卡验证可用性、自定义前缀兜底，清单集中在 `ghx.Mirrors()` 便于维护。
 
 依赖：`internal/tools/ghx` 纯函数（不碰网络）；网络请求在 `ui/gh_desktop.go`（`//go:build !js`）与 `internal/platform`。
 
