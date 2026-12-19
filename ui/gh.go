@@ -13,7 +13,7 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 )
 
-func (a *App) ghPage() {
+func (a *App) ghPageView() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
@@ -46,7 +46,13 @@ func (a *App) ghPage() {
 				}
 			})
 			mgo.Dynamic(func() {
+				// 信号读取必须无条件先行：短路求值会跳过订阅，
+				// 导致后续 Set 不再触发本区域重建。
 				rev := a.ghRepoRev.Get()
+				relRev := a.ghRelRev.Get()
+				assetRev := a.ghAssetRev.Get()
+				_ = relRev
+				_ = assetRev
 				if len(a.ghRepos) == 0 || rev == 0 {
 					return
 				}
@@ -66,9 +72,25 @@ func (a *App) ghPage() {
 						})
 					}
 				})
+				// 分页：上一页 / 第 N 页 / 下一页
+				page := a.ghPage
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+					if page > 1 {
+						ant.Button(tr("gh.prev_page"), ant.ButtonText(), ant.OnClick(func() { a.runGhSearchPage(page - 1) }))
+					}
+					ant.Tag(tr("gh.page_n", page))
+					if a.ghHasMore {
+						ant.Button(tr("gh.next_page"), ant.ButtonText(), ant.OnClick(func() { a.runGhSearchPage(page + 1) }))
+					}
+				})
 			})
 			mgo.Dynamic(func() {
-				if len(a.ghReleases) == 0 || a.ghRelRev.Get() == 0 {
+				relRev := a.ghRelRev.Get()
+				if len(a.ghReleases) == 0 || relRev == 0 {
+					// 仓库已选但没有任何 release：给出空态说明而不是沉默
+					if relRev != 0 && a.ghRelOwner != "" && a.ghReleases != nil {
+						ant.Paragraph(tr("gh.no_releases", a.ghRelOwner), ant.TextSecondary())
+					}
 					return
 				}
 				// release 列表：标签 + 名称，点击进入附件列表
@@ -95,7 +117,8 @@ func (a *App) ghPage() {
 				})
 			})
 			mgo.Dynamic(func() {
-				if len(a.ghAssetRel.Assets) == 0 || a.ghAssetRev.Get() == 0 {
+				assetRev := a.ghAssetRev.Get()
+				if len(a.ghAssetRel.Assets) == 0 || assetRev == 0 {
 					return
 				}
 				// 附件列表：名称 + 大小 + 下载按钮（自动镜像切换）
@@ -324,7 +347,10 @@ func (a *App) gitSnippet(mirror string, lang i18n.Lang) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// runGhSearch 搜索 GitHub 仓库（桌面端后台执行）。
+// ghSearchPerPage 是每页仓库数。
+const ghSearchPerPage = 15
+
+// runGhSearch 用输入框关键字从第 1 页开始搜索。
 func (a *App) runGhSearch() {
 	lang := a.lang.Peek()
 	query := strings.TrimSpace(a.ghQuery.Peek())
@@ -332,38 +358,57 @@ func (a *App) runGhSearch() {
 		a.ghBrowseErr.Set(i18n.T(lang, "err.ghx.empty_search"))
 		return
 	}
-	if a.ghDownloading {
+	a.ghQueryText = query
+	a.runGhSearchPage(1)
+}
+
+// runGhSearchPage 拉取指定页的搜索结果（后台执行，桌面端专属）。
+func (a *App) runGhSearchPage(page int) {
+	if a.ghDownloading || page < 1 || a.ghQueryText == "" {
 		return
 	}
+	lang := a.lang.Peek()
 	a.ghBrowseErr.Set("")
 	a.ghBrowseMsg.Set(i18n.T(lang, "gh.searching"))
-	// 清空下游列表
+	// 换关键字搜索（第 1 页）时清空下游列表；翻页保留上游不动
+	if page == 1 {
+		a.ghReleases = nil
+		a.ghRelRev.Set(a.ghRelRev.Peek() + 1)
+		a.ghAssetRel = ghx.Release{}
+		a.ghAssetRev.Set(a.ghAssetRev.Peek() + 1)
+	}
 	a.ghRepos = nil
 	a.ghRepoRev.Set(a.ghRepoRev.Peek() + 1)
-	a.ghReleases = nil
-	a.ghRelRev.Set(a.ghRelRev.Peek() + 1)
-	a.ghAssetRel = ghx.Release{}
-	a.ghAssetRev.Set(a.ghAssetRev.Peek() + 1)
-	url := ghx.SearchAPIURL(query, 15)
+	url := ghx.SearchAPIURL(a.ghQueryText, ghSearchPerPage, page)
+	// 信号只能在主线程写：goroutine 完成后统一走 a.postUI（Window.Update）。
 	go func() {
 		body, err := ghAPIGet(url)
 		if err != nil {
-			a.ghBrowseMsg.Set("")
-			a.ghBrowseErrR = err
-			a.ghBrowseErr.Set(a.errText(err))
+			a.postUI(func() {
+				a.ghBrowseMsg.Set("")
+				a.ghBrowseErrR = err
+				a.ghBrowseErr.Set(a.errText(err))
+			})
 			return
 		}
 		repos, perr := ghx.ParseRepoSearch(body)
 		if perr != nil {
-			a.ghBrowseMsg.Set("")
-			a.ghBrowseErrR = perr
-			a.ghBrowseErr.Set(a.errText(perr))
+			a.postUI(func() {
+				a.ghBrowseMsg.Set("")
+				a.ghBrowseErrR = perr
+				a.ghBrowseErr.Set(a.errText(perr))
+			})
 			return
 		}
-		a.ghRepos = repos
-		a.ghBrowseMsg.Set("")
-		a.ghBrowseErr.Set("")
-		a.ghRepoRev.Set(a.ghRepoRev.Peek() + 1)
+		a.postUI(func() {
+			a.ghRepos = repos
+			a.ghPage = page
+			// 满页说明大概率还有下一页（GitHub 语义：不足一页即到底）
+			a.ghHasMore = len(repos) >= ghSearchPerPage
+			a.ghBrowseMsg.Set("")
+			a.ghBrowseErr.Set("")
+			a.ghRepoRev.Set(a.ghRepoRev.Peek() + 1)
+		})
 	}()
 }
 
@@ -384,23 +429,29 @@ func (a *App) runGhReleases(idx int) {
 	go func() {
 		body, err := ghAPIGet(url)
 		if err != nil {
-			a.ghBrowseMsg.Set("")
-			a.ghBrowseErrR = err
-			a.ghBrowseErr.Set(a.errText(err))
+			a.postUI(func() {
+				a.ghBrowseMsg.Set("")
+				a.ghBrowseErrR = err
+				a.ghBrowseErr.Set(a.errText(err))
+			})
 			return
 		}
 		rels, perr := ghx.ParseReleases(body)
 		if perr != nil {
-			a.ghBrowseMsg.Set("")
-			a.ghBrowseErrR = perr
-			a.ghBrowseErr.Set(a.errText(perr))
+			a.postUI(func() {
+				a.ghBrowseMsg.Set("")
+				a.ghBrowseErrR = perr
+				a.ghBrowseErr.Set(a.errText(perr))
+			})
 			return
 		}
-		a.ghRelOwner = full
-		a.ghReleases = rels
-		a.ghBrowseMsg.Set("")
-		a.ghBrowseErr.Set("")
-		a.ghRelRev.Set(a.ghRelRev.Peek() + 1)
+		a.postUI(func() {
+			a.ghRelOwner = full
+			a.ghReleases = rels
+			a.ghBrowseMsg.Set("")
+			a.ghBrowseErr.Set("")
+			a.ghRelRev.Set(a.ghRelRev.Peek() + 1)
+		})
 	}()
 }
 
@@ -427,21 +478,27 @@ func (a *App) runGhDownload(idx int) {
 	a.ghDownloading = true
 	a.ghBrowseErr.Set("")
 	a.ghBrowseMsg.Set(i18n.T(lang, "gh.dl_probing"))
-	probes := a.ensureProbes()
-	fallbacks := ghx.MirrorFallbacks(probes)
 	go func() {
+		// 镜像探测（最多 3 秒）与下载都在后台，不阻塞主线程
+		probes := probeMirrors()
+		a.ghProbes = probes
+		fallbacks := ghx.MirrorFallbacks(probes)
 		path, err := a.downloadViaMirrors(asset, fallbacks, "", func(percent int) {
-			a.ghBrowseMsg.Set(i18n.T(lang, "gh.dl_progress", percent))
+			a.postUI(func() {
+				a.ghBrowseMsg.Set(i18n.T(lang, "gh.dl_progress", percent))
+			})
 		})
-		a.ghDownloading = false
-		if err != nil {
-			a.ghBrowseMsg.Set("")
-			a.ghBrowseErrR = err
-			a.ghBrowseErr.Set(a.errText(err))
-			return
-		}
-		a.ghBrowseErr.Set("")
-		a.ghBrowseMsg.Set(i18n.T(lang, "gh.dl_done", path))
+		a.postUI(func() {
+			a.ghDownloading = false
+			if err != nil {
+				a.ghBrowseMsg.Set("")
+				a.ghBrowseErrR = err
+				a.ghBrowseErr.Set(a.errText(err))
+				return
+			}
+			a.ghBrowseErr.Set("")
+			a.ghBrowseMsg.Set(i18n.T(lang, "gh.dl_done", path))
+		})
 	}()
 }
 

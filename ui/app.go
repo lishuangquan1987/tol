@@ -245,6 +245,9 @@ type App struct {
 	ghQuery       *mgo.Signal[string]
 	ghRepos       []ghx.RepoSummary
 	ghRepoRev     *mgo.Signal[int]
+	ghPage        int    // 当前页码（从 1 起）
+	ghQueryText   string // 当前搜索关键字（翻页复用）
+	ghHasMore     bool   // 上一页结果满页说明可能还有下一页
 	ghRelOwner    string // 当前查看 release 的仓库（owner/name）
 	ghReleases    []ghx.Release
 	ghRelRev      *mgo.Signal[int]
@@ -1071,7 +1074,7 @@ func (a *App) page(id string) {
 	case "net":
 		a.netPage()
 	case "github":
-		a.ghPage()
+		a.ghPageView()
 	case "qr":
 		a.qrPage()
 	case "jwt":

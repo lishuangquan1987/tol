@@ -105,10 +105,14 @@ func ParseReleases(body []byte) ([]Release, error) {
 	return out, nil
 }
 
-// SearchAPIURL 构造仓库搜索 API 地址（q 与每页条数由调用方给出）。
-func SearchAPIURL(query string, perPage int) string {
-	return fmt.Sprintf("https://api.github.com/search/repositories?q=%s&per_page=%d&sort=stars&order=desc",
-		strings.ReplaceAll(urlQueryEscape(query), "+", "%20"), perPage)
+// SearchAPIURL 构造仓库搜索 API 地址（q、每页条数与页码由调用方给出；
+// page 从 1 开始）。
+func SearchAPIURL(query string, perPage, page int) string {
+	if page < 1 {
+		page = 1
+	}
+	return fmt.Sprintf("https://api.github.com/search/repositories?q=%s&per_page=%d&page=%d&sort=stars&order=desc",
+		strings.ReplaceAll(urlQueryEscape(query), "+", "%20"), perPage, page)
 }
 
 // ReleasesAPIURL 构造某仓库的 release 列表 API 地址。

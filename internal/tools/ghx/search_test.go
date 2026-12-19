@@ -81,11 +81,11 @@ func TestParseReleasesBad(t *testing.T) {
 }
 
 func TestSearchAPIURL(t *testing.T) {
-	u := SearchAPIURL("dev sidecar 加速", 10)
+	u := SearchAPIURL("dev sidecar 加速", 10, 2)
 	if !strings.HasPrefix(u, "https://api.github.com/search/repositories?q=") {
 		t.Errorf("url=%s", u)
 	}
-	if !strings.Contains(u, "per_page=10") || !strings.Contains(u, "sort=stars") {
+	if !strings.Contains(u, "per_page=10") || !strings.Contains(u, "page=2") || !strings.Contains(u, "sort=stars") {
 		t.Errorf("url=%s", u)
 	}
 	if strings.Contains(u, " ") {
@@ -94,6 +94,10 @@ func TestSearchAPIURL(t *testing.T) {
 	// 中文关键字应被百分号编码
 	if strings.Contains(u, "加速") {
 		t.Errorf("中文未编码: %s", u)
+	}
+	// page < 1 归一化为第 1 页
+	if !strings.Contains(SearchAPIURL("x", 10, 0), "page=1") {
+		t.Error("page=0 应归一化为 1")
 	}
 }
 

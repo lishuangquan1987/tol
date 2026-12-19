@@ -557,7 +557,7 @@ func cmdGithubSearch(p parsed) error {
 	if query == "" {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.github_search_usage"))
 	}
-	body, err := ghAPIGet(ghx.SearchAPIURL(query, intFlagOr(p, 10)))
+	body, err := ghAPIGet(ghx.SearchAPIURL(query, intFlagOr(p, 10), 1))
 	if err != nil {
 		return err
 	}
