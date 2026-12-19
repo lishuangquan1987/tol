@@ -123,8 +123,16 @@ func (a *App) startShot() {
 	}
 	go func() {
 		if restoreMain {
-			// 等合成器把主窗口隐藏绘制完再抓屏。
-			time.Sleep(60 * time.Millisecond)
+			// 等主窗口真正从屏幕上消失再抓屏：Hide() 有 DWM 淡出动画，
+			// 固定 60ms 会抓到半透明残影（微信截图里出现半透明 TOL 的根因）。
+			deadline := time.Now().Add(400 * time.Millisecond)
+			for time.Now().Before(deadline) {
+				if a.mainWin == nil || !a.mainWin.IsVisible() {
+					break
+				}
+				time.Sleep(16 * time.Millisecond)
+			}
+			time.Sleep(30 * time.Millisecond) // 合成器收尾
 		}
 		// RGBA 快速路径：免 PNG 编解码往返（1920×1080 约 60–100ms），毫秒级唤起。
 		img, err := platform.CaptureScreenRGBAAt(target)
@@ -258,11 +266,17 @@ func (ed *shotEditor) redraw() {
 	}
 }
 
+// setTool 微信式 toggle：点击已激活的标注工具再次取消（回到平移）；
+// 点击新工具则切换并保持激活，直到再次点击它取消。
 func (ed *shotEditor) setTool(id string) {
 	if ed.tool == id {
+		// 再次点击已选中的工具：取消激活回到平移（文字工具先落草稿）。
 		if id == "text" {
 			ed.commitPendingText()
 		}
+		ed.tool = "select"
+		ed.optRev.Set(ed.optRev.Get() + 1)
+		ed.redraw()
 		return
 	}
 	ed.tool = id
@@ -564,30 +578,26 @@ func (ed *shotEditor) nudge(dx, dy float64) {
 	ed.redraw()
 }
 
-// updateCursor 按悬停位置更新光标形状（微信式）。
+// cursorShape 按悬停位置返回光标形状（微信式）。
 // 选区边缘 / 角点 → 对应缩放形状；选区内部（移动工具或未选标注工具）→ 移动；
-// 框选中 → 十字保持；标注工具 → 十字。
-func (ed *shotEditor) updateCursor(x, y float64) {
-	if ed.cursorSig == nil {
-		return
-	}
-	shape := s.CursorCrosshair
+// 其他 → 十字。由 canvas 的 Cursor 函数式绑定在引擎读样式时求值。
+func (ed *shotEditor) cursorShape() s.CursorShape {
 	if ed.hasSel && ed.dragging == 0 {
-		if mode := ed.resizeModeAt(x, y); mode != "" {
-			shape = resizeCursor(mode)
-		} else {
-			x1, y1, x2, y2 := ed.selRect()
-			inside := x > x1 && x < x2 && y > y1 && y < y2
-			if inside && ed.tool == "select" {
-				shape = s.CursorMove
-			}
+		if mode := ed.resizeModeAt(ed.hoverX, ed.hoverY); mode != "" {
+			return resizeCursor(mode)
+		}
+		x1, y1, x2, y2 := ed.selRect()
+		if ed.hoverX > x1 && ed.hoverX < x2 && ed.hoverY > y1 && ed.hoverY < y2 && ed.tool == "select" {
+			return s.CursorMove
 		}
 	}
-	if ed.cursorSig.Peek() != shape {
-		ed.cursorSig.Set(shape)
-	}
-	// 覆盖层是自绘窗口，系统不会发 WM_SETCURSOR：直接 Win32 SetCursor 即时生效。
-	switch shape {
+	return s.CursorCrosshair
+}
+
+// updateCursor 在指针移动时同步 Win32 光标（覆盖层是自绘窗口，
+// 系统不会发 WM_SETCURSOR），与样式层 cursorShape 双保险。
+func (ed *shotEditor) updateCursor(x, y float64) {
+	switch ed.cursorShape() {
 	case s.CursorMove:
 		platform.SetCursorShape("move")
 	case s.CursorResizeNWSE:
@@ -868,8 +878,6 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 		ed.redo = nil
 		ed.active = nil
 		ed.redraw()
-		// 微信式：绘制一次标注后自动回到移动模式，选区内拖动随时平移。
-		ed.setTool("select")
 	case 3:
 		ed.dragging = 0
 		ed.snapSel()
@@ -930,7 +938,7 @@ func (ed *shotEditor) view() {
 	root.Children(func() {
 		// 画布铺满整个覆盖层（图像按 1:1 物理像素显示），工具栏浮在上方；
 		// 光标形状随悬停位置变化（微信式：边缘缩放 / 选区移动 / 其他十字）。
-		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Cursor(s.CursorCrosshair))
+		canvas := mgo.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Cursor(func() s.CursorShape { return ed.cursorShape() }))
 		canvas.Draw(func(p *mgo.Painter, r mgo.Rect) {
 			_ = ed.rev.Peek()
 			if ed.detectRev != nil {
