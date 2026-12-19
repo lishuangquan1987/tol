@@ -15,26 +15,35 @@ func md5hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func withTestServers(t *testing.T, nitrxBody, md5decBody string, status int) {
+func withTestServers(t *testing.T, nitrxBody, gromwebPage, md5decBody string, status int) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if status != 0 {
 			w.WriteHeader(status)
 			return
 		}
-		if strings.Contains(r.URL.Path, "/md5db/") {
+		switch {
+		case strings.Contains(r.URL.Path, "/md5db/"):
 			w.Write([]byte(nitrxBody))
-			return
+		case r.URL.Query().Has("md5"):
+			w.Write([]byte(gromwebPage))
+		default:
+			w.Write([]byte(md5decBody))
 		}
-		w.Write([]byte(md5decBody))
 	}))
 	t.Cleanup(srv.Close)
 	nitrxgenURL = srv.URL + "/md5db/"
+	gromwebURL = srv.URL + "/grom/?md5="
 	md5decryptURL = srv.URL + "/api/?action=lookup&hash="
 }
 
+// gromwebHitPage 构造一页「反查成功」的 gromweb 页面（含固定锚点）。
+func gromwebHitPage(plain string) string {
+	return `<html><p>The hash was successfully reversed into the string <a class="String" href="/?string=` + plain + `">` + plain + `</a></p></html>`
+}
+
 func TestLookupMD5Nitrxgen(t *testing.T) {
-	withTestServers(t, "password", "", 0)
+	withTestServers(t, "password", "", "", 0)
 	got, err := LookupMD5(md5hex("password"), "")
 	if err != nil {
 		t.Fatal(err)
@@ -44,8 +53,39 @@ func TestLookupMD5Nitrxgen(t *testing.T) {
 	}
 }
 
+func TestLookupMD5Gromweb(t *testing.T) {
+	withTestServers(t, "", gromwebHitPage("hunter2"), "", 0)
+	got, err := LookupMD5(md5hex("hunter2"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Provider != "md5.gromweb.com" || got[0].Plaintext != "hunter2" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestLookupMD5GromwebNotFound(t *testing.T) {
+	// 未命中页：没有 successfully reversed 锚点 → 不产生结果
+	withTestServers(t, "", "<html><p>not found</p></html>", "", 0)
+	if _, err := LookupMD5(md5hex("password"), ""); err == nil {
+		t.Error("未命中应报错")
+	}
+}
+
+func TestLookupMD5GromwebHTMLEntity(t *testing.T) {
+	// 明文含 HTML 实体（如 a&amp;b）应还原
+	withTestServers(t, "", gromwebHitPage("a&amp;b&lt;c"), "", 0)
+	got, err := LookupMD5(md5hex("a&b<c"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Plaintext != "a&b<c" {
+		t.Errorf("plaintext=%q", got[0].Plaintext)
+	}
+}
+
 func TestLookupMD5MD5decrypt(t *testing.T) {
-	withTestServers(t, "", `{"success":true,"results":[{"found":true,"plaintext":"hunter2"}]}`, 0)
+	withTestServers(t, "", "", `{"success":true,"results":[{"found":true,"plaintext":"hunter2"}]}`, 0)
 	got, err := LookupMD5(md5hex("hunter2"), "test-key")
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +97,7 @@ func TestLookupMD5MD5decrypt(t *testing.T) {
 
 func TestLookupMD5WrongPlaintextRejected(t *testing.T) {
 	// 渠道返回的明文与目标哈希不一致 → 必须被本地复核丢弃
-	withTestServers(t, "not-the-answer", `{"found":true,"plaintext":"wrong"}`, 0)
+	withTestServers(t, "not-the-answer", "", `{"found":true,"plaintext":"wrong"}`, 0)
 	_, err := LookupMD5(md5hex("password"), "k")
 	if err == nil {
 		t.Error("错误明文应被复核丢弃并报未命中")
@@ -65,7 +105,7 @@ func TestLookupMD5WrongPlaintextRejected(t *testing.T) {
 }
 
 func TestLookupMD5Empty(t *testing.T) {
-	withTestServers(t, "", "", 0)
+	withTestServers(t, "", "", "", 0)
 	_, err := LookupMD5(md5hex("zzzz-not-there"), "")
 	if err == nil {
 		t.Error("全部未命中应报错")
