@@ -118,7 +118,7 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 - **Wayland 的现实边界**：全局坐标、任意定位、静默抓屏都被协议禁止。当前实现优先用 `grim -g` / `grim` 抓取，不可用时提示安装 grim 并说明限制；不承诺与 Windows / macOS 同等体验。全局快捷键经 `GlobalShortcut.RegisterWith` 走门户注册。
 - **性能与内存**：4K 屏单帧 RGBA 约 33 MB；冻结原图只保留一份（标注画在显示层，确认时一次合成），PNG 编码放后台协程。
 
-**建议节奏**：Windows MVP（热键 → 冻结 → 框选 → 矩形/椭圆/箭头/画笔/马赛克/序号/文字 → 复制/保存）→ macOS → Linux X11 → 放大镜取色 / 工具栏跟随选区 / 钉图浮窗（独立置顶无边框小窗，`ui/shot_pin.go`，可拖动并通过覆盖层快捷键复制 / 保存 / 关闭）已完成；窗口自动识别 / 跨屏框选后续再做；Wayland 仅做门户降级，OCR 与长截图单独立项。
+**建议节奏**：Windows MVP（热键 → 冻结 → 框选 → 矩形/椭圆/箭头/画笔/马赛克/序号/文字 → 复制/保存）→ macOS → Linux X11 → 放大镜取色 / 工具栏跟随选区 / 钉图浮窗（独立置顶无边框小窗，`ui/shot_pin.go`，可拖动并通过覆盖层快捷键复制 / 保存 / 关闭）已完成；**吸图（窗口自动识别吸附）与就地文字输入 / 标注拖动已完成**：Windows 用纯 Go COM 调用 UI Automation（`uiautomationcore.dll` vtable 直调，无 cgo）实现窗口 → 面板两级吸附 + `WindowFromPoint` 自进程排除 + Win32 `SetCursor` 光标随悬停变缩放 / 移动形状；macOS / Linux 暂回退窗口级探测（`detect_other.go` 空实现），macOS 后续可接 Accessibility API（需辅助功能权限），Wayland 无全局坐标不可行；跨屏框选后续再做；Wayland 仅做门户降级，OCR 与长截图单独立项。
 
 ## 3.4 构建、打包与发布
 
