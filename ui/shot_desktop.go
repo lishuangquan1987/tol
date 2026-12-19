@@ -341,7 +341,8 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 	if ed.detectRev == nil {
 		return
 	}
-	rect, title, ok := platform.WindowRectAtPoint(px, py)
+	// 微信式控件级探测：UIA 优先（按钮 / 输入框 / 菜单项），失败回退窗口矩形。
+	rect, title, ok := platform.ControlRectAtPoint(px, py)
 	if ok && ed.detectRect == rect {
 		return
 	}
@@ -395,7 +396,7 @@ func (ed *shotEditor) close() {
 func (ed *shotEditor) refreshBar() {
 	show := ed.hasSel && ed.dragging == 0
 	if show && ed.dispW > 0 && ed.dispH > 0 {
-		ed.barW = math.Min(600, float64(ed.dispW)-16)
+		ed.barW = math.Min(760, float64(ed.dispW)-16)
 		if ed.barW < 200 {
 			ed.barW = math.Max(120, float64(ed.dispW)-16)
 		}
@@ -413,8 +414,8 @@ func (ed *shotEditor) refreshBar() {
 	}
 }
 
-// shotBarHeight 是两行紧凑工具栏的估计高度（DIP），用于决定贴选区下方还是上方。
-const shotBarHeight = 72
+// shotBarHeight 是微信式单行工具栏的估计高度（DIP），用于决定贴选区下方还是上方。
+const shotBarHeight = 44
 
 // shotBarLayout 计算微信式浮动工具栏的左上角位置：优先贴在选区下方居中，
 // 下方空间不足时放到选区上方；上下都放不下则贴到屏幕底部；水平方向夹在屏幕内。
@@ -1058,13 +1059,13 @@ func (ed *shotEditor) view() {
 				s.BorderWidth(1),
 				s.BorderColor(t.Border),
 				s.Radius(t.Radius),
-				s.Padding(t.Space(1), t.Space(1)),
-				s.Gap(t.Space(0.5)),
+				s.Padding(t.Space(0.5), t.Space(1)),
 				s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.35)}),
 			)
 			bar.Children(func() {
-				row1 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(0.5)), s.Align(s.Center), s.Justify(s.Center))
-				row1.Children(func() {
+				// 微信式单行工具栏：全部按钮一行排布，色板与线宽内联，
+				// 钉图 / 贴图在最右侧（微信把"收藏图片"放同一位置）。
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(0.5)), s.Align(s.Center), s.Justify(s.Center), s.Wrap(false)).Children(func() {
 					mgo.Dynamic(func() {
 						_ = ed.optRev.Get()
 						toolBtn := func(id, icon, label string) {
@@ -1083,15 +1084,14 @@ func (ed *shotEditor) view() {
 								ant.Button(icon, opts...)
 							})
 						}
-						toolBtn("select", "✥", tr("shot.tool.select"))
-						toolBtn("rect", "□", tr("shot.tool.rect"))
+						// 微信顺序：椭圆、矩形、箭头、画笔、马赛克、文字、序号、撤销。
 						toolBtn("ellipse", "○", tr("shot.tool.ellipse"))
+						toolBtn("rect", "□", tr("shot.tool.rect"))
 						toolBtn("arrow", "→", tr("shot.tool.arrow"))
 						toolBtn("pen", "✎", tr("shot.tool.pen"))
 						toolBtn("mosaic", "▦", tr("shot.tool.mosaic"))
-						toolBtn("number", "①", tr("shot.tool.number"))
 						toolBtn("text", "A", tr("shot.tool.text"))
-						sep()
+						toolBtn("number", "①", tr("shot.tool.number"))
 						ant.Tooltip(tr("shot.tool.undo"), func() {
 							ant.Button("↶", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.tool.undo")), ant.OnClick(ed.undo))
 						})
@@ -1100,18 +1100,7 @@ func (ed *shotEditor) view() {
 						})
 					})
 					sep()
-					ant.Tooltip(tr("shot.copy_tip"), func() {
-						ant.Button(tr("shot.copy"), ant.Size(ant.Small), ant.Primary(), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(false) }))
-					})
-					ant.Tooltip(tr("shot.save_tip"), func() {
-						ant.Button(tr("shot.save"), ant.Size(ant.Small), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(true) }))
-					})
-					ant.Tooltip(tr("shot.cancel_tip"), func() {
-						ant.Button("✕", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.cancel")), ant.OnClick(ed.close))
-					})
-				})
-				row2 := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(0.5)), s.Align(s.Center), s.Justify(s.Center))
-				row2.Children(func() {
+					// 色板 6 色内联（微信式）。
 					mgo.Dynamic(func() {
 						_ = ed.optRev.Get()
 						for _, col := range shotColors {
@@ -1123,15 +1112,19 @@ func (ed *shotEditor) view() {
 								bw, bc = 2, t.Accent
 							}
 							mgo.Box().Style(
-								s.Width(18), s.Height(18),
+								s.Width(14), s.Height(14),
 								s.Background(s.RGB(c.R, c.G, c.B)),
-								s.Radius(4),
+								s.Radius(3),
 								s.BorderWidth(bw),
 								s.BorderColor(bc),
 								s.Hover(s.BorderColor(t.Accent)),
 							).OnClick(func() { ed.setColor(col) })
 						}
-						sep()
+					})
+					sep()
+					// 线宽 1 / 3 / 6 内联。
+					mgo.Dynamic(func() {
+						_ = ed.optRev.Get()
 						for _, w := range []float64{1, 3, 6} {
 							w := w
 							opts := []ant.ControlOption{
@@ -1146,13 +1139,23 @@ func (ed *shotEditor) view() {
 							}
 							ant.Button(fmt.Sprintf("%.0f", w), opts...)
 						}
-						sep()
-						ant.Tooltip(tr("shot.attach_tip"), func() {
-							ant.Button(tr("shot.attach"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.OnClick(ed.attach))
-						})
-						ant.Tooltip(tr("shot.pin_tip"), func() {
-							ant.Button(tr("shot.pin"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.AriaLabel(tr("shot.tool.pin")), ant.OnClick(ed.pinDesktop))
-						})
+					})
+					sep()
+					// 完成动作：复制（微信"完成"默认复制）、保存、贴图、钉图、取消。
+					ant.Tooltip(tr("shot.copy_tip"), func() {
+						ant.Button(tr("shot.copy"), ant.Size(ant.Small), ant.Primary(), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(false) }))
+					})
+					ant.Tooltip(tr("shot.save_tip"), func() {
+						ant.Button(tr("shot.save"), ant.Size(ant.Small), ant.ButtonAutoInsertSpace(false), ant.OnClick(func() { ed.confirm(true) }))
+					})
+					ant.Tooltip(tr("shot.attach_tip"), func() {
+						ant.Button(tr("shot.attach"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.OnClick(ed.attach))
+					})
+					ant.Tooltip(tr("shot.pin_tip"), func() {
+						ant.Button(tr("shot.pin"), ant.Size(ant.Small), ant.ButtonText(), ant.ButtonAutoInsertSpace(false), ant.AriaLabel(tr("shot.tool.pin")), ant.OnClick(ed.pinDesktop))
+					})
+					ant.Tooltip(tr("shot.cancel_tip"), func() {
+						ant.Button("✕", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.cancel")), ant.OnClick(ed.close))
 					})
 				})
 			})
