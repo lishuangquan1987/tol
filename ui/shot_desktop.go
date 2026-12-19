@@ -104,9 +104,10 @@ func (a *App) startShot() {
 		sd.X, sd.Y = disp.Bounds.X, disp.Bounds.Y
 		sd.Width, sd.Height = disp.Bounds.Width, disp.Bounds.Height
 	}
-	// 先隐藏自身主窗口，避免把 TOL 窗口截进画面；覆盖层关闭后再恢复。
+	// 隐藏自身主窗口避免把 TOL 截进画面（微信式默认行为）；
+	// 用户可在设置里关闭"截图时隐藏主窗口"，关闭后直接抓屏不隐藏。
 	restoreMain := false
-	if a.mainWin != nil && a.mainWin.IsVisible() && !a.mainWin.IsMinimized() {
+	if a.shotHideMain.Peek() && a.mainWin != nil && a.mainWin.IsVisible() && !a.mainWin.IsMinimized() {
 		a.mainWin.Hide()
 		restoreMain = true
 	}
@@ -874,9 +875,11 @@ func (ed *shotEditor) view() {
 			showSel := ed.hasSel || ed.dragging == 1
 			x1, y1, x2, y2 := ed.selRect()
 			hasArea := showSel && (x2-x1) >= 0.5 && (y2-y1) >= 0.5
-			if !hasArea {
+			// 微信式窗口探测：悬停窗口保持原亮度（不蒙灰），只有窗口外暗化。
+			detectActive := !ed.hasSel && ed.dragging == 0 && ed.detectRect.W > 0
+			if !hasArea && !detectActive {
 				p.Fill(r, dark, 0)
-			} else {
+			} else if hasArea {
 				dx1, dy1 := pos(x1, y1)
 				dx2, dy2 := pos(x2, y2)
 				p.Fill(mgo.Rect{X: r.X, Y: r.Y, W: r.W, H: dy1 - r.Y}, dark, 0)
@@ -915,14 +918,14 @@ func (ed *shotEditor) view() {
 				p.Fill(mgo.Rect{X: hx, Y: r.Y, W: 1, H: r.H}, guide, 0)
 				p.Fill(mgo.Rect{X: r.X, Y: hy, W: r.W, H: 1}, guide, 0)
 			}
-			// 微信式窗口探测高亮：未框选时悬停的应用窗口亮起、其余暗化，边框醒目。
+			// 微信式窗口探测高亮：未框选时悬停的应用窗口亮起（不蒙灰），
+			// 仅窗口外暗化 + 白色边框醒目提示。
 			if !ed.hasSel && ed.dragging == 0 {
 				dr := ed.detectRect
 				if dr.W > 0 {
 					dx1, dy1 := pos(float64(dr.X), float64(dr.Y))
 					dx2, dy2 := pos(float64(dr.X+dr.W), float64(dr.Y+dr.H))
-					// 四块暗化蒙版把窗口区域外遮住（与选区蒙版同色但更浅）。
-					mask := s.RGBA(0, 0, 0, 0.35)
+					mask := s.RGBA(0, 0, 0, 0.5)
 					p.Fill(mgo.Rect{X: r.X, Y: r.Y, W: r.W, H: dy1 - r.Y}, mask, 0)
 					p.Fill(mgo.Rect{X: r.X, Y: dy2, W: r.W, H: r.Y + r.H - dy2}, mask, 0)
 					p.Fill(mgo.Rect{X: r.X, Y: dy1, W: dx1 - r.X, H: dy2 - dy1}, mask, 0)
@@ -1059,13 +1062,13 @@ func (ed *shotEditor) view() {
 				s.BorderWidth(1),
 				s.BorderColor(t.Border),
 				s.Radius(t.Radius),
-				s.Padding(t.Space(0.5), t.Space(1)),
+				s.Padding(t.Space(0.25), t.Space(0.75)),
 				s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.35)}),
 			)
 			bar.Children(func() {
-				// 微信式单行工具栏：全部按钮一行排布，色板与线宽内联，
-				// 钉图 / 贴图在最右侧（微信把"收藏图片"放同一位置）。
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(0.5)), s.Align(s.Center), s.Justify(s.Center), s.Wrap(false)).Children(func() {
+				// 微信式单行工具栏：图标按钮紧排（无间隙，微信视觉），
+				// 分组间用细分隔线；色板 / 线宽内联；钉图 / 贴图在最右侧。
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(0), s.Align(s.Center), s.Justify(s.Center), s.Wrap(false)).Children(func() {
 					mgo.Dynamic(func() {
 						_ = ed.optRev.Get()
 						toolBtn := func(id, icon, label string) {

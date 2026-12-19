@@ -356,6 +356,10 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 			ant.Checkbox(a.trayMin, tr("settings.tray_on_min"), ant.OnChange(func() {
 				_ = platform.StoreSet("tray.min", boolText(a.trayMin.Peek()))
 			}))
+			ant.Checkbox(a.shotHideMain, tr("settings.shot_hide_main"), ant.OnChange(func() {
+				_ = platform.StoreSet("shot.hideMain", boolText(a.shotHideMain.Peek()))
+			}))
+			ant.Paragraph(tr("settings.shot_hide_main_hint"), ant.TextSecondary())
 			ant.Paragraph(tr("settings.tray_hint"), ant.TextSecondary())
 			a.errorAlert(a.trayErr)
 		})

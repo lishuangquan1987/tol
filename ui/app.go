@@ -67,6 +67,7 @@ type App struct {
 	trayErr        *mgo.Signal[string]
 	trayClose      *mgo.Signal[bool] // 关闭窗口时隐藏到托盘
 	trayMin        *mgo.Signal[bool] // 最小化窗口时隐藏到托盘
+	shotHideMain   *mgo.Signal[bool] // 截图时隐藏主窗口（微信默认隐藏；可关闭）
 	tray           *mygo.Tray
 	shotHotkeyAcc  string // 当前选择的截图快捷键（加速键写法），仅 UI 线程读写
 	wakeHotkeyAcc  string
@@ -239,6 +240,21 @@ type App struct {
 	ghHostsErr   *mgo.Signal[string]
 	ghRunning    *mgo.Signal[bool]
 
+	// GitHub 浏览（搜索 → 仓库 → release → 附件）
+	ghQuery      *mgo.Signal[string]
+	ghRepos      []ghx.RepoSummary
+	ghRepoRev    *mgo.Signal[int]
+	ghRelOwner   string // 当前查看 release 的仓库（owner/name）
+	ghReleases   []ghx.Release
+	ghRelRev     *mgo.Signal[int]
+	ghAssetRel   ghx.Release // 当前查看附件的 release
+	ghAssetRev   *mgo.Signal[int]
+	ghBrowseMsg  *mgo.Signal[string] // 浏览区状态（搜索中 / 加载中 / 下载进度）
+	ghBrowseErr  *mgo.Signal[string]
+	ghBrowseErrR error // 仅 UI 线程读写，语言切换后据此重译
+	ghProbes     []ghx.MirrorProbe
+	ghDownloading bool
+
 	// 正则
 	rePattern *mgo.Signal[string]
 	reInput   *mgo.Signal[string]
@@ -397,6 +413,11 @@ func NewApp(version string) *App {
 	if v, ok := platform.StoreGet("tray.min"); ok {
 		trayMinInit = v != "false"
 	}
+	// 截图时隐藏主窗口：默认开启（微信式）；关闭后截图保留主窗口画面。
+	shotHideMainInit := true
+	if v, ok := platform.StoreGet("shot.hideMain"); ok {
+		shotHideMainInit = v != "false"
+	}
 	md5KeyInit := ""
 	if v, ok := platform.StoreGet("md5decrypt.key"); ok {
 		md5KeyInit = v
@@ -431,13 +452,14 @@ func NewApp(version string) *App {
 		recentRev:  mgo.NewSignal(0),
 		navOpen:    mgo.NewSignal(false),
 
-		shotKeySig: mgo.NewSignal(mgo.KeyShortcut{}),
-		wakeKeySig: mgo.NewSignal(mgo.KeyShortcut{}),
-		shotKeyErr: mgo.NewSignal(""),
-		wakeKeyErr: mgo.NewSignal(""),
-		trayErr:    mgo.NewSignal(""),
-		trayClose:  mgo.NewSignal(trayCloseInit),
-		trayMin:    mgo.NewSignal(trayMinInit),
+		shotKeySig:   mgo.NewSignal(mgo.KeyShortcut{}),
+		wakeKeySig:   mgo.NewSignal(mgo.KeyShortcut{}),
+		shotKeyErr:   mgo.NewSignal(""),
+		wakeKeyErr:   mgo.NewSignal(""),
+		trayErr:      mgo.NewSignal(""),
+		trayClose:    mgo.NewSignal(trayCloseInit),
+		trayMin:      mgo.NewSignal(trayMinInit),
+		shotHideMain: mgo.NewSignal(shotHideMainInit),
 
 		homeIn: mgo.NewSignal(""),
 
