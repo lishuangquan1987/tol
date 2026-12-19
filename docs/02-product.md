@@ -84,6 +84,8 @@ JSON 格式化 + jq、转义 / 去转义、Base64 / URL、时间戳、正则测�
 | 文本处理 | DevToys 文本分析器、it-tools List converter、在线字数统计 | 字符 / 不含空白 / 字节 / 行 / 单词 / 汉字 / 阅读时间实时统计；去空行、去重、排序、反转、大小写、全半角、BOM / 换行清理、查找替换；结果可回填继续处理 |
 | 进制转换 | it-tools Integer base converter、DevToys Number base | 2–36 任意进制大整数实时并列（二 / 八 / 十 / 十六 / 三十六进制）；自动识别 0x / 0b / 0o、支持负数与分隔符；错误指出非法字符位置 |
 | 加密工具 | it-tools HMAC / Encrypt-decrypt、CyberChef、DevToys | HMAC-SHA256 / 512 / 1 / MD5 实时输出 HEX 与 Base64；AES-256-GCM 随机 nonce 本地加解密与随机口令，全部本地完成 |
+| MD5 反查 | md5decrypt.net、hashes.com（在线反查库）、DevToys 哈希工具 | 多渠道查询（内置字典 / 有限枚举 + 两个免费在线库）单次点击完成；命中明文先本地重算复核防第三方误报；输入不上传除查询本身以外的内容；Web 端明确降级。故意取舍：本地字典规模小于在线百万级库（离线优先、控制体积），界面写明“MD5 不可逆，仅弱口令可恢复” |
+| GitHub 加速 | dev-sidecar 开发者边车、GitHub520 / ineo6 hosts、gh-proxy、FastGithub | 链接转换免安装零权限即用（覆盖仓库 / raw / release / archive / gist / SSH）；镜像测速自动选最快；hosts 每日更新源一键拉取复制并给出分平台指引；需要完整“打开就顺畅”体验时明确引导到 dev-sidecar / FastGithub 现成方案而非重造轮子。故意取舍：不自动写 hosts、不装证书、不改系统代理（安全红线），网络能力仅桌面端 |
 
 **通用体验底线（所有工具都要过）**：
 

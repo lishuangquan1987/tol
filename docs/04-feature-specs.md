@@ -62,6 +62,34 @@
 
 **当前状态（v0.4.1）**：已实现解码、HS / RS / ES / PS 系列（256 / 384 / 512）验签与签发（公钥支持 PEM 公钥与证书）、生成密钥对（HMAC 共享密钥、RSA 2048、P-256 / P-384 / P-521）；`exp` 以“X 天后过期 / 已过期 X”展示并在结果顶部高亮过期状态，无 `exp` 的 token 显示“无 exp 声明”；未验签时明确提示“签名未校验”；提供表单化编辑 Payload（sub / iss / aud / jti / 附加 JSON / TTL），TTL 自动写入 `iat` 与 `exp`。v0.4.1 起验签区提供显式「验签算法」下拉（生成密钥对时自动同步签发算法），`jwtx.Verify` 要求传入期望算法并校验 header `alg` 完全一致，HMAC 系列拒绝 PEM 公私钥作为密钥以防算法混淆；JWT 令牌 / 签名结果不再写入历史记录，启动读取旧历史时自动过滤并回写清理其中残留的明文 JWT。
 
+### 4.4.1 MD5 反查（v0.5.0）
+
+MD5 在数学上不可逆，不存在一般性求逆算法。本工具提供「弱口令恢复」而非「解密」：界面与文档明确写清这一边界，不夸大能力。
+
+| 深度规格 | 验收标准 |
+| --- | --- |
+| 本地反查：内置约 300 条常见口令字典 + 有界枚举（纯数字 ≤8 位 / 小写字母 ≤6 位 / 数字+小写 ≤5 位），候选预算硬上限 4×10⁸ | `123456` / `password` / `12345678` 秒级命中；9 位数与 7 位小写明确提示超出范围而不是长时间卡死 |
+| 在线反查（桌面专属）：nitrxgen.net（无 key）与 md5decrypt.net（免费 key，100 次/月）双渠道，单渠道 5 秒超时、失败跳下一家；**命中明文先本地重算 MD5 复核再展示** | Web 端置灰并提示“需桌面端”；渠道返回错误明文被复核丢弃；全部失败提示“收录有限不代表不存在” |
+| 多模式并行：字典 / 纯数字 / 小写 / 数字+小写复选，命中即停 | 勾选多模式后自动依次尝试 |
+| CLI：`tol hash crack -h <md5> [-mode ...] [-max N] [-online]` | `tol hash crack -mode digits 25d55ad283aa400af464c76d713c07ad` 输出 `12345678` |
+
+依赖：纯标准库 `crypto/md5` / `net/http`；不内置任何硬编码 API key。
+
+## 4.4.2 GitHub 加速（v0.5.0，工具 ID `github`）
+
+四卡片布局，链接转换完全离线，网络能力桌面专属：
+
+| 卡片 | 深度规格 | 验收标准 |
+| --- | --- | --- |
+| ① 链接转换 | 识别 `github.com` 仓库 / blob / tree、`raw.githubusercontent.com`、gist（页面与 raw）、`codeload`（archive）、`/releases/download/` 附件、`git@github.com:` SSH、`.git` clone 与 `owner/repo` 简写；生成 gh-proxy 系镜像（ghfast.top / gh-proxy.com / ghproxy.net / hub.gitmirror.com）完整 URL + clone 命令 + `git config insteadOf` 片段（含恢复直连）；支持自定义镜像前缀 | 粘贴 release 附件地址一键得到 4 个镜像下载地址；SSH 地址自动转 https 并提示 |
+| ② 镜像测速 | 桌面端并发 HEAD 请求（3 秒超时）按延迟排序，标出最快镜像；Web 端降级提示 | 镜像失效时显示“失败”而非卡死 |
+| ③ hosts 加速 | 拉取 GitHub520（每日更新，30k+ star）与 ineo6/hosts（每日更新）hosts 内容（经镜像 URL 包装，避免拉取源本身打不开；多源回退，5 秒超时）；只保留 GitHub 相关系目；展示 + 复制 + 三平台 hosts 文件路径与刷新 DNS 指引；**绝不自动写系统文件** | 断网时明确报错；Windows 指引含 `ipconfig /flushdns` |
+| ④ 深度加速指引 | 推荐成熟独立开源方案：dev-sidecar 开发者边车（25.5k star，本地代理覆盖 GitHub/npm/StackOverflow，2026-12 仍活跃）与 FastGithub 社区维护版；说明其需安装与系统代理 / 证书配置，附官方仓库地址 | 需要完整“打开就顺畅”体验的用户有明确去处；TOL 保持零权限零安装 |
+
+CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`。首页粘贴 GitHub 链接时自动追加“去 GitHub 加速”动作。镜像站会随时间失效：测速卡验证可用性、自定义前缀兜底，清单集中在 `ghx.Mirrors()` 便于维护。
+
+依赖：`internal/tools/ghx` 纯函数（不碰网络）；网络请求在 `ui/gh_desktop.go`（`//go:build !js`）与 `internal/platform`。
+
 依赖候选：`crypto/*`、`golang.org/x/crypto/bcrypt`、`github.com/golang-jwt/jwt/v5`。
 
 ## 4.5 正则
