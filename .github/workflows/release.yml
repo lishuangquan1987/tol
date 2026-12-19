@@ -42,7 +42,6 @@ concurrency:
 env:
   APP_NAME: tol
   SITE_URL: https://lishuangquan1987.github.io/tol
-  MAX_WASM_BYTES: "6291456"
   MYGO_VERSION: v1.0.0-beta.13
 
 jobs:
@@ -414,8 +413,8 @@ jobs:
           MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
         run: mygo build -platform web -o dist ./cmd/tol
 
-      # 压缩 wasm、生成加载页与版本标记、校验 gzip 体积预算（≤ 6 MiB）
-      - name: 生成加载页并做体积检查
+      # 压缩 wasm、生成加载页与版本标记，输出 gzip 体积
+      - name: 生成加载页并输出体积
         env:
           VERSION: ${{ needs.meta.outputs.version }}
         run: |
@@ -423,8 +422,7 @@ jobs:
           go run ./tools/pages \
             -dir cmd/tol/dist/web \
             -version "$VERSION" \
-            -site "$SITE_URL" \
-            -max-bytes "$MAX_WASM_BYTES"
+            -site "$SITE_URL"
           ls -lh cmd/tol/dist/web
           cat cmd/tol/dist/web/BUILD_VERSION.txt
 

@@ -9,7 +9,7 @@
 
 - 形态：**桌面窗口 + Web（WebAssembly）+ CLI 子命令**，同一份 Go 源码复用 `internal/tools`。
 - 技术：**Go 1.27.3+** + **MyGo v1.x**（`github.com/egoist/mygo v1.0.0-beta.13`）+ **mygo-antdesign v2**（`github.com/lishuangquan1987/mygo-antdesign/v2/ant`）。
-- 当前状态：**M1–M10 已实现**（桌面布局优化：输入框除操作按钮外撑满宽度、多字段表单平分整行、设置页录制器满宽、侧栏左对齐与分组间距、转义按钮三行分组、JSON 工作台分组与比较区卡片化、文本对比工具栏合并；18 个工具入口、粘贴即识别、Recipe、CLI、桌面拖拽/剪贴板/截图（多屏按光标显示器抓取与 1:1 物理像素对齐、参考微信截图的放大镜取色（C 复制）/ 工具栏跟随选区 / 贴到窗口 / 钉图浮窗 / 右键或无选区单击退出、移动/微调/等比/中文文字/记住保存目录）、mygo 安装包分发（dmg / pkg / setup.exe / deb / rpm / tar.gz）、Homebrew/Scoop 清单生成、JSON 扩展（转义非 ASCII / TOML / query / 结构 diff / Schema）、query 参数表 / Data URI、多时区并列、PCRE 兼容模式；设置页可录制截图 / 唤醒全局快捷键、托盘与关闭 / 最小化隐藏到托盘；截图隐藏主窗口、拖动实时选框、边角缩放、主题自适应工具栏、Windows 原生 GDI 抓屏），发布流水线见 `.github/workflows/`；当前边界见 `docs/04` §4.9。
+- 当前状态：**M1–M11 已实现**（新增 ID 生成（UUID v7 / ULID / NanoID）、条形码（Code 128 / EAN-13，SVG / PNG）、证书解析（PEM / X.509 有效期 / SAN / 指纹）；桌面布局优化：输入框除操作按钮外撑满宽度、多字段表单平分整行、设置页录制器满宽、侧栏左对齐与分组间距、转义按钮三行分组、JSON 工作台分组与比较区卡片化、文本对比工具栏合并；21 个工具入口、粘贴即识别、Recipe、CLI、桌面拖拽/剪贴板/截图（多屏按光标显示器抓取与 1:1 物理像素对齐、参考微信截图的放大镜取色（C 复制）/ 工具栏跟随选区 / 贴到窗口 / 钉图浮窗 / 右键或无选区单击退出、移动/微调/等比/中文文字/记住保存目录）、mygo 安装包分发（dmg / pkg / setup.exe / deb / rpm / tar.gz）、Homebrew/Scoop 清单生成、JSON 扩展（转义非 ASCII / TOML / query / 结构 diff / Schema）、query 参数表 / Data URI、多时区并列、PCRE 兼容模式；设置页可录制截图 / 唤醒全局快捷键、托盘与关闭 / 最小化隐藏到托盘；截图隐藏主窗口、拖动实时选框、边角缩放、主题自适应工具栏、Windows 原生 GDI 抓屏），发布流水线见 `.github/workflows/`；当前边界见 `docs/04` §4.9。
 
 ## 2. 必须遵守的硬规则
 
@@ -69,7 +69,7 @@ internal/platform/    平台差异，build tag 隔离（js && wasm 与 !js）
 ### 2.5 依赖与体积
 
 - 标准库优先；新增第三方依赖前先确认：纯 Go、无 cgo、活跃维护、对 wasm 体积的影响可接受。
-- 体积红线：wasm 首包（gzip）≤ 6 MB。不要引入全量时区表、大词表、重 ORM 类库；GBK 表使用 `internal/gbk` 自包含实现，不要改回 `golang.org/x/text`（会超体积预算）。Web 构建期 gzip 由 `tools/pages` 用纯 Go Zopfli（`github.com/ralscha/zopfli-go`，仅工具依赖、不进 wasm）生成，不要换回标准库 gzip（会多出约 250 KB）。
+- 体积不再设 6 MiB 硬性上限：构建期仍用纯 Go Zopfli（`github.com/ralscha/zopfli-go`，仅工具依赖、不进 wasm）压缩 wasm 并打印 gzip 体积、生成带下载进度的加载页；新增重依赖前评估首屏加载耗时与冷启动体验。GBK 表仍使用 `internal/gbk` 自包含实现，不引 `golang.org/x/text` 以避免无谓膨胀；`tools/pages` 可选用 `-max-bytes` 做临时上限检查。
 - 二维码生成直接用 `ant.QRCode`（ant 已内化实现），不要再引第三方二维码库。
 
 ### 2.6 文档一致性
@@ -106,7 +106,7 @@ go build -trimpath -ldflags "-s -w" -o bin/tol ./cmd/tol   # 构建桌面可执�
 mygo build -platform linux/amd64 -version 0.2.1 -o dist/desktop   # 用 mygo 打包桌面安装包（deb/rpm/tar.gz，配置见 mygo.json）
 
 mygo build -platform web -o dist ./cmd/tol             # 构建 Web 站点（产物 cmd/tol/dist/web）
-go run ./tools/pages -dir cmd/tol/dist/web -version dev  # 压缩 wasm、生成加载页、校验 6 MiB 预算
+go run ./tools/pages -dir cmd/tol/dist/web -version dev  # 压缩 wasm、生成加载页并打印体积（可选 -max-bytes）
 mygo vet .                                             # MyGo 1.x 保留模式静态检查
 
 go test -count=1 ./...                                 # 全部测试

@@ -16,6 +16,8 @@ import (
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/registry"
+	"github.com/lishuangquan1987/tol/internal/tools/barcodex"
+	"github.com/lishuangquan1987/tol/internal/tools/idgen"
 	"github.com/lishuangquan1987/tol/internal/tools/recipe"
 )
 
@@ -285,6 +287,29 @@ type App struct {
 	shotErr *mgo.Signal[string]
 	shotMsg *mgo.Signal[string]
 
+	// ID 生成
+	idKind   *mgo.Signal[string]
+	idCount  *mgo.Signal[float64]
+	idLength *mgo.Signal[float64]
+	idOut    *mgo.Signal[string]
+	idErr    *mgo.Signal[string]
+
+	// 条形码
+	barcodeIn     *mgo.Signal[string]
+	barcodeSym    *mgo.Signal[string]
+	barcodeModule *mgo.Signal[float64]
+	barcodeHeight *mgo.Signal[float64]
+	barcodeOut    *mgo.Signal[string]
+	barcodeErr    *mgo.Signal[string]
+	barcodePNG    []byte
+	barcodePNGSig *mgo.Signal[int]
+	barcodeMsg    *mgo.Signal[string]
+
+	// 证书解析
+	certIn  *mgo.Signal[string]
+	certOut *mgo.Signal[string]
+	certErr *mgo.Signal[string]
+
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
 	lastJSONOp  string
 	lastEscOp   string
@@ -451,6 +476,25 @@ func NewApp(version string) *App {
 		pwScore: mgo.NewSignal(""),
 		pwErr:   mgo.NewSignal(""),
 
+		idKind:   mgo.NewSignal(string(idgen.ULID)),
+		idCount:  mgo.NewSignal(float64(5)),
+		idLength: mgo.NewSignal(float64(idgen.DefaultNanoLen)),
+		idOut:    mgo.NewSignal(""),
+		idErr:    mgo.NewSignal(""),
+
+		barcodeIn:     mgo.NewSignal(""),
+		barcodeSym:    mgo.NewSignal(string(barcodex.Code128)),
+		barcodeModule: mgo.NewSignal(float64(2)),
+		barcodeHeight: mgo.NewSignal(float64(80)),
+		barcodeOut:    mgo.NewSignal(""),
+		barcodeErr:    mgo.NewSignal(""),
+		barcodePNGSig: mgo.NewSignal(0),
+		barcodeMsg:    mgo.NewSignal(""),
+
+		certIn:  mgo.NewSignal(""),
+		certOut: mgo.NewSignal(""),
+		certErr: mgo.NewSignal(""),
+
 		rePattern: mgo.NewSignal(""),
 		reInput:   mgo.NewSignal(""),
 		reRepl:    mgo.NewSignal(""),
@@ -511,6 +555,7 @@ func NewApp(version string) *App {
 	a.history = loadHistory()
 	a.historyRev.Set(1)
 	a.initRecipe()
+	a.runID()
 	return a
 }
 
@@ -659,6 +704,15 @@ func (a *App) refreshOutputs() {
 	if a.pwOut.Peek() != "" || a.pwScore.Peek() != "" || a.pwErr.Peek() != "" {
 		a.runPassword()
 	}
+	if a.idErr.Peek() != "" {
+		a.runID()
+	}
+	if a.barcodeOut.Peek() != "" || a.barcodeErr.Peek() != "" {
+		a.renderBarcode(false)
+	}
+	if a.certOut.Peek() != "" || a.certErr.Peek() != "" {
+		a.runCert(false)
+	}
 	if a.reOut.Peek() != "" || a.reErr.Peek() != "" {
 		if a.lastRegex == "" {
 			a.lastRegex = "find"
@@ -713,6 +767,9 @@ var toolKeywords = map[string]string{
 	"jwt":     "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
 	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
 	"hash":    "hash md5 sha 哈希 uuid password 密码 随机 强度 haxi mima",
+	"id":      "id uuid ulid nanoid 标识 唯一 随机 生成 uuidv7 biaozhi shengcheng",
+	"barcode": "barcode 条形码 条码 code128 ean13 ean-13 商品码 扫码 tiaoxingma tiaoma",
+	"cert":    "cert certificate x509 pem 证书 指纹 有效期 到期 san 域名 tls ssl zhengshu",
 	"recipe":  "recipe pipeline 流水线 配方 串联 链 chain workflow liushuixian peifang",
 	"mock":    "mock fake data 假数据 测试数据 姓名 手机号 身份证 邮箱 random faker jiashuju ceshi",
 	"compose": "docker compose dockerfile docker run 容器 container yaml rongqi",
@@ -784,6 +841,12 @@ func (a *App) page(id string) {
 		a.timePage()
 	case "hash":
 		a.hashPage()
+	case "id":
+		a.idPage()
+	case "barcode":
+		a.barcodePage()
+	case "cert":
+		a.certPage()
 	case "regex":
 		a.regexPage()
 	case "diff":
@@ -830,6 +893,10 @@ func (a *App) openWith(toolID, text string) {
 		a.timeIn.Set(text)
 	case "hash":
 		a.hashIn.Set(text)
+	case "barcode":
+		a.barcodeIn.Set(text)
+	case "cert":
+		a.certIn.Set(text)
 	case "regex":
 		a.reInput.Set(text)
 	case "diff":

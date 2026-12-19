@@ -12,7 +12,7 @@
 <script>
 // 尽早开始获取 wasm：不用等下面的样式解析和 wasm_exec.js 下载，少一个 RTT。
 // 网络请求立刻发出，同时并行查 Cache Storage（按 hash 文件名缓存，重复访问
-// 不再重新下载 6 MB）；命中缓存时中止网络请求，未命中则把响应副本写入缓存。
+// 不再重新下载整包）；命中缓存时中止网络请求，未命中则把响应副本写入缓存。
 window.__tolWasm = (async () => {
   const url = "{{WASM_GZ}}";
   const abs = new URL(url, location.href).href;

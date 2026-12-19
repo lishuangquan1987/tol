@@ -123,6 +123,15 @@
 - [x] 补齐空状态与结果复制：首页“多视角”每个结果块增加独立复制按钮（复制完整内容 + “已复制”提示）；首页与 URL/CIDR 页增加“填入示例”按钮（填入后自动识别 / 计算）；Web `StoreSet` 捕获 localStorage 配额或隐私模式异常并返回错误
 - [x] 验证：单测覆盖就地输入框重开落字 / 切工具落字 / 位置夹取 / 历史截断；Xvfb 实测文字输入自动聚焦、未回车草稿在复制 / Esc 取消 / 重开时的行为、复制“已复制”提示、剪贴板 PNG 校验、首页多视角复制按钮与 URL/CIDR 示例按钮；Web wasm gzip 6,289,603 字节（约 6.00 MB）≤ 6 MiB；六端交叉编译通过；文档同步、`mygo.json` 版本升至 v0.3.2
 
+## M12 解除 wasm 体积上限并扩展生成 / 解析工具（已完成）
+
+- [x] 解除 wasm 6 MiB 硬性上限：移除 CI / Release 的 `-max-bytes 6291456` 门禁，`tools/pages` 仍用 Zopfli 压缩并输出 gzip 体积（保留可选 `-max-bytes` 手动限制）；同步 `AGENTS.md`、`README.md`、`docs/02`、`docs/03`、`docs/04` 描述
+- [x] 新工具 ID 生成（`internal/tools/idgen`）：UUID v7（RFC 9562 时间戳 / 版本 / 变体）、ULID（26 位 Crockford Base32 时间有序）、NanoID（默认 21 位 URL 安全字母表、拒绝采样、长度 1–128）；批量 1–100，参数改动即时刷新；单测覆盖格式、时间戳、唯一性与非法参数 / 随机源不足
+- [x] 新工具条形码（`internal/tools/barcodex`）：Code 128 自动 B/C 切换 + mod 103 校验，EAN-13 校验位自动补齐 / 校验与首位 L/G 排列；SVG 源码复制 + PNG 预览（可放大）+ 保存 PNG / SVG；单测覆盖图案表、编码公式、错误输入与 SVG / PNG 尺寸像素
+- [x] 新工具证书解析（`internal/tools/certx`）：PEM 证书链（忽略私钥块、兼容 DER），展示主题 / 颁发者 / 序列号 / 有效期状态 / SAN / 公钥与签名算法 / CA / 自签名 / SHA-1 与 SHA-256 指纹；内置 2124 年到期 ECDSA 示例证书；单测覆盖字段、链、错误与状态边界，新增 `ui/cert_test.go` 验证双语报告
+- [x] 接入：注册表新增 3 个工具（共 21 个入口，分组：ID / 条形码在“哈希与生成”，证书在“开发与运维”）、命令面板中英文关键词、历史记录重新打开、语言切换重算、桌面与移动端布局、中英文文案与错误 key 全部补齐
+- [x] 验证：`gofmt -l .` 为空、`go vet ./...`、`go test ./...`、`mygo vet .` 全绿；六端交叉编译通过；Web wasm gzip 6,333,790 字节（约 6.04 MB，已解除 6 MiB 上限）；Xvfb 桌面实测（ID 生成切换 NanoID 自动刷新、条形码 Code 128 示例预览、EAN-13 校验报错与自动补位、证书示例解析、中英文切换）与 Playwright 390×844 手机视口实测三页单栏无溢出（scrollWidth=390）且示例按钮可用；文档同步、`mygo.json` 版本升至 v0.3.3
+
 ## 每个里程碑的 DoD（完成定义）
 
 1. `gofmt -l .` 为空，`go vet ./...`、`mygo vet .` 零告警

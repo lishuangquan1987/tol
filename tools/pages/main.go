@@ -1,11 +1,11 @@
 // Command pages 把 mygo build -platform web 的产物整理成可部署的静态站点：
 // gzip 压缩 wasm、按模板生成带进度的加载页（index.html）、写版本标记与 .nojekyll，
-// 并在 wasm gzip 体积超过预算时返回非零退出码。
+// 并在显式传入 -max-bytes 且体积超限时返回非零退出码（默认不限制）。
 //
 // 用法：
 //
 //	go run ./tools/pages -dir cmd/tol/dist/web -version 0.1.0 \
-//	    -site https://lishuangquan1987.github.io/tol -max-bytes 6291456
+//	    -site https://lishuangquan1987.github.io/tol
 package main
 
 import (

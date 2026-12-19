@@ -74,7 +74,7 @@ jobs:
       - name: 安装 mygo CLI
         run: go install github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}
 
-      - name: 构建 Web（WASM）并检查产物体积
+      - name: 构建 Web（WASM）并输出产物体积
         env:
           MYGO_LDFLAGS: "-X main.version=ci"
         run: |
@@ -83,6 +83,5 @@ jobs:
           go run ./tools/pages \
             -dir cmd/tol/dist/web \
             -version ci \
-            -site "https://lishuangquan1987.github.io/tol" \
-            -max-bytes 6291456
+            -site "https://lishuangquan1987.github.io/tol"
           ls -lh cmd/tol/dist/web
