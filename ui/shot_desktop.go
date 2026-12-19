@@ -54,7 +54,9 @@ type shotEditor struct {
 	anns        []shotx.Annotation
 	redo        []shotx.Annotation
 	active      *shotx.Annotation
-	dragging    int // 0 无 / 1 框选 / 2 标注 / 3 移动选区 / 4 调整选区大小
+	dragging    int        // 0 无 / 1 框选 / 2 标注 / 3 移动选区 / 4 调整选区大小 / 5 拖动标注
+	annDragIdx  int        // dragging=5 时被拖动的标注索引
+	annDragFrom [2]float64 // 拖动起始点（换算按下时标注原坐标基准）
 	moveFrom    [4]float64
 	dragX       float64
 	dragY       float64
@@ -664,6 +666,61 @@ func resizeCursor(mode string) s.CursorShape {
 	return s.CursorCrosshair
 }
 
+// annotationBounds 估算标注的包围盒（源图像像素坐标），用于命中检测与拖动。
+// text / number 无第二端点，按字号与内容估算；pen 取轨迹包围盒。
+func (ed *shotEditor) annotationBounds(an *shotx.Annotation) (float64, float64, float64, float64) {
+	switch an.Tool {
+	case "text":
+		size := shotx.TextFontSize(an.Width)
+		// 渲染宽度估算：CJK 占 1 个字号宽，其余按 0.6。
+		w := 0.0
+		for _, r := range an.Text {
+			if r > 0x2E80 { // CJK 及以上区段
+				w += size
+			} else {
+				w += size * 0.6
+			}
+		}
+		return an.X1, an.Y1, an.X1 + w + size*0.3, an.Y1 + size*1.2
+	case "number":
+		r := math.Max(10, an.Width*4)
+		return an.X1 - r, an.Y1 - r, an.X1 + r, an.Y1 + r
+	case "pen":
+		if len(an.Points) == 0 {
+			return an.X1, an.Y1, an.X1, an.Y1
+		}
+		x1, y1 := an.Points[0][0], an.Points[0][1]
+		x2, y2 := x1, y1
+		for _, p := range an.Points {
+			x1 = math.Min(x1, p[0])
+			y1 = math.Min(y1, p[1])
+			x2 = math.Max(x2, p[0])
+			y2 = math.Max(y2, p[1])
+		}
+		return x1, y1, x2, y2
+	default: // rect / ellipse / arrow / mosaic
+		return math.Min(an.X1, an.X2), math.Min(an.Y1, an.Y2),
+			math.Max(an.X1, an.X2), math.Max(an.Y1, an.Y2)
+	}
+}
+
+// annotationAt 返回命中的标注索引（后画的优先，倒序遍历），未命中返回 -1。
+// 命中容差 8 物理像素 + 线宽。
+func (ed *shotEditor) annotationAt(x, y float64) int {
+	tol := math.Max(8, 8*ed.scaleX)
+	for i := len(ed.anns) - 1; i >= 0; i-- {
+		an := &ed.anns[i]
+		bx1, by1, bx2, by2 := ed.annotationBounds(an)
+		w := math.Max(an.Width, 3)
+		hx1, hy1 := bx1-tol-w, by1-tol-w
+		hx2, hy2 := bx2+tol+w, by2+tol+w
+		if x >= hx1 && x <= hx2 && y >= hy1 && y <= hy2 {
+			return i
+		}
+	}
+	return -1
+}
+
 // resizeModeAt 命中选区边缘 / 角点时返回缩放方向（n/s/e/w/ne/nw/se/sw），否则返回空串。
 func (ed *shotEditor) resizeModeAt(x, y float64) string {
 	if !ed.hasSel {
@@ -730,6 +787,17 @@ func (ed *shotEditor) press(x, y float64, clicks int) {
 		return
 	}
 	if ed.hasSel {
+		// 微信式层级：已画标注在上层，命中标注优先于选区缩放边缘（标注
+		// 常贴着选区边画，若边缘优先将永远拖不到标注）。
+		if ed.tool == "select" {
+			if idx := ed.annotationAt(x, y); idx >= 0 {
+				ed.dragging = 5
+				ed.annDragIdx = idx
+				ed.annDragFrom = [2]float64{x, y}
+				ed.redraw()
+				return
+			}
+		}
 		if mode := ed.resizeModeAt(x, y); mode != "" {
 			ed.dragging = 4
 			ed.resizeMode = mode
@@ -844,11 +912,35 @@ func (ed *shotEditor) move(x, y float64, shift bool) {
 			ed.applyResize(x, y)
 		}
 		ed.redraw()
+	case 5:
+		// 拖动已画的标注：整体平移（dx,dy 加到所有坐标字段）。
+		if ed.annDragIdx < 0 || ed.annDragIdx >= len(ed.anns) {
+			return
+		}
+		dx, dy := x-ed.annDragFrom[0], y-ed.annDragFrom[1]
+		if dx == 0 && dy == 0 {
+			return
+		}
+		ed.annDragFrom = [2]float64{x, y}
+		an := &ed.anns[ed.annDragIdx]
+		an.X1 += dx
+		an.Y1 += dy
+		an.X2 += dx
+		an.Y2 += dy
+		for i := range an.Points {
+			an.Points[i][0] += dx
+			an.Points[i][1] += dy
+		}
+		ed.redraw()
 	}
 }
 
 func (ed *shotEditor) release(x, y float64, shift bool) {
 	switch ed.dragging {
+	case 5:
+		// 拖动标注结束：无收尾动作（坐标已随 move 增量更新）。
+		ed.dragging = 0
+		ed.annDragIdx = -1
 	case 1:
 		if shift {
 			ax, ay := ed.sel[0], ed.sel[1]

@@ -33,6 +33,8 @@ func newTestShotEditor(w, h, dispW, dispH int) *shotEditor {
 		text:        mgo.NewSignal("TOL"),
 		textEditing: mgo.NewSignal(false),
 		editRev:     mgo.NewSignal(0),
+		cursorSig:   mgo.NewSignal(s.CursorCrosshair),
+		hoverSig:    mgo.NewSignal([2]float64{-1, -1}),
 		hoverX:      -1,
 		hoverY:      -1,
 	}
@@ -452,5 +454,58 @@ func TestShotResizeCursor(t *testing.T) {
 	ed.updateCursor(10, 10) // 选区外
 	if got := ed.cursorSig.Get(); got != s.CursorCrosshair {
 		t.Fatalf("cursor outside sel = %v, want Crosshair", got)
+	}
+}
+
+func TestShotDragAnnotation(t *testing.T) {
+	ed := newTestShotEditor(300, 200, 300, 200)
+	ed.press(10, 10, 1)
+	ed.move(240, 160, false)
+	ed.release(240, 160, false)
+	// 框选内画一个矩形标注
+	ed.tool = "rect"
+	ed.press(60, 60, 1)
+	ed.move(120, 100, false)
+	ed.release(120, 100, false)
+	if len(ed.anns) != 1 {
+		t.Fatalf("rect ann missing, anns=%d", len(ed.anns))
+	}
+	// 平移工具下按住标注拖动：位置整体偏移 (+40, +30)
+	ed.tool = "select"
+	ed.press(90, 80, 1) // 命中矩形标注内部
+	if ed.dragging != 5 {
+		t.Fatalf("dragging = %d, want 5 (annotation drag)", ed.dragging)
+	}
+	ed.move(130, 110, false)
+	ed.release(130, 110, false)
+	an := ed.anns[0]
+	if an.X1 != 100 || an.Y1 != 90 || an.X2 != 160 || an.Y2 != 130 {
+		t.Fatalf("dragged ann = %v,%v,%v,%v", an.X1, an.Y1, an.X2, an.Y2)
+	}
+	// 文字标注同样可拖动
+	ed.tool = "text"
+	ed.press(200, 150, 1)
+	ed.text.Set("文字")
+	ed.commitText()
+	if len(ed.anns) != 2 {
+		t.Fatalf("text ann missing, anns=%d", len(ed.anns))
+	}
+	ed.tool = "select" // 拖动需在平移工具下
+	if idx := ed.annotationAt(210, 160); idx != 1 {
+		t.Fatalf("annotationAt(210,160) = %d, want 1", idx)
+	}
+	ed.press(210, 160, 1) // 命中文字包围盒
+	if ed.dragging != 5 {
+		t.Fatalf("text drag: dragging = %d, want 5", ed.dragging)
+	}
+	ed.move(240, 180, false)
+	ed.release(240, 180, false)
+	txt := ed.anns[1]
+	if txt.X1 != 230 || txt.Y1 != 170 {
+		t.Fatalf("dragged text = %v,%v", txt.X1, txt.Y1)
+	}
+	// 拖动后撤销可回退整个拖动？拖动不进撤销栈（微信行为：拖动是直接操作）——验证标注仍在
+	if len(ed.anns) != 2 {
+		t.Fatalf("anns should remain, anns=%d", len(ed.anns))
 	}
 }
