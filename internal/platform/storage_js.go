@@ -28,9 +28,13 @@ func StoreGet(key string) (v string, ok bool) {
 	return item.String(), true
 }
 
-// StoreSet 把字符串值写入浏览器 localStorage。
-func StoreSet(key, value string) error {
-	defer func() { _ = recover() }()
+// StoreSet 把字符串值写入浏览器 localStorage；配额已满或隐私模式拒绝时返回错误。
+func StoreSet(key, value string) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("localStorage write failed")
+		}
+	}()
 	ls := localStorage()
 	if ls.IsUndefined() || ls.IsNull() {
 		return ErrUnsupported

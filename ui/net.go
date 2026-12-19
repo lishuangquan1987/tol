@@ -28,6 +28,10 @@ func (a *App) netPage() {
 					ant.AriaLabel(tr("net.url_aria")))
 			}, func() {
 				ant.Button(tr("net.url_run"), ant.Primary(), ant.OnClick(a.runURL))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.urlIn.Set(tr("net.url_sample"))
+					a.runURL()
+				}))
 			})
 			a.errorAlert(a.urlErr)
 			a.resultCard(tr("net.url_result"), a.urlOut)
@@ -40,6 +44,10 @@ func (a *App) netPage() {
 					ant.AriaLabel(tr("net.cidr_aria")))
 			}, func() {
 				ant.Button(tr("net.cidr_run"), ant.Primary(), ant.OnClick(a.runCIDR))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.cidrIn.Set(tr("net.cidr_sample"))
+					a.runCIDR()
+				}))
 			})
 			a.errorAlert(a.cidrErr)
 			a.resultCard(tr("net.cidr_result"), a.cidrOut)

@@ -37,6 +37,10 @@ func (a *App) homePage() {
 			ant.TextAreaRows(8),
 			ant.AriaLabel(tr("home.aria")))
 
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.homeIn.Set(sampleJSON) }))
+		})
+
 		mgo.Dynamic(func() {
 			text := a.homeIn.Get()
 			res := detect.Detect(text)
@@ -65,7 +69,13 @@ func (a *App) homePage() {
 			}
 			ant.Card(tr("home.views_title"), func() {
 				for _, v := range a.homeViews(text, lang) {
-					ant.Paragraph(v.Name, ant.TextStrong())
+					v := v
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						ant.Paragraph(v.Name, ant.TextStrong())
+						ant.Button(tr("common.copy"), ant.Size(ant.Small), ant.ButtonText(),
+							ant.AriaLabel(tr("common.copy")+" "+v.Name),
+							ant.OnClick(func() { a.copyText(v.Body) }))
+					})
 					a.codeBlock(a.clip(v.Body))
 				}
 			})

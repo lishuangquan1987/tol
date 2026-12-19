@@ -514,6 +514,8 @@ var extraZh = map[string]string{
 	"cli.qr_usage":      "用法：tol qr [encode <内容>|decode <图片文件>|template <wifi|vcard|sms|geo|email|tel> ...] [-o 输出]",
 	"cli.recipe_usage":  "用法：tol recipe <share-string> [-i 文件]",
 	"cli.missing_tpl":   "模板缺少参数：%s",
+	"net.url_sample":    "https://user:pass@example.com:8080/api/v1/users?page=2&q=tol%20demo#top",
+	"net.cidr_sample":   "192.168.1.10/24",
 }
 
 var extraEn = map[string]string{
@@ -1029,6 +1031,8 @@ var extraEn = map[string]string{
 	"cli.qr_usage":      "Usage: tol qr [encode <content>|decode <image file>|template <wifi|vcard|sms|geo|email|tel> ...] [-o out]",
 	"cli.recipe_usage":  "Usage: tol recipe <share-string> [-i file]",
 	"cli.missing_tpl":   "Template is missing a field: %s",
+	"net.url_sample":    "https://user:pass@example.com:8080/api/v1/users?page=2&q=tol%20demo#top",
+	"net.cidr_sample":   "192.168.1.10/24",
 }
 
 func init() {
