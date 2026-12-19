@@ -157,7 +157,10 @@ func (a *App) downloadViaMirrors(asset ghx.Asset, fallbacks []string, outPath st
 		err    error
 	}
 	ch := make(chan outcome, len(fallbacks))
-	client := &http.Client{Timeout: ghMirrorTimeout}
+	// 禁用 client 总超时：Timeout 覆盖整个响应体读取，大文件会被中途掐断。
+	// 响应头等待用 ghOpenStream 内的 per-request context 超时控制；
+	// 连接是否可用由 ctx（调用方取消）与传输自身控制。
+	client := &http.Client{}
 	// 竞速阶段：每个镜像只等到「响应头 200 + 开始流式读取」，谁先到谁赢
 	for _, base := range fallbacks {
 		go func(base string) {
@@ -206,21 +209,41 @@ type ghAssetStream struct {
 // Close 关闭流。
 func (s *ghAssetStream) Close() { s.Body.Close() }
 
-// ghOpenStream 发起下载请求并确认 200；非 2xx / 网络错误都视为该镜像出局。
+// ghOpenStream 发起下载请求并确认 200。响应头等待有独立超时（防止死镜像
+// 挂住竞速）；**响应体读取不受该超时限制**——此前用 WithTimeout + defer
+// cancel 会在返回后取消 context，把胜出流的响应体读取一起掐断，导致
+// 大文件下载必然失败。现改为 timer 竞速：超时只是放弃该镜像，已就绪的
+// 响应体只受外层 ctx 与传输错误控制。
 func ghOpenStream(ctx context.Context, client *http.Client, url string) (*ghAssetStream, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
+	type headRes struct {
+		resp *http.Response
+		err  error
 	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("status %d", resp.StatusCode)
+	ch := make(chan headRes, 1)
+	go func() {
+		resp, derr := client.Do(req)
+		ch <- headRes{resp: resp, err: derr}
+	}()
+	timer := time.NewTimer(ghMirrorTimeout)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		// 响应头超时：放弃该镜像（在途连接由 client 内部回收）。
+		return nil, fmt.Errorf("response header timeout")
+	case res := <-ch:
+		if res.err != nil {
+			return nil, res.err
+		}
+		if res.resp.StatusCode != http.StatusOK {
+			res.resp.Body.Close()
+			return nil, fmt.Errorf("status %d", res.resp.StatusCode)
+		}
+		return &ghAssetStream{Body: res.resp.Body}, nil
 	}
-	return &ghAssetStream{Body: resp.Body}, nil
 }
 
 // ghWriteStream 把胜出流写到临时文件并原子改名；progress 按已写字节百分比回调。

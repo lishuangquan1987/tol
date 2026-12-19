@@ -254,15 +254,16 @@ func (a *App) ghRepoNodeView(ni int) {
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	node := &a.ghTree[ni]
 
-	// 头部即折叠按钮：箭头图标 + star 数（Tag）+ 仓库名，整行可点；
+	// 头部即折叠按钮：箭头/加载圈 + star 数（Tag）+ 仓库名，整行可点；
 	// 已加载过时右侧给刷新图标按钮。
 	uiButtonBaseRow(func() {
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Padding(t.Space(1), t.Space(2))).Children(func() {
-			if node.Loading {
-				ant.Icon(ant.IconLoading, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.Accent))
-			} else if node.Expanded {
+			switch {
+			case node.Loading:
+				ant.Spinner() // 转圈指示器（自带动画）
+			case node.Expanded:
 				ant.Icon(ant.Down, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.TextMuted))
-			} else {
+			default:
 				ant.Icon(ant.Right, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.TextMuted))
 			}
 			ant.Tag(fmt.Sprintf("★ %s", humanStars(node.Repo.Stars)))
@@ -283,7 +284,7 @@ func (a *App) ghRepoNodeView(ni int) {
 	}
 	if node.Loading && node.Expanded {
 		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
-			ant.Paragraph(tr("gh.loading_releases", node.Repo.FullName), ant.TextSecondary())
+			ant.Spinner(ant.SpinnerTip(tr("gh.loading_releases", node.Repo.FullName)))
 		})
 		return
 	}
@@ -372,28 +373,36 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 				ai := hit.Index
 				asset := hit.Asset
 				key := ghAssetKey(ni, rel.TagName, asset.Name)
+				st, has := a.ghDownloads[key]
+				running := has && strings.HasPrefix(st, "running:")
+				pct := 0
+				if running {
+					fmt.Sscanf(strings.TrimPrefix(st, "running:"), "%d", &pct)
+				}
+				done := has && strings.HasPrefix(st, "done:")
+				failed := has && st == "failed"
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
-					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						ant.Paragraph(asset.Name)
-					})
-					ant.Tag(ghx.HumanSize(asset.Size))
-					// 状态位：固定宽度避免进度变化时行跳动
-					mgo.Box().Style(s.Width(t.Space(16))).Children(func() {
-						st, has := a.ghDownloads[key]
-						if !has {
-							return
-						}
-						switch {
-						case strings.HasPrefix(st, "running:"):
-							ant.Tag(tr("gh.dl_progress_pct", strings.TrimPrefix(st, "running:")))
-						case strings.HasPrefix(st, "done:"):
+					// 下载中：附件名下方显示进度条（占满剩余宽度）；
+					// 其余状态：附件名 + 大小 Tag 一行排布。
+					if running {
+						mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
+							ant.Paragraph(asset.Name)
+							ant.Progress(float64(pct), ant.ProgressShowText(true))
+						})
+					} else {
+						mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+							ant.Paragraph(asset.Name)
+						})
+						ant.Tag(ghx.HumanSize(asset.Size))
+						if done {
 							ant.Icon(ant.Check, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.Success))
-						case st == "failed":
+						} else if failed {
 							ant.Tag(tr("gh.dl_failed_short"))
 						}
-					})
-					if st, busy := a.ghDownloads[key]; busy && strings.HasPrefix(st, "running:") {
-						ant.Button("", ant.ButtonIcon(ant.IconLoading), ant.Disabled(true), ant.OnClick(func() { a.ghDownloadAsset(ni, ri, ai) }))
+					}
+					if running {
+						// 下载中：转圈（Spinner 动画）替代下载图标
+						ant.Spinner()
 					} else {
 						dlBtn := func() {
 							ant.Button("", ant.ButtonIcon(ant.Download), ant.OnClick(func() { a.ghDownloadAsset(ni, ri, ai) }))

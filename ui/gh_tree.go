@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	mygo "github.com/egoist/mygo"
+
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 )
@@ -196,10 +198,18 @@ func (a *App) ghDownloadAsset(ni, ri, ai int) {
 	a.ghBrowseErr.Set("")
 	a.ghDownloads[key] = "running:0"
 	a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
-	lang := a.lang.Peek()
+	// 先弹系统保存对话框让用户选择保存位置（默认文件名 = 附件名），
+	// 用户取消则直接还原状态；确认后再走镜像竞速下载。
+	outPath, canceled := a.ghPickSavePath(asset.Name)
+	if canceled {
+		a.ghDownloading = false
+		delete(a.ghDownloads, key)
+		a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
+		return
+	}
 	go func() {
 		fallbacks := ghx.MirrorFallbacks(a.ghProbes)
-		path, err := a.downloadViaMirrors(asset, fallbacks, "", func(percent int) {
+		path, err := a.downloadViaMirrors(asset, fallbacks, outPath, func(percent int) {
 			a.postUI(func() {
 				a.ghDownloads[key] = fmt.Sprintf("running:%d", percent)
 				a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
@@ -214,10 +224,22 @@ func (a *App) ghDownloadAsset(ni, ri, ai int) {
 				a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 				return
 			}
-			_ = lang
 			a.ghBrowseErr.Set("")
 			a.ghDownloads[key] = "done:" + path
 			a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 		})
 	}()
+}
+
+// ghPickSavePath 弹出系统保存对话框（同步，主线程），返回所选路径与是否取消。
+func (a *App) ghPickSavePath(defaultName string) (string, bool) {
+	opts := mygo.SaveDialogOptions{Title: "保存附件", DefaultPath: defaultName}
+	path, err := mygo.Dialog.Save(opts)
+	if err != nil {
+		return "", true
+	}
+	if path == "" {
+		return "", true // 用户取消
+	}
+	return path, false
 }

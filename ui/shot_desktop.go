@@ -1167,7 +1167,6 @@ func (ed *shotEditor) view() {
 									s.Radius(t.Radius),
 									s.Align(s.Center), s.Justify(s.Center),
 									s.Hover(s.Background(t.Accent)),
-									s.AriaLabel(label),
 								).OnClick(func() { ed.setTool(id) }).Children(func() {
 									icoColor := t.Text
 									if active {
