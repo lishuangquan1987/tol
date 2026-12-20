@@ -174,12 +174,12 @@ func TestCommandItemsOrderingAndActions(t *testing.T) {
 }
 
 func TestHasPrimaryAction(t *testing.T) {
-	for _, id := range []string{"json", "hash", "crypto", "barcode", "cert", "color"} {
+	for _, id := range []string{"json", "hash", "crypto", "barcode", "cert", "color", "base", "image", "github"} {
 		if !hasPrimaryAction(id) {
 			t.Errorf("%s should have primary action", id)
 		}
 	}
-	for _, id := range []string{"home", "settings", "image", "shot", "text", "base", "unknown"} {
+	for _, id := range []string{"home", "settings", "shot", "text", "unknown"} {
 		if hasPrimaryAction(id) {
 			t.Errorf("%s should not have primary action", id)
 		}

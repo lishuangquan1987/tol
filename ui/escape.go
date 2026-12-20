@@ -35,8 +35,9 @@ const (
 // escapeSmartState 是智能识别快照。Input 记录生成时的原始输入，避免输入刚
 // 变化、防抖尚未触发时把旧建议误配到新内容上。
 type escapeSmartState struct {
-	Input      string
-	Candidates []escape.DecodeCandidate
+	Input        string
+	URLComponent bool
+	Candidates   []escape.DecodeCandidate
 }
 
 func (a *App) escapePage() {
@@ -197,7 +198,7 @@ func (a *App) refreshEscapeSmartNow() {
 		return
 	}
 	cands := escape.SmartDecodeCandidates(src, escape.SmartOptions{URLComponent: a.escURLComp.Peek()})
-	a.escSmart.Set(&escapeSmartState{Input: src, Candidates: cands})
+	a.escSmart.Set(&escapeSmartState{Input: src, URLComponent: a.escURLComp.Peek(), Candidates: cands})
 }
 
 func (a *App) clearEscape() {
@@ -245,7 +246,7 @@ func (a *App) escapeSmartCard(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
 		st := a.escSmart.Get()
 		_ = a.escRev.Get()
-		if st == nil || len(st.Candidates) == 0 || st.Input != a.escIn.Get() {
+		if st == nil || len(st.Candidates) == 0 || st.Input != a.escIn.Get() || st.URLComponent != a.escURLComp.Get() {
 			return
 		}
 		shown := make([]escape.DecodeCandidate, 0, escapeSmartMaxShown)

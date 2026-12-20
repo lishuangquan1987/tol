@@ -135,6 +135,74 @@ func TestAuditPrimaryActionFollowsVerifyAndDecryptModes(t *testing.T) {
 	}
 }
 
+func TestAuditPrimaryActionCoversBaseAndImage(t *testing.T) {
+	a := NewApp("ux-test")
+	a.lang.Set(i18n.ZhHans)
+	a.history = nil
+	a.selected = mgo.NewSignal("base")
+	a.baseFrom.Set(0)
+	a.baseIn.Set("42")
+	a.runPrimary()
+	if a.baseOut.Peek() == "" || a.baseErr.Peek() != "" || len(a.history) != 1 {
+		t.Fatalf("Ctrl+Enter on Base: out=%q err=%q history=%d", a.baseOut.Peek(), a.baseErr.Peek(), len(a.history))
+	}
+	sample := imgx.Sample()
+	a.history = nil
+	a.selected = mgo.NewSignal("image")
+	a.imgBytes = sample
+	a.imgName = "sample.png"
+	a.imgOrigFmt, a.imgOrigW, a.imgOrigH, a.imgOrigBytes = "png", 320, 200, len(sample)
+	a.imgFmt.Set(0)
+	a.runPrimary()
+	if len(a.imgResult) == 0 || a.imgErr.Peek() != "" || a.imgResW == 0 || len(a.history) != 1 {
+		t.Fatalf("Ctrl+Enter on Image: result=%d err=%q w=%d history=%d", len(a.imgResult), a.imgErr.Peek(), a.imgResW, len(a.history))
+	}
+}
+
+func TestAuditHomeGenerationDropsStaleTaskAndExplicitRunCancels(t *testing.T) {
+	oldAfter := homeAutoAfter
+	defer func() { homeAutoAfter = oldAfter }()
+	var jobs []func()
+	homeAutoAfter = func(a *App, delay time.Duration, run func()) { jobs = append(jobs, run) }
+
+	a := NewApp("ux-test")
+	a.lang.Set(i18n.ZhHans)
+	a.history = nil
+	baseRev := a.homeRev.Peek()
+	a.homeIn.Set(`{"old":1}`)
+	a.scheduleHomeAnalysis()
+	a.homeIn.Set(`{"new":2}`)
+	a.scheduleHomeAnalysis()
+	if len(jobs) != 2 {
+		t.Fatalf("scheduled home jobs = %d, want 2", len(jobs))
+	}
+	// 旧任务即使被触发也必须因 generation 不符而直接丢弃：当前输入的结果尚未生成。
+	jobs[0]()
+	if a.homeRev.Peek() != baseRev || len(a.homeViewList) != 0 {
+		t.Fatalf("stale home job ran: rev %d -> %d views=%d", baseRev, a.homeRev.Peek(), len(a.homeViewList))
+	}
+	jobs[1]()
+	if !a.homeAnalyzed || len(a.homeViewList) == 0 || a.homeRev.Peek() == baseRev {
+		t.Fatalf("current home job did not run: analyzed=%v views=%d rev=%d", a.homeAnalyzed, len(a.homeViewList), a.homeRev.Peek())
+	}
+	// 显式「识别当前输入」应立即分析并取消尚未触发的定时任务。
+	revAfterCurrent := a.homeRev.Peek()
+	a.homeIn.Set(`{"third":3}`)
+	a.scheduleHomeAnalysis()
+	if len(jobs) != 3 {
+		t.Fatalf("scheduled explicit-cancel job = %d, want 3", len(jobs))
+	}
+	a.runHomeAnalysis()
+	revAfterExplicit := a.homeRev.Peek()
+	if revAfterExplicit != revAfterCurrent+1 || !a.homeAnalyzed || len(a.homeViewList) == 0 {
+		t.Fatalf("explicit home analysis: rev %d -> %d analyzed=%v views=%d", revAfterCurrent, revAfterExplicit, a.homeAnalyzed, len(a.homeViewList))
+	}
+	jobs[2]()
+	if a.homeRev.Peek() != revAfterExplicit {
+		t.Fatalf("pending auto job was not cancelled by explicit run: rev %d -> %d", revAfterExplicit, a.homeRev.Peek())
+	}
+}
+
 func TestAuditLanguageRefreshLocalizesDerivedErrorsAndBaseOutput(t *testing.T) {
 	a := NewApp("ux-test")
 	a.lang.Set(i18n.ZhHans)

@@ -173,3 +173,31 @@ func TestAuditRecipeBinaryOutputHidesAndGuardsApply(t *testing.T) {
 		t.Fatalf("binary final output still offers Use as input: %s", texts)
 	}
 }
+
+func TestAuditEscapeSmartCandidatesHideImmediatelyOnOptionChange(t *testing.T) {
+	a := NewApp("ux-test")
+	a.lang.Set(i18n.ZhHans)
+	a.dark.Set(false)
+	a.selected.Set("escape")
+	tt := mgo.NewTester(a.View, 1440, 1000)
+	defer tt.Close()
+	a.escIn.Set("a%20b")
+	a.refreshEscapeSmartNow()
+	tt.Frame()
+	hint := i18n.T(i18n.ZhHans, "escape.smart_hint")
+	if !strings.Contains(strings.Join(tt.Texts(), " | "), hint) {
+		t.Fatal("smart candidates should be visible for the current option state")
+	}
+	// 切换 URL 组件口径但 180 ms 防抖尚未完成：旧口径候选必须立即隐藏，
+	// 不能继续用旧选项的结果顶在新选项下展示。
+	a.escURLComp.Set(true)
+	tt.Frame()
+	if strings.Contains(strings.Join(tt.Texts(), " | "), hint) {
+		t.Fatal("stale smart candidates stayed visible after URL component option changed")
+	}
+	a.refreshEscapeSmartNow()
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), " | "), hint) {
+		t.Fatal("smart candidates should reappear for the new option state")
+	}
+}

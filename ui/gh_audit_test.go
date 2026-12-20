@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -90,5 +91,70 @@ func TestGhAuditEmptySearchErrorRetranslates(t *testing.T) {
 	enErr := i18n.T(i18n.En, "err.ghx.empty_search")
 	if a.ghBrowseErr.Peek() != enErr || a.ghBrowseErr.Peek() == zhErr {
 		t.Fatalf("empty search error after language switch = %q, want %q", a.ghBrowseErr.Peek(), enErr)
+	}
+}
+
+func TestGhAuditStaleSlowErrorsDropped(t *testing.T) {
+	cases := []struct {
+		name      string
+		slowQuery string
+		slowBody  []byte
+		slowErr   error
+	}{
+		{"network-error", "slowerr", nil, errors.New("late network boom")},
+		{"parse-error", "slowparse", []byte(`{"items":"bad"}`), nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setupTempGhAppData(t)
+			oldHook := postUIHook
+			callbacks := make(chan struct{}, 16)
+			postUIHook = func(fn func()) {
+				fn()
+				select {
+				case callbacks <- struct{}{}:
+				default:
+				}
+			}
+			defer func() { postUIHook = oldHook }()
+			origAPI := ghSearchAPI
+			defer func() { ghSearchAPI = origAPI }()
+			slowStarted := make(chan struct{}, 1)
+			slowRelease := make(chan struct{})
+			ghSearchAPI = func(url string) ([]byte, error) {
+				if strings.Contains(url, "q="+tc.slowQuery) {
+					slowStarted <- struct{}{}
+					<-slowRelease
+					return tc.slowBody, tc.slowErr
+				}
+				if strings.Contains(url, "q=fastpipe") {
+					return ghSearchBody("fast", 1), nil
+				}
+				return []byte(`{"items":[]}`), nil
+			}
+
+			a := newGhTestApp()
+			a.ghQuery.Set(tc.slowQuery)
+			a.runGhSearch()
+			waitGhSignal(t, slowStarted)
+			a.ghQuery.Set("fastpipe")
+			a.runGhSearch()
+			waitGh(t, callbacks, func() bool {
+				return len(a.ghTree) == 1 && a.ghQueryText == "fastpipe" && a.ghBrowseMsg.Peek() == ""
+			})
+
+			// 让慢响应的 postUI 回调可被确定性地观察到，再释放它；旧代次的错误
+			// 回调必须被 generation 守卫丢弃，不能覆盖新查询的结果。
+			staleRan := make(chan struct{}, 1)
+			postUIHook = func(fn func()) {
+				fn()
+				staleRan <- struct{}{}
+			}
+			close(slowRelease)
+			waitGhSignal(t, staleRan)
+			if a.ghBrowseErr.Peek() != "" || a.ghBrowseErrR != nil || len(a.ghTree) != 1 || a.ghTree[0].Repo.FullName != "fast-0/repo" || a.ghQueryText != "fastpipe" || a.ghPage != 1 {
+				t.Fatalf("late slow error overwrote fast query: err=%q raw=%v tree=%d query=%q page=%d", a.ghBrowseErr.Peek(), a.ghBrowseErrR, len(a.ghTree), a.ghQueryText, a.ghPage)
+			}
+		})
 	}
 }

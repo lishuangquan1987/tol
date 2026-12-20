@@ -216,7 +216,7 @@ func hasPrimaryAction(id string) bool {
 	switch id {
 	case "json", "escape", "convert", "naming", "recipe", "net", "github", "qr", "jwt",
 		"time", "hash", "crypto", "id", "barcode", "cert", "regex", "diff", "mock",
-		"compose", "unit", "color":
+		"compose", "unit", "color", "base", "image":
 		return true
 	}
 	return false
@@ -313,6 +313,14 @@ func (a *App) runPrimary() {
 		a.runUnit()
 	case "color":
 		a.runColor(true)
+	case "base":
+		if strings.TrimSpace(a.baseIn.Peek()) != "" {
+			a.runBase()
+		}
+	case "image":
+		if len(a.imgBytes) > 0 {
+			a.runImage("process")
+		}
 	case "crypto":
 		if strings.TrimSpace(a.cryptoAesIn.Peek()) != "" {
 			mode := "encrypt"

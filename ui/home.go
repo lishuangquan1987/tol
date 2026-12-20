@@ -22,6 +22,16 @@ const (
 	homeAutoMaxBytes = 256 << 10
 )
 
+// homeAutoAfter 是首页防抖任务的调度入口；测试替换为手动捕获，用于验证
+// 过期任务确实被 generation 丢弃，而不是仅依赖“读取当前输入”的巧合。
+var homeAutoAfter = func(a *App, delay time.Duration, run func()) {
+	if ctx := currentUIContext(); ctx != nil {
+		ctx.After(delay, run)
+		return
+	}
+	time.AfterFunc(delay, func() { a.postUI(run) })
+}
+
 type homeView struct {
 	Name string
 	Body string
@@ -156,11 +166,7 @@ func (a *App) scheduleHomeAnalysis() {
 		}
 		a.runHomeAnalysisNow()
 	}
-	if ctx := currentUIContext(); ctx != nil {
-		ctx.After(homeAutoDelay, run)
-		return
-	}
-	time.AfterFunc(homeAutoDelay, func() { a.postUI(run) })
+	homeAutoAfter(a, homeAutoDelay, run)
 }
 
 // homeQuickCard 在首页输入为空时展示收藏、最近使用（或首次使用时的常用推荐）快捷入口，
