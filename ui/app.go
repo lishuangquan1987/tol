@@ -312,6 +312,8 @@ type App struct {
 	diffWord        *mgo.Signal[string]
 	diffIgnoreSpace *mgo.Signal[bool]
 	diffIgnoreCase  *mgo.Signal[bool]
+	diffView        *mgo.Signal[*diffViewState]
+	diffAutoPaused  *mgo.Signal[bool]
 
 	// 流水线
 	recipeIn      *mgo.Signal[string]
@@ -429,6 +431,7 @@ type App struct {
 	snowAutoGen  int
 	cronAutoGen  int
 	dateAutoGen  int
+	diffAutoGen  int
 	lastEscOp    string
 	lastConvOp   string
 	lastRegex    string
@@ -712,6 +715,8 @@ func NewApp(version string) *App {
 		diffWord:        mgo.NewSignal(""),
 		diffIgnoreSpace: mgo.NewSignal(false),
 		diffIgnoreCase:  mgo.NewSignal(false),
+		diffView:        mgo.NewSignal(&diffViewState{}),
+		diffAutoPaused:  mgo.NewSignal(false),
 
 		recipeIn:    mgo.NewSignal(""),
 		recipeRev:   mgo.NewSignal(0),

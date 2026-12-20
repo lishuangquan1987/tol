@@ -1,6 +1,10 @@
 package ui
 
 import (
+	"strconv"
+	"strings"
+	"time"
+
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
@@ -12,7 +16,20 @@ import (
 const (
 	sampleDiffA = "line 1\nline 2\nline 3\nline 4"
 	sampleDiffB = "line 1\nline 2 changed\nline 3\nline 4\nline 5"
+
+	diffAutoDelay     = 220 * time.Millisecond
+	diffAutoMaxBytes  = 256 << 10
+	diffWordMaxBytes  = 200 << 10
+	diffVisualMaxRows = 500
+	diffCodeFont      = "Consolas, 'Courier New', monospace"
 )
+
+// diffViewState 是并排占色预览的数据快照。Rows 仅在规模可控时生成；
+// Omitted 为 true 时提示用户查看或复制下方的文本结果，避免一次创建上万节点。
+type diffViewState struct {
+	Rows    []diffx.SideRow
+	Omitted bool
+}
 
 func (a *App) diffPage() {
 	c := mgo.Current()
@@ -31,7 +48,7 @@ func (a *App) diffPage() {
 		pane := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
 			mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.Gap(t.Space(2))).Children(func() {
 				ant.Paragraph(tr(labelKey), ant.TextStrong())
-				textArea(sig, ant.Placeholder(tr(phKey)), ant.TextAreaRows(rows), ant.AriaLabel(tr(ariaKey)))
+				textArea(sig, ant.Placeholder(tr(phKey)), ant.TextAreaRows(rows), ant.AriaLabel(tr(ariaKey)), ant.OnChange(a.scheduleDiff))
 			})
 		}
 		if a.isMobile() {
@@ -47,33 +64,42 @@ func (a *App) diffPage() {
 			})
 		}
 
+		fillSample := func() {
+			a.diffA.Set(sampleDiffA)
+			a.diffB.Set(sampleDiffB)
+			a.runDiff()
+		}
+
 		// 桌面端选项与操作合为一条工具栏（左侧选项、右侧按钮），移动端上下两行。
 		if a.isMobile() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.rerunDiff))
-				ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.rerunDiff))
+				ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.scheduleDiff))
+				ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.scheduleDiff))
 			})
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 				ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-					a.diffA.Set(sampleDiffA)
-					a.diffB.Set(sampleDiffB)
-				}))
-				a.clearButton(a.diffA, a.diffB, a.diffOut, a.diffUni, a.diffSum, a.diffWord, a.diffNote)
+				ant.Button(tr("diff.swap"), ant.ButtonText(), ant.OnClick(a.swapDiff))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(fillSample))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearDiff))
 			})
 		} else {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.rerunDiff))
-				ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.rerunDiff))
+				ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.scheduleDiff))
+				ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.scheduleDiff))
 				mgo.Box().Style(s.Grow(1))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-					a.diffA.Set(sampleDiffA)
-					a.diffB.Set(sampleDiffB)
-				}))
-				a.clearButton(a.diffA, a.diffB, a.diffOut, a.diffUni, a.diffSum, a.diffWord, a.diffNote)
+				ant.Button(tr("diff.swap"), ant.ButtonText(), ant.OnClick(a.swapDiff))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(fillSample))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearDiff))
 				ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
 			})
 		}
+
+		ant.Paragraph(tr("diff.live_hint", diffAutoMaxBytes/1024), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if a.diffAutoPaused.Get() {
+				ant.Alert(tr("diff.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("diff.live_paused_desc", diffAutoMaxBytes/1024)))
+			}
+		})
 
 		mgo.Dynamic(func() {
 			if st := a.diffSum.Get(); st != "" {
@@ -82,23 +108,97 @@ func (a *App) diffPage() {
 		})
 		a.errorAlert(a.diffNote)
 
-		a.resultCard(tr("diff.word_title"), a.diffWord)
+		a.diffVisualCard(t, tr)
+		// 着色预览已经表达词级改动时不再重复铺开标记文本；仅在预览被省略
+		// （大输入 / 超多行）时把它作为可复制的兜底结果。
+		mgo.Dynamic(func() {
+			st := a.diffView.Get()
+			val := a.diffWord.Get()
+			if st == nil || !st.Omitted || strings.TrimSpace(val) == "" {
+				return
+			}
+			ant.Card(tr("diff.word_title"), func() {
+				a.codeBlock(a.clip(val))
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
+					ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(val) }))
+				})
+			})
+		})
 		a.resultCard(tr("diff.lines_title"), a.diffOut)
 		a.resultCard(tr("diff.unified_title"), a.diffUni)
 	})
 }
 
-func (a *App) rerunDiff() {
-	if a.diffSum.Peek() != "" || a.diffOut.Peek() != "" {
-		a.suppressHis = true
-		a.runDiff()
-		a.suppressHis = false
+// scheduleDiff 在两侧输入或选项变化后自动比较。自动执行不写历史；两侧都为空
+// 时清空结果，合计超过 256 KiB 时清空过期结果、暂停自动比较并显示提示。
+func (a *App) scheduleDiff() {
+	left, right := a.diffA.Peek(), a.diffB.Peek()
+	if left == "" && right == "" {
+		a.diffAutoGen++
+		a.clearDiffResult()
+		return
 	}
+	if len(left)+len(right) > diffAutoMaxBytes {
+		a.diffAutoGen++
+		a.clearDiffResult()
+		a.diffAutoPaused.Set(true)
+		return
+	}
+	a.diffAutoPaused.Set(false)
+	a.diffAutoGen++
+	seq := a.diffAutoGen
+	time.AfterFunc(diffAutoDelay, func() {
+		a.postUI(func() {
+			if seq != a.diffAutoGen {
+				return
+			}
+			oldSuppress := a.suppressHis
+			a.suppressHis = true
+			a.runDiffNow()
+			a.suppressHis = oldSuppress
+		})
+	})
 }
 
+// clearDiffResult 只清空结果与提示，不动两侧输入和选项。
+func (a *App) clearDiffResult() {
+	a.diffOut.Set("")
+	a.diffUni.Set("")
+	a.diffSum.Set("")
+	a.diffWord.Set("")
+	a.diffNote.Set("")
+	a.diffView.Set(&diffViewState{})
+	a.diffAutoPaused.Set(false)
+}
+
+func (a *App) clearDiff() {
+	a.diffAutoGen++
+	a.diffA.Set("")
+	a.diffB.Set("")
+	a.clearDiffResult()
+}
+
+func (a *App) swapDiff() {
+	left, right := a.diffA.Peek(), a.diffB.Peek()
+	a.diffA.Set(right)
+	a.diffB.Set(left)
+	a.runDiff()
+}
+
+// runDiff 是显式或交换等立即执行入口：取消尚未触发的自动比较并清掉暂停状态。
 func (a *App) runDiff() {
+	a.diffAutoGen++
+	a.runDiffNow()
+}
+
+func (a *App) runDiffNow() {
+	a.diffAutoPaused.Set(false)
 	left := a.diffA.Peek()
 	right := a.diffB.Peek()
+	if left == "" && right == "" {
+		a.clearDiffResult()
+		return
+	}
 	opt := diffx.Options{
 		IgnoreSpace: a.diffIgnoreSpace.Peek(),
 		IgnoreCase:  a.diffIgnoreCase.Peek(),
@@ -111,17 +211,171 @@ func (a *App) runDiff() {
 	}
 	st := diffx.Count(lines)
 	a.diffSum.Set(a.t("diff.sum", st.Added, st.Removed, st.Same))
-	if len(left)+len(right) > 200*1024 {
+	visualOK := !limited && len(lines) <= diffVisualMaxRows && len(left)+len(right) <= diffWordMaxBytes
+	// 着色预览本身已经展示词级改动，普通规模下不再额外做整段词级对比；
+	// 只有预览被省略（大输入 / 超多行 / 触发行级保护）才生成可复制的标记文本。
+	if visualOK {
+		a.diffWord.Set("")
+	} else if len(left)+len(right) > diffWordMaxBytes {
 		a.diffWord.Set(a.t("diff.word_too_large"))
 	} else {
-		a.diffWord.Set(diffx.RenderInline(diffx.Words(left, right, opt)))
+		wordLines, wordLimited := diffx.WordsGuard(left, right, opt, diffx.Limit{Timeout: 400 * time.Millisecond})
+		if wordLimited {
+			a.diffWord.Set(a.t("diff.word_limited"))
+		} else {
+			a.diffWord.Set(diffx.RenderInline(wordLines))
+		}
 	}
 	if len(lines) > 20000 {
 		a.diffOut.Set(a.t("diff.too_many"))
 		a.diffUni.Set("")
+		a.diffView.Set(&diffViewState{Omitted: true})
+		a.pushHistory("diff", left)
 		return
 	}
 	a.diffOut.Set(diffx.Render(lines))
 	a.diffUni.Set(diffx.UnifiedFromLines(lines, "a.txt", "b.txt"))
+	if !visualOK {
+		a.diffView.Set(&diffViewState{Omitted: true})
+	} else {
+		a.diffView.Set(&diffViewState{Rows: diffx.SideRows(lines)})
+	}
 	a.pushHistory("diff", left)
+}
+
+func diffCellBackground(t *mgo.Theme, kind diffx.Kind, present bool) s.Color {
+	if !present {
+		return t.SurfacePressed
+	}
+	switch kind {
+	case diffx.Del:
+		return t.Danger.Alpha(0.10)
+	case diffx.Add:
+		return t.Success.Alpha(0.10)
+	default:
+		return t.Surface
+	}
+}
+
+func diffGutter(cell diffx.SideCell) string {
+	if !cell.Present {
+		return ""
+	}
+	sign := " "
+	switch cell.Kind {
+	case diffx.Del:
+		sign = "−"
+	case diffx.Add:
+		sign = "+"
+	}
+	return sign + " " + strconv.Itoa(cell.LineNo)
+}
+
+func (a *App) diffCellSpans(t *mgo.Theme, cell diffx.SideCell) []mgo.Span {
+	if !cell.Present {
+		return []mgo.Span{{Text: " "}}
+	}
+	if len(cell.Parts) == 0 {
+		text := cell.Text
+		if text == "" {
+			text = " "
+		}
+		return []mgo.Span{{Text: text}}
+	}
+	spans := make([]mgo.Span, 0, len(cell.Parts))
+	for _, part := range cell.Parts {
+		span := mgo.Span{Text: part.Text}
+		switch part.Kind {
+		case diffx.Del:
+			span.Style = s.Of(s.Background(t.Danger.Alpha(0.30)), s.Radius(t.Space(0.5)))
+		case diffx.Add:
+			span.Style = s.Of(s.Background(t.Success.Alpha(0.32)), s.Radius(t.Space(0.5)))
+		}
+		spans = append(spans, span)
+	}
+	if len(spans) == 0 || (len(spans) == 1 && spans[0].Text == "") {
+		spans = []mgo.Span{{Text: " "}}
+	}
+	return spans
+}
+
+// diffVisualCell 把一侧的一行画成带行号、背景与行内高亮片段的块；桌面端两列
+// 均分整行，移动端它单独占满整行。不存在的对侧用主题弱底色占位。
+func (a *App) diffVisualCell(t *mgo.Theme, cell diffx.SideCell) {
+	bg := diffCellBackground(t, cell.Kind, cell.Present)
+	if !cell.Present {
+		mgo.Text(" ").Style(
+			s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(t.Space(6)),
+			s.Background(bg), s.Padding(t.Space(1), t.Space(2)),
+			s.Font(diffCodeFont), s.FontSize(t.FontSize), s.LineHeight(1.5),
+		)
+		return
+	}
+	mgo.Row().Style(
+		s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.Background(bg),
+		s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(2)), s.Align(s.Start),
+	).Children(func() {
+		mgo.Text(diffGutter(cell)).Style(
+			s.Font(diffCodeFont), s.FontSize(t.FontSize), s.LineHeight(1.5),
+			s.TextColor(t.TextMuted), s.Width(t.Space(7)), s.TextAlign(s.End),
+		)
+		mgo.Spans(a.diffCellSpans(t, cell)).Style(
+			s.Grow(1), s.MinWidth(0), s.Font(diffCodeFont), s.FontSize(t.FontSize),
+			s.LineHeight(1.5), s.TextColor(t.Text), s.BreakAll(true),
+		).Selectable()
+	})
+}
+
+// diffVisualCard 展示桌面端双栏 / 移动端单列的逐行着色对比。仅消费 diffx.SideRows
+// 生成的结构化数据；大小超过阈值时不生成着色节点，改由下方文本结果兜底。
+func (a *App) diffVisualCard(t *mgo.Theme, tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		st := a.diffView.Get()
+		if st == nil || (!st.Omitted && len(st.Rows) == 0) {
+			return
+		}
+		ant.Card(tr("diff.visual_title"), func() {
+			if st.Omitted {
+				ant.Paragraph(tr("diff.visual_omitted"), ant.TextSecondary())
+				return
+			}
+			ant.Paragraph(tr("diff.visual_hint"), ant.TextSecondary())
+			if a.isMobile() {
+				// 移动端单列：相同行只出现一次；改动行先红后绿展示，保留原行号。
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(0.5))).Children(func() {
+					for _, row := range st.Rows {
+						row := row
+						if row.Left.Present && row.Right.Present && row.Left.Kind == diffx.Equal {
+							a.diffVisualCell(t, row.Left)
+							continue
+						}
+						if row.Left.Present {
+							a.diffVisualCell(t, row.Left)
+						}
+						if row.Right.Present {
+							a.diffVisualCell(t, row.Right)
+						}
+					}
+				})
+				return
+			}
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+				mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					ant.Paragraph(tr("diff.visual_left"), ant.TextSecondary())
+				})
+				mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					ant.Paragraph(tr("diff.visual_right"), ant.TextSecondary())
+				})
+			})
+			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(0.5))).Children(func() {
+				for _, row := range st.Rows {
+					row := row
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Align(s.Stretch)).Children(func() {
+						a.diffVisualCell(t, row.Left)
+						a.diffVisualCell(t, row.Right)
+					})
+				}
+			})
+		})
+	})
 }

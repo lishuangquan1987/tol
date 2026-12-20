@@ -129,6 +129,8 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 **当前状态（v0.4.1）**：行级 Myers diff 与 unified diff 已上线；`LinesGuard` / `CharsGuard` 提供超时（默认 800 ms）、网格上限（8000 万格）、trace 内存上限（默认 32 MiB）与单侧 100 万项输入预检，回溯只保存每轮有效带（内存从 `O(D·N)` 降为 `O(D²)` 并计入预算），超限回退为整段删除 + 整段新增并提示；新增词级差异视图（`[-删除-]` / `{+新增+}`）与“忽略空白 / 忽略大小写”开关（词级视图对超大输入给出提示）。界面与 CLI 复用 `UnifiedFromLines` 基于已计算的受保护差异输出 unified diff，不重复执行无保护对比。
 
+**体验升级（2026-12，见 §4.19）**：两侧输入 / 忽略选项变化后 220 ms 防抖自动比较（自动执行不写历史）并自动刷新全部结果；合计 > 256 KiB 清空过期结果、暂停自动比较并提示。桌面端新增并排双栏着色预览：删除浅红、新增浅绿、行内改动片段用更深词级色块，两侧各显示原文本行号，缺失对侧用弱底色占位；移动端改为单列（相同行只出现一次、改动行先红后绿）。新增「交换左右」、示例立即执行、清空取消待执行自动任务；输入 aria 标签与可见标签区分。旧 `[-删除-] / {+新增+}` 词级标记文本仅在着色预览省略（超 500 行或大输入 / 超限）时作为可复制兜底；行级与 unified 文本结果保持可复制。
+
 ## 4.7.1 日常工具：单位换算 / 颜色转换
 
 | 工具 | 规格 | 验收标准 |
@@ -487,3 +489,41 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 无头实测（1440×1000 / 390×844）：真实聚焦「时间输入」键入 `1700028800` 后 200 ms 自动出现换算结果与 7 行快速复制卡，长值 `2023-11-15 06:13:20 UTC` 与 `1700028800000000000` 可见；非法输入后快速复制卡消失，改回有效值后重现；中文浅色 / 英文深色均无截断；390×844 下各行单列、复制按钮可点且无横向溢出。
 - 实际 WASM 浏览器（`?tool=time`，1440×1000）：点「填入示例」立即得到 4 行批量换算与「逐格式一键复制」；在时间输入追加一行 `1700028800000` 后无需点按钮，结果自动多出一行。390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,637,010 字节（约 6.33 MB）。
+
+## 4.19 体验对标：文本对比的实时重算与逐行着色
+
+**调研日期**：2026-12-20。文本对比是「两段内容到底差在哪」的首屏高频场景，按 `docs/02` §2.7 核对 Diffchecker、VS Code 与 Beyond Compare。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [Diffchecker](https://www.diffchecker.com/)：默认视图为 side-by-side，原文本在左、改动在右，删除红、新增绿、两侧一起滚动；另有 unified 单列（Git / 代码评审格式）；实时编辑器在任一文本输入后自动重算；支持调整粒度（Smart 自动选择、字符级、词级）、自定义忽略规则（时间戳 / 构建号 / 会话 ID 等）、语法高亮、逐变更合并 / 编辑、inline 评论、分享链接与导出 PDF；首页还能读取文件与多种对比类型（图片 / 文档 / Excel / 文件夹）。
+- [Beyond Compare](https://www.scootersoftware.com/home)（页面版本 5.2.8）：桌面文件 / 文件夹 / 图片 / 表格对比，文本对比强调颜色编码与区段高亮、可选比较规则忽略不关心的差异；可在文本内置编辑器里编辑变更并合并 / 同步；v5.2 新增大纲、深色主题与自动换行等可读性能力。
+- [VS Code — Source Control](https://code.visualstudio.com/docs/sourcecontrol/overview)：把逐文件更改的 diff 直接嵌进编辑器与源代码管理流程，保留编辑器行号、语法着色，并可在编辑器内导航 / 处理更改。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 默认视觉 | Diffchecker 默认双栏红 / 绿并可同步滚动；Beyond Compare 颜色编码、区段高亮、自动换行 | 桌面端双栏按行对齐（同处一滚动区，天然不会错位）；删除行浅红 / 新增行浅绿，行内更深色块标出词级改动；每侧保留各自原文行号与缺失行弱底占位；移动端单列先红后绿且不重复相同行 | 补齐到「一眼看出删改位置」档；**未做**代码语法着色与 Smart 精度自动选择 |
+| 实时反馈 | Diffchecker 实时编辑器输入即重算 | 两侧输入或忽略选项变化后 220 ms 防抖自动比较，结果、统计与着色同步刷新；自动运行不写历史；交换 / 样例 / 显式按钮立即执行 | 持平核心交互；比原「必须先点对比」显著降低操作数 |
+| 大输入与边界 | Diffchecker 宣称无文件大小上限；Beyond Compare 面向大文件 / 多格式 | 沿用 800 ms、8000 万格、trace 32 MiB 与 20,000 行文本兜底；两侧合计 > 256 KiB 自动比较暂停并清过期；着色预览仅在结果 ≤ 500 行且两侧合计 ≤ 200 KiB 时构建，否则提示并回退到完整可复制的文本结果 | **有界降级、不吹无上限**；在 wasm 单线程里优先不卡死 |
+| 忽略规则 / 精度 | Diffchecker 可自定义忽略规则且可选 Smart / 字符 / 词；Beyond Compare 可设比较规则 | 保留「忽略空白 / 忽略大小写」两项即时开关；着色行内片段始终展示原文，行级配对口径按选项；未做自定义正则忽略 / Smart 自动粒度 | 部分落后，已在本节明示；不把未做的写成已具备 |
+| 合并 / 协作 | Diffchecker 合并变更、行内评论、分享链接、PDF；Beyond Compare 接受 / 拒绝 / 合并与同步 | 本轮新增「交换左右」方便反向查看；**故意不做**编辑 / 合并 / 评论 / 分享 / PDF / 文件夹 / 图片 / Excel 对比 | 保持本地优先、轻量只读定位问题；复杂协作交给专门工具 |
+| 文本复用 | Diffchecker unified；VS Code 编辑器内 diff | 行级 `+ / - / 空格` 文本与 unified diff 继续一键复制；移动端着色为单列统一视图；旧 `[-删除-] / {+新增+}` 标记文本仅在着色预览被省略时显示并复制，避免与着色卡重复 | 保留可复制结果，同时减少首屏重复信息 |
+
+**有意不做 / 已知差距**：语法高亮（不引语言高亮依赖）、Smart 自动字符 / 词精度、自定义忽略规则列表或正则、合并与直接编辑、inline 评论、分享链接、PDF 导出、文件夹 / 图片 / Excel 对比、三栏合并视图。TOL 继续聚焦单页、离线、两段文本；本轮不宣称已追平 Diffchecker 的完整协作平台或 Beyond Compare 的多格式桌面能力。
+
+**实现与边界**：
+
+- `internal/tools/diffx/side.go` 新增纯结构化 `SideRows`：消费已受保护的 `Lines / LinesOpt` 结果，连续删除 / 新增按顺序配对；`SideCell` 带 `Present`、`LineNo`、`Text`、`Kind`、`Parts`；`sideInlineParts` 用 `Words` 生成词级片段；若词级切分不能逐字还原原文则整侧回退为整行标记，绝不显示另一侧文本或丢字符。单对改行合计 > 2 KiB 时不做无保护词级 Myers，只用整行底色高亮（长行仍完整可见）。
+- `ui/diff.go`：`scheduleDiff` 独立 generation + 220 ms 防抖，自动调用包在 `suppressHis`；`clearDiff` 取消待执行任务并清空；`swapDiff` 交换两侧后立即重算；任一输入 / 选项变化都刷新；两个输入区新增独立 aria 标签（中文「原文 A 输入区 / 修改后 B 输入区」，英文对应）。`diffVisualCard` 桌面端双栏 `SideCell`（背景 + 行号 + 可选中 `Spans`）、移动端单列；`diffViewState{Omitted:true}` 时只提示并回退文本结果。只有着色预览不可用时才计算旧词级标记文本，并使用 400 ms 的 `WordsGuard` 上限；若同样超时则显示省略提示，行级 / unified 仍保留。
+- 颜色只用主题的 `Danger / Success / Surface / SurfacePressed / TextMuted` 与透明度；间距用 `t.Space`；代码字体沿用现有等宽字体声明。大输入阈值 `256 KiB`、预览 ≤ 500 行 / ≤ 200 KiB、单对行内高亮 ≤ 2 KiB 均显式或写进实现说明；受保护文本渲染仍保留。
+- `internal/i18n/catalog_v12.go` 新增中英文自动比较、暂停、交换、着色预览与其标题 / 列名 / 省略提示；`catalog_zh.go` / `catalog_en.go` 区分输入 aria 与可见标签。所有文案 key 双语言对齐。
+
+**验收证据**：
+
+- `internal/tools/diffx/side_test.go`：`TestSideRowsPairsChangedLinesAndNumbers` 校验成对改行、行内 Parts 与两侧原行号；`TestSideRowsEmptyAndOnlyOneSide` 校验单侧空文本；`TestSideRowsReconstructionForLopsidedBlock` 校验不对称增删块可逐字节拼回两侧原文且无双侧空行；`TestSideRowsSkipsInlineWorkForOverlongPairedLine` 校验 > 2 KiB 单对行不做词级切分。`diffx_test.go` 的 `TestWordsGuardMatchesWordsAndHonorsBudget` 校验 `WordsGuard` 与 `Words` 结果一致、极小预算下保底且保留全部词元。
+- `ui/diff_ux_test.go`：`TestDiffAutoRunAndSideView` 校验自动比较、着色行与行内片段、不写历史且普通规模不重复计算旧词级文本；`TestDiffOptionsRefreshAutomatically` 校验忽略大小写后行归为相同且自动刷新不写历史；`TestDiffSwapAndClearCancelPending` 校验交换后的删增镜像与清空取消待执行任务；`TestDiffAutoPauseLargeAndResume` 校验 >256 KiB 暂停 / 恢复；`TestDiffVisualOmittedForManyRows` 校验超 500 行省略着色并保留可复制词级兜底文本；`TestDiffEmptyInputsClearResult` 校验空两侧清结果。
+- MyGo Tester 实测（1440×1000 与 390×844，中文浅色 / 英文深色）：样例立即显示双栏删除浅红 / 新增浅绿、行内 `changed` 深绿、行号与缺失行占位；390×844 单列先 `− 2` 再 `+ 2`、无横向溢出；真实聚焦「原文 A 输入区 / 修改后 B 输入区」键入内容后 220 ms 自动出结果。旧词级标记文本卡在着色预览可用时不再重复展示。
+- 实际 WASM 浏览器（`?tool=diff`，1440×1000）：点击「填入示例」立即出现统计与逐行着色；在原文追加 `line 6 from web` 后不点按钮，统计自动从「新增 2 / 删除 1」更新为「新增 2 / 删除 2」，新行自动着色并与右侧 `line 5` 行内配对；点击「交换左右」后输入与红 / 绿方向同步反转。390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,662,500 字节（约 6.35 MB）。

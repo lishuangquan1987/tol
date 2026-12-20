@@ -274,3 +274,11 @@ func LinesGuardOpt(a, b string, opt Options, lim Limit) ([]Line, bool) {
 	}
 	return out, limited
 }
+
+// WordsGuard 是带资源上限的词级对比；超时 / 超格数时同样返回整段删除 +
+// 整段新增的保底序列并置 limited。原文大小写与空白处理口径与 Words 一致。
+func WordsGuard(a, b string, opt Options, lim Limit) ([]Line, bool) {
+	ad, bd, ka, kb := wordDiffInputs(a, b, opt)
+	ops, limited := diffSlicesGuard(ka, kb, lim)
+	return expandWordOps(ops, ad, bd), limited
+}

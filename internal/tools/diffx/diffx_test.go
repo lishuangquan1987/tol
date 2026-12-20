@@ -217,3 +217,27 @@ func TestGuardTraceMemoryBudget(t *testing.T) {
 		t.Fatalf("fallback must preserve all lines: %+v", st)
 	}
 }
+
+func TestWordsGuardMatchesWordsAndHonorsBudget(t *testing.T) {
+	a, b := "foo bar baz", "foo qux baz"
+	want := Words(a, b, Options{})
+	got, limited := WordsGuard(a, b, Options{}, DefaultLimit())
+	if limited {
+		t.Fatal("small word diff should not be limited")
+	}
+	if RenderInline(got) != RenderInline(want) {
+		t.Fatalf("WordsGuard differs from Words:\n%s\n%s", RenderInline(got), RenderInline(want))
+	}
+
+	// 两侧各 2000 个互不相同的词，强制极小格数预算应尽快保底并置 limited。
+	bigA := strings.TrimSpace(strings.Repeat("alpha ", 2000))
+	bigB := strings.TrimSpace(strings.Repeat("beta ", 2000))
+	lines, limited := WordsGuard(bigA, bigB, Options{}, Limit{MaxCells: 100, Timeout: 2 * time.Second})
+	if !limited {
+		t.Fatal("tiny cell budget should limit large word diff")
+	}
+	wantTokens := len(wordTokens(bigA))
+	if st := Count(lines); st.Removed != wantTokens || st.Added != wantTokens {
+		t.Fatalf("fallback must preserve word tokens: %+v", st)
+	}
+}

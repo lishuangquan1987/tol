@@ -119,23 +119,34 @@ func wordTokens(s string) []string {
 
 // Words 按词对比两段文本，供词级视图使用；结合 RenderInline 输出标记文本。
 func Words(a, b string, opt Options) []Line {
+	ad, bd, ka, kb := wordDiffInputs(a, b, opt)
+	ops := diffSlices(ka, kb)
+	return expandWordOps(ops, ad, bd)
+}
+
+// wordDiffInputs 返回两侧词序列及用于比较的（可能小写化的）键序列。
+func wordDiffInputs(a, b string, opt Options) (ad, bd, ka, kb []string) {
 	if opt.IgnoreSpace {
 		a = strings.Join(strings.Fields(a), " ")
 		b = strings.Join(strings.Fields(b), " ")
 	}
-	ad, bd := wordTokens(a), wordTokens(b)
+	ad, bd = wordTokens(a), wordTokens(b)
 	if !opt.IgnoreCase {
-		return diffSlices(ad, bd)
+		return ad, bd, ad, bd
 	}
-	ka := make([]string, len(ad))
+	ka = make([]string, len(ad))
 	for i, w := range ad {
 		ka[i] = strings.ToLower(w)
 	}
-	kb := make([]string, len(bd))
+	kb = make([]string, len(bd))
 	for i, w := range bd {
 		kb[i] = strings.ToLower(w)
 	}
-	ops := diffSlices(ka, kb)
+	return ad, bd, ka, kb
+}
+
+// expandWordOps 把基于比较键的差异序列还原为两侧原文词序列。
+func expandWordOps(ops []Line, ad, bd []string) []Line {
 	ia, ib := 0, 0
 	out := make([]Line, 0, len(ops))
 	for _, op := range ops {
