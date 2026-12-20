@@ -1387,3 +1387,38 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 桌面端实测（1440×1000 与 390×844 手机布局，中文浅色 / 英文深色；注册使用桩）：默认显示两项 `已生效…`、恢复默认卡片、MD5 未填写提示；桩失败显示 Alert `全局快捷键注册失败：hotkey busy` + 失败状态，另一项仍显示已生效；清除快捷键显示未绑定；把三项行为设为关闭后点击「一键恢复默认设置」恢复三项开启、默认快捷键、已生效与成功 Alert；输入 `test-key-123` 显示已保存并写入偏好，点击「清除 key」后回未填写且偏好清空；暗色英文 `Settings` / `Active — works in the background or while hidden in the tray` / `Restore default settings` / `Restore defaults now` / `Clear key` / `Key saved in local preferences; used only on this device.` / `Default shortcuts and tray / capture behavior restored.` 完整；手机端快捷键、托盘、恢复默认与 MD5 卡片纵向排布、无横向溢出。**说明**：本轮未启动真实桌面窗口占用系统全局快捷键，注册 / 注销路径通过桩与 Tester 验证；平台真实注册仍沿用既有 `mygo.GlobalShortcut` 逻辑。
 - 实际 WASM 浏览器（Web，1440×1000）：从侧栏进入「设置」，显示 Web 专用描述、桌面专属 Warning 与「Web 端可用设置」卡片；点击「切换主题（亮 / 暗）」当页变暗；点击「切换语言」当页变英文（`Settings` / `Settings available on the web` / `Toggle theme (light / dark)` / `Switch language (简体中文 / English)` / `Toggle density (comfortable / compact)` / `Manage history on Home`）；点击密度按钮顶栏变 `Compact` 且布局收紧；重新打开站点后英文 / 暗色 / Compact 偏好保持；点击 `Manage history on Home` 正确进入首页；390×844 通过移动菜单滚动到 Settings 打开，页面 `scrollWidth=390`，Web 卡片按钮纵向排列无溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,814,502 字节（约 6.50 MB）。
+
+## 4.43 体验对标：桌面截图入口的状态、三步说明与快捷键速查
+
+**调研日期**：2026-12-21。桌面截图页此前：卡片中若快捷键非空就只显示快捷键字符串（即使注册失败也照样显示，仅在下方给错误 Alert），没有「已生效 / 未绑定 / 注册失败」状态；所有操作方式塞在一段约 300 字的中英文长段落 `shot.hint` 里（选区、微调、缩放、标注、撤销、复制、保存、贴图、钉图、取消连成一段），首次使用者难以扫读；快捷键散落在句子中，没有独立速查表；Web 端仅显示桌面专属 Alert / 下载链接（保持不变）。**本轮只改桌面截图入口页与文案，未改原生覆盖层、抓屏、全局快捷键注册与标注行为**；原生覆盖层既有交互与工具测试（`ui/shot_desktop_test.go`）保持不变。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [Snipaste 官网](https://www.snipaste.com/)：F1 截图 / F3 贴图；Auto detect UI elements、pixel-level control、color picker（F1、C、F3）、history play back（`,` / `.`）、多屏与 HiDPI；标注含 Rectangle / Ellipse / Linestrip / Arrow / Pencil / Marker pen / Text、Mosaic / Gaussian blur / Eraser、Undo & redo；贴图可缩放 / 旋转 / 翻转 / 透明度 / 鼠标穿透 / 编辑 / 缩略图 / 分组 / 自动备份恢复；Customization 含 Theme color / interface font / tray icon / Hot keys / Detailed functionality options。
+- [ShareX 官网](https://getsharex.com/)：Windows 免费开源截图 / 录屏 / 文件分享工具；Capture 支持 Fullscreen、Active window、Active monitor、Window menu、Monitor menu、Region、Last region、Custom region、Screen recording / GIF、Scrolling capture、Auto capture；After capture tasks 含 Show quick task menu / After capture window、Beautify、Image effects、Open in image editor / photo editor、Copy image、Pin to screen、Print、Save（含 as / thumbnail）、Upload 等；Region capture 标注含 Select、Rectangle、Ellipse、Line、Arrow、Freehand、Text、Speech balloon、Step、Image、Clone、Emoji、Cursor、Highlight、Smart eraser、Blur、Pixelate、Magnify、Spotlight；Image editor 另有 Crop / Cut Out / Background / Image Effects；支持 OCR、自定义上传、工作流与命令式 Keybinds。
+- [Greenshot 官网](https://getgreenshot.org/)：Windows 免费开源轻量截图工具；快速创建选区 / 窗口 / 全屏截图（含 IE 滚动网页）；Easily annotate, highlight or obfuscate parts；导出保存到文件、打印、复制到剪贴板、附到邮件、发送 Office 程序、上传到 Flickr / Picasa 等；强调 easy to understand and configurable。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核对） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 入口状态与可用性 | Snipaste 以 F1 / F3 固定入口并支持自定义快捷键；ShareX 有大量捕获方式与 Keybinds；TOL 旧版不区分快捷键是否真的生效 | 截图卡片顶部显示键帽 Tag（如 `Ctrl+Shift+A`）+ 动态状态：`快捷键已生效，可在任意应用中使用` / `尚未设置全局快捷键；仍可点「立即截图」或到设置中开启` / `快捷键注册失败，请查看下方错误或到设置中更换`；失败 Alert 保留详情；未绑定优先于旧错误；状态由 `shotKeySig` / `shotKeyErr` 驱动，设置页改动快捷键后回到截图页立即反映；按钮保留「立即截图」「设置快捷键」 | 首次一眼看出是否可热键唤起；仍没有多套快捷键方案 / 每工具独立热键 / 录制时实时占用预检 |
+| 上手说明 | Snipaste / ShareX / Greenshot 靠直接热键启动 + 文档；TOL 入口承担说明职责但旧版一整段长文难扫读 | 新增「三步完成截图」卡片：1 框选区域（窗口吸附 / 放大镜取色 / 方向键微调 / Shift 等比 / Enter 确认）、2 标注与打码（工具、6 色、3 档线宽、撤销重做、缩放与移动）、3 完成输出（复制 / 保存 / 贴到图片工具 / 钉图 / 取消）；标题加粗、说明次要色、编号 Tag，桌面同列说明、手机纵向换行 | 把长段落拆成可扫描步骤，保留全部既有能力；**没有** 首次启动引导动画 / 交互式教程 / 内嵌演示视频 |
+| 快捷键速查 | ShareX Keybinds 文档、Snipaste 以 C / F1 / F3 等快捷键为特色；TOL 旧版快捷键埋在长句里 | 新增「快捷键速查」卡片：键帽 Tag + 说明逐行：Enter / 双击→确认并复制；Ctrl/Cmd+C→复制 PNG 并退出；Ctrl/Cmd+S→保存 PNG；Ctrl/Cmd+Z→撤销；Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y→重做；C→复制悬停颜色；方向键 / Shift+方向键→1 px / 10 px 微调；Esc / 右键→取消。中英文分别给出自然键名并保留技术键帽 | 比长段落更易查；**未做** 用户自定义标注 / 工具快捷键、快捷键面板录制绑定、命令行参数说明、键盘焦点环 / 全键盘操作 |
+| 原生捕获广度与标注能力 | Snipaste：历史回放、像素级控制、高斯模糊 / 橡皮 / 荧光笔、贴图缩放 / 旋转 / 翻转 / 透明度 / 穿透 / 分组 / 自动备份；ShareX：全屏 / 活动窗口 / 显示器 / 滚动 / 自动捕获 / 录屏 GIF、OCR、几十种标注与图像编辑、上传工作流；Greenshot：选区 / 窗口 / 全屏 / IE 滚动、标注 / 高亮 / 遮挡、打印 / 邮件 / Office / 图床上传 | TOL 原生覆盖层既有：全局快捷键冻结屏幕、选区拖动 / 边角缩放 / 方向键微调 / Shift 等比、窗口自动吸附、1:1 物理像素与多屏按光标显示器、放大镜取色与 C 复制、椭圆 / 矩形 / 箭头 / 画笔 / 马赛克 / 文字 / 序号、6 色 3 档线宽、撤销重做、Ctrl+C / Ctrl+S / 贴到 TOL 图片工具 / 钉图（拖动、双击关闭）、右键 / Esc 取消 | 本轮没有扩大捕获 / 标注功能面；相对 Snipaste / ShareX / Greenshot 仍明显缺少滚动截图、全屏 / 活动窗口一键模式、录屏 / GIF、OCR、线 / 高亮 / 模糊 / 橡皮 / 气泡 / 步骤 / 图片 / 放大 / 聚光灯、贴图缩放旋转翻转透明度穿透分组、历史回放、打印 / 邮件 / Office / 上传等，不宣称与三者广度持平 |
+| Web 降级与多语言 | ShareX 仅 Windows；Greenshot 仅 Windows；TOL 为跨平台桌面 + Web 同源 | Web 截图页保持桌面专属 Warning（无法抓屏或注册快捷键）、桌面提示与下载链接，不渲染不可用的截图按钮 / 状态 / 速查；Tester 与 Web 桌面 / 手机、中文浅色 / 英文深色均验证文案与换行 | 降级清楚，没有点了没反应的按钮；本轮不新增移动端截图能力 |
+
+**有意不做 / 已知差距**：滚动截图、录屏 / GIF、自动捕获、全屏 / 活动窗口 / 上次选区 / 自定义区域一键模式、捕获后快速任务菜单；OCR、二维码识别、图片分析 / 取色器 / 标尺 / 高亮鼠标等生产力工具；直线、荧光笔、高斯模糊、橡皮、气泡、步骤序号图片、图片 / Emoji / 光标叠加、克隆、智能擦除、放大镜、聚光灯、裁剪 / 抠图 / 背景 / 图片特效；贴图缩放 / 旋转 / 翻转 / 透明度 / 鼠标穿透 / 分组 / 自动备份恢复；历史回放 / 最近截图列表；打印 / 邮件 / Office 发送 / 图床上传 / 自定义上传 / 分享链接 / CLI 参数；多套快捷键 / 自定义工具快捷键 / 启动引导动画；真实桌面窗口中的快捷键与原生捕获本轮未人工复验（仅既有单元 / 交互测试与本次入口 Tester）。
+
+**实现与边界**：
+
+- `ui/shot.go`：新增 `shotHotkeyStatusKey()`（零快捷键 → `shot.status_none`；注册错误非空 → `shot.status_failed`；否则 `shot.status_ready`）；截图卡片动态区改读 `shotKeySig.Get()` / `shotKeyErr.Get()`，显示键帽 Tag（非零时）与状态；移除单段长 `shot.hint` 渲染；新增三步说明卡（局部 `steps` 键对：`shot.step_select_title/desc`、`shot.step_annotate_title/desc`、`shot.step_finish_title/desc`，编号 Tag + 标题 + 说明）与快捷键速查卡（`shot.key_*_keys/desc` 键 Tag + 说明）；保留错误 / 成功消息 Alert、立即截图 / 设置快捷键按钮、Web 降级分支。
+- `internal/i18n/catalog_v36.go`：新增状态 3 条、步骤 7 条、快捷键 16 条（键帽 + 说明）中英文；保留旧 `shot.hint` / `shot.shortcut` / `shot.shortcut_none` key 作兼容（不再由本页渲染）。
+
+**验收证据**：
+
+- `ui/shot_ux_test.go`：`TestShotHotkeyStatusKey` 覆盖零快捷键→未绑定、默认快捷键成功→已生效、错误存在→失败、清除快捷键后旧错误不再压过未绑定。既有 `ui/shot_desktop_test.go`（选区、Shift 等比、标注、缩放、工具栏定位、放大镜取色、序号撤销、贴图尺寸、文字提交等）全部继续通过。
+- MyGo Tester 桌面端（1440×1000，中文浅色 / 英文深色；快捷键注册使用桩）：点击 / 加载截图页后显示键帽 `Ctrl+Shift+A`、`快捷键已生效，可在任意应用中使用`、`立即截图` / `设置快捷键`、三步说明（框选区域 / 标注与打码 / 完成输出，含全部既有交互描述）与快捷键速查（Enter / 双击、Ctrl/Cmd+C、Ctrl/Cmd+S、Ctrl/Cmd+Z、Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y、C、方向键、Esc / 右键）；桩返回失败时显示 `快捷键注册失败，请查看下方错误或到设置中更换` 与 Alert `全局快捷键注册失败：hotkey busy`；清除快捷键后显示未绑定文案且键帽消失；恢复后切暗色英文显示 `Desktop screenshot` / `Capture now` / `Shortcut is active and works in any app` / `Set shortcut` / `Three steps to a shot` / `Select a region` / `Annotate & redact` / `Finish & output` / `Shortcut cheatsheet` / `Confirm and copy to clipboard` / `Save PNG file` / `Arrow keys / Shift+arrow keys` / `Cancel and exit`；390×844 手机端步骤与速查纵向排布、无横向挤压。
+- 实际 WASM 浏览器（`?tool=shot`，1440×1000 与 390×844）：Web 入口仍显示桌面专属 Warning 与下载链接，不显示桌面截图按钮 / 状态卡 / 速查表；`scrollWidth=390` 无横向溢出。
+- **说明**：本轮未启动真实桌面窗口执行抓屏或占用系统快捷键；入口页状态 / 文案经桩与 Tester 验证，原生覆盖层行为未改并由既有测试覆盖。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,816,736 字节（约 6.50 MB）。
