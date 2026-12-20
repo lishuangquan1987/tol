@@ -123,6 +123,33 @@ func Parse(s string) (RGB, error) {
 			}
 		}
 	}
+	if strings.HasPrefix(t, "hsv") && strings.Contains(t, "(") {
+		inner := t[strings.Index(t, "(")+1:]
+		inner = strings.TrimSuffix(strings.TrimSpace(inner), ")")
+		parts := strings.FieldsFunc(inner, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
+		if len(parts) >= 3 {
+			h, ok1 := parsePercent(parts[0])
+			s, ok2 := parsePercent(parts[1])
+			v, ok3 := parsePercent(parts[2])
+			if ok1 && ok2 && ok3 {
+				return FromHSV(h, s, v), nil
+			}
+		}
+	}
+	if strings.HasPrefix(t, "cmyk") && strings.Contains(t, "(") {
+		inner := t[strings.Index(t, "(")+1:]
+		inner = strings.TrimSuffix(strings.TrimSpace(inner), ")")
+		parts := strings.FieldsFunc(inner, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
+		if len(parts) >= 4 {
+			cy, ok1 := parsePercent(parts[0])
+			m, ok2 := parsePercent(parts[1])
+			y, ok3 := parsePercent(parts[2])
+			k, ok4 := parsePercent(parts[3])
+			if ok1 && ok2 && ok3 && ok4 {
+				return FromCMYK(cy, m, y, k), nil
+			}
+		}
+	}
 	return RGB{}, i18n.E("err.color.parse", s)
 }
 

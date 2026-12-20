@@ -367,9 +367,12 @@ type App struct {
 	unitAutoPaused *mgo.Signal[bool]
 
 	// 颜色转换
-	colorIn  *mgo.Signal[string]
-	colorOut *mgo.Signal[string]
-	colorErr *mgo.Signal[string]
+	colorIn         *mgo.Signal[string]
+	colorOut        *mgo.Signal[string]
+	colorErr        *mgo.Signal[string]
+	colorRows       *mgo.Signal[*[]colorRow]
+	colorContrasts  *mgo.Signal[*[]colorContrastRow]
+	colorAutoPaused *mgo.Signal[bool]
 
 	// 图片处理
 	imgInfo      *mgo.Signal[string]
@@ -481,6 +484,7 @@ type App struct {
 	nameAutoGen       int
 	unitAutoGen       int
 	baseAutoGen       int
+	colorAutoGen      int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int
@@ -808,9 +812,12 @@ func NewApp(version string) *App {
 		unitSource:     mgo.NewSignal(""),
 		unitAutoPaused: mgo.NewSignal(false),
 
-		colorIn:  mgo.NewSignal("#2563eb"),
-		colorOut: mgo.NewSignal(""),
-		colorErr: mgo.NewSignal(""),
+		colorIn:         mgo.NewSignal("#2563eb"),
+		colorOut:        mgo.NewSignal(""),
+		colorErr:        mgo.NewSignal(""),
+		colorRows:       mgo.NewSignal[*[]colorRow](nil),
+		colorContrasts:  mgo.NewSignal[*[]colorContrastRow](nil),
+		colorAutoPaused: mgo.NewSignal(false),
 
 		textIn:         mgo.NewSignal(""),
 		textOut:        mgo.NewSignal(""),
@@ -1335,7 +1342,7 @@ func (a *App) openWith(toolID, text string) {
 	case "unit":
 		a.openWithUnit(text)
 	case "color":
-		a.colorIn.Set(strings.TrimSpace(text))
+		a.openWithColor(text)
 	default:
 		// image / mock / shot 等页面不接受任意文本作为输入，切换到该页即可。
 	}

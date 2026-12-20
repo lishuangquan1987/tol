@@ -180,6 +180,7 @@
 - [x] 命名风格对标 ConvertCase Universal Case Converter / TextCaseConverter / stringcase.org · jawira Case Converter：输入 160 ms 自动同时给出六种命名风格，不写历史、>256 KiB 暂停；六行独立复制 + 复制全部文本；桌面 / 手机响应布局；示例与 openWith 立即出结果；证据见 `docs/04` §4.28
 - [x] 单位换算对标 UnitConverters.net / RapidTables Unit Conversion / OnlineConversion：数值、类别、输入单位 160 ms 自动换算，首次打开默认 100 米自动出结果，不写历史、>256 KiB 暂停；顶部原值表达式 + 每目标单位结构化行、逐项复制 + 复制全部文本；桌面 / 手机响应布局；非法值自动报错；证据见 `docs/04` §4.29
 - [x] 进制转换对标 RapidTables Base Converter / BinaryHexConverter：UI 输入进制从 5 个预设扩为 2–36 全部可选；数字 / 输入进制 140 ms 自动换算，不写历史、>256 KiB 暂停；五种结果改为结构化行逐项复制 + 复制全部文本；非法数字自动报错并清旧结果；桌面 / 手机响应布局；openWith / 示例复位自动识别；证据见 `docs/04` §4.30
+- [x] 颜色转换对标 RapidTables Color Converter / WebAIM Contrast Checker / WCAG 2.x：新增 CMYK 输出、HSV / CMYK 输入回读；颜色变化 140 ms 自动换算与首次打开自动出结果，不写历史、>256 KiB 暂停；HEX / RGB / HSL / HSV / CMYK 结构化行逐项复制 + 复制全部文本；额外 WCAG 白 / 黑背景对比度与 AA / AAA 标签；桌面 / 手机响应布局；证据见 `docs/04` §4.31
 - [ ] 继续逐页对标其余工具（按首屏频次 / 差距优先），每次记录标杆来源、对比结论与验证证据
 
 ## 每个里程碑的 DoD（完成定义）

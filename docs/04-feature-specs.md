@@ -142,11 +142,13 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 | 工具 | 规格 | 验收标准 |
 | --- | --- | --- |
 | 单位换算 | 长度 / 重量 / 温度 / 数据存储（1024 进制）/ 时间 / 面积六类；选择类别与输入单位后列出该类全部单位结果；温度使用公式换算（非比例因子） | 输入 `100 米` 一次得到 km / cm / mm / mi / yd / ft / in / nmi 等全部结果，数值去尾 0 |
-| 颜色转换 | 支持 `#RGB` / `#RRGGBB`（可省 `#`）/ `rgb(...)` / `hsl(...)`；输出 HEX / RGB / HSL / HSV；实时色块预览；随机颜色 | 输入 `#e11d48` 得到 `rgb(225, 29, 72)`，色块与输入一致；非法颜色给明确报错 |
+| 颜色转换 | 支持 `#RGB` / `#RRGGBB`（可省 `#`）/ `rgb(...)` / `hsl(...)` / `hsv(...)` / `cmyk(...)`；输出 HEX / RGB / HSL / HSV / CMYK，并附 WCAG 文本对比度；实时色块预览；随机颜色 | 输入 `#e11d48` 得到 `rgb(225, 29, 72)`，色块与输入一致；非法颜色给明确报错；`hsv(0, 100%, 100%)` 与 `cmyk(0%, 100%, 100%, 0%)` 均得到 `#FF0000` |
 
 **当前状态（v0.2.0）**：`internal/tools/unitx`、`internal/tools/colorx` 与对应页面已上线，接入侧栏「日常工具」分组、命令面板关键词、首页粘贴识别跳转与历史记录。
 
 **单位换算体验升级（2026-12，见 §4.29）**：数值、类别或输入单位变化后 160 ms 自动换算（自动不写历史），首次打开时默认 `100 米` 自动出结果（不写历史）；结果从纯文本列表改为结构化卡片：顶部原值表达式（如 `100 米 (m) =`），同类别每个目标单位独立成行（标签 + 格式化值 + 复制图标），桌面标签定宽同排、手机标签 + 复制在上 / 值下一行，底部保留「复制全部文本」；输入 >256 KiB 清空结果并暂停提示；非法数值 / 空输入给出本地化反馈并清旧结果；类别与输入单位变化触发重算；清空取消自动任务并复位数值 / 结果 / 错误 / 暂停（保留类别与输入单位）；`openWith("unit", text)` 立即按当前类别换算且不写历史。
+
+**颜色转换体验升级（2026-12，见 §4.31）**：新增 CMYK 输出与 `hsv(...)` / `cmyk(...)` 输入解析（输出格式可回读）；颜色变化后 140 ms 自动换算（自动不写历史），首次打开时默认 `#2563eb` 自动出结果；HEX / RGB / HSL / HSV / CMYK 五行结构化展示，每行独立复制 + 底部「复制全部文本」；额外提供相对纯白 / 纯黑背景的 WCAG 文本对比度与 AA / AAA 等级标签；输入 >256 KiB 清空结果并暂停；非法颜色自动报错并清旧结果；清空取消任务并复位全部状态；`openWith("color", text)` 立即解析且不写历史；自动计时使用 MyGo 引擎计时器（`Context.After`）以保证 Web / 桌面安全重建。
 
 ## 4.8 流水线 recipe（差异化功能）
 
@@ -304,7 +306,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）；进制转换使用专用 `clearBase` 清空数字 / 文本结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）；进制转换使用专用 `clearBase` 清空数字 / 文本结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）；颜色转换使用专用 `clearColor` 清空颜色输入 / 文本报告 / 结构化行 / 对比度 / 错误 / 暂停并取消待执行自动换算。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -949,3 +951,41 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：`0xFF` 五行结构化结果与复制、手动选择 3 进制后 `3 进制` 标签与 `64` 结果正确；深色英文标题 `Converted values`、`Binary (2)` / `Decimal (10)` / `Hex (16)` / `Base 36` 与 `Copy all text` 不截断；390×844 下 128 位十六进制输入的二进制 / 十进制长值自动换行、标签 + 复制在上、值下一行且无横向溢出。
 - 实际 WASM 浏览器（`?tool=base`，1440×1000）：键入 `0xFF` 不点按钮自动显示五行；打开输入进制下拉可见自动识别与 2–36 全部选项，真实点选「3 进制」并把数字改为 `2101` 后自动显示 `1000000 / 100 / 64 / 40 / 1S`；在 3 进制下输入 `G` 不点按钮自动显示「不是有效的 3 进制数：第 1 个字符 "G" 不合法」并清旧结果；点「填入示例」恢复到自动识别与 `0x2A → 42`；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,744,027 字节（约 6.43 MB）。
+
+## 4.31 体验对标：颜色 CMYK / 双向格式、自动解析、WCAG 对比度与引擎计时器修复
+
+**调研日期**：2026-12-20。颜色页此前支持 `#RGB` / `#RRGGBB` / `rgb()` / `hsl()`，输出 HEX / RGB / HSL / HSV 的纯文本报告：可解析的格式少于标杆，输出中的 HSV 不能回读；没有 CMYK；默认输入 `#2563eb` 但首次打开没有结果；结果只是一段文本，不能逐行复制；也没有对比度参考。按 `docs/02` §2.7 核对 RapidTables Color Converter、WebAIM Contrast Checker 与 W3C WCAG 2.2 规范。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [RapidTables — Color Converter](https://www.rapidtables.com/convert/color/index.html)：明确写「Enter a color code in any of the fields, or click the color preview to pick a color. All the other color codes update as you type」；字段包括 HEX（3 或 6 位）、RGB（R/G/B）、HSV（H/S/V）、HSL（H/S/L）、CMYK（C/M/Y/K）；提供颜色预览点击取色、Basic colors 色块、↻ Random / × Reset、CSS 颜色代码与可点击的基础颜色对照表（Black / White / Red / Lime / Blue / Yellow / Cyan / Magenta / Silver / Gray / Maroon / Olive / Green / Purple / Teal / Navy / Orange）。CMYK 说明为不含 ICC 配置文件的简易公式。是颜色格式转换的核心标杆。
+- [WebAIM — Contrast Checker](https://webaim.org/resources/contrastchecker/)：任意前景 / 背景 hex（可带 alpha、取色器、明度滑杆），显示对比度与 Normal Text、Large Text 的 WCAG AA / AAA 通过情况，另有 Graphical Objects and UI Components；说明普通文字 AA ≥4.5:1、大字 AA ≥3:1、普通文字 AAA ≥7:1、大字 AAA ≥4.5:1。是对比度检查标杆。
+- [W3C WAI — Understanding SC 1.4.3 Contrast (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)：定义对比度 `(L1+0.05)/(L2+0.05)` 与 sRGB 相对亮度公式（`0.2126 R + 0.7152 G + 0.0722 B`，通道线性化阈值 `0.04045`），并强调阈值比较应使用未舍入的计算值；18pt+ 或 14pt 粗体视为大字。本页按该公式实现相对亮度 / 对比度，并将未舍入比值用于等级判定。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 输入格式 | RapidTables 在任一字段输入或点击预览取色，HEX / RGB / HSV / HSL / CMYK 五类字段都会同步更新；TOL 旧版仅 hex / rgb() / hsl() | 单输入框接受 `#RGB` / `#RRGGBB`（可省 `#`）/ `rgb(r,g,b)` / `hsl(h,s%,l%)` / 新增 `hsv(h,s%,v%)` 与 `cmyk(c%,m%,y%,k%)`；原本只能输出的 HSV 与新增 CMYK 都可回读；非法输入提示明确列出六种格式 | 输入格式覆盖与 RapidTables 的五类对齐（TOL 用文本表达式而非分通道输入框）；**没有** 点击预览取色、独立 RGB / HSV / HSL / CMYK 可编辑字段或基础色板 |
+| 输出与复用 | RapidTables 五类颜色字段随输入实时更新；抓取文本未列出逐字段复制控件，不臆测；TOL 旧版为四行纯文本，只能整段复制 | HEX / RGB / HSL / HSV / CMYK 五行结构化结果：每行标签 + 值 + 复制图标，底部「复制全部文本」保留旧版多行报告兼容；桌面标签定宽同排，手机标签 + 复制在上、值下一行 | 比旧版多了 CMYK 与逐项复制；五类输出与 RapidTables 对齐 |
+| 即时反馈 | RapidTables 输入即更新（as you type）；TOL 旧版 OnChange 立即解析但首次打开无结果、无防抖 / 暂停 | 颜色变化后 140 ms 自动解析（自动不写历史）；首次打开默认 `#2563eb` 自动出结果（不写历史）；显式「转换」/「随机颜色」/示例写一次历史；`openWith("color", text)` 立即解析且不写历史；输入 >256 KiB 清空过期结果并暂停提示 | 补齐「默认值有结果」与自动 / 暂停一致体验；大输入有界 |
+| 对比度参考 | WebAIM 支持任意前景 / 背景配对、alpha、取色器、Normal / Large 的 AA / AAA 与图形对象；RapidTables 颜色转换页不显示 WCAG 对比度 | 额外增加「文本对比度（WCAG）」卡：当前颜色相对纯白 `#FFFFFF` 与纯黑 `#000000` 的对比度（两位小数）与等级标签：≥7:1 `AAA · 普通文字`（绿）、≥4.5:1 `AA · 普通文字`（绿）、≥3:1 `AA · 仅大字`（橙）、否则 `未达文本标准`（红）；说明 WCAG 公式与阈值并声明不计算透明度 / 抗锯齿 / 字体细节 | **超越 RapidTables 颜色转换页**：取色同时看到白 / 黑背景可读性；但与 WebAIM 专用检查器相比，仅固定白 / 黑背景、不支持任意背景配对 / alpha / 图形对象阈值 |
+| 额外能力 | RapidTables 有预览点击取色、基础色板、Random / Reset、CSS 代码与基础颜色对照表 | 保留随机颜色、示例、转换、清空；新增对比度卡；**没有** 基础色板 / 颜色名称 / 颜色对照表 / 调色板或配色方案生成 / 导出 | 差异明示；不把颜色名称或色板伪装为已完成 |
+
+**有意不做 / 已知差距**：预览点击打开取色器；RGB / HSV / HSL / CMYK 分通道可编辑字段；基础色名称 / 色板 / 颜色对照表；任意前景 + 背景配对、alpha、取色器、图形对象（3:1）与大字 AAA（4.5:1）独立提示；ICC 色彩配置；调色板 / 互补色 / 配色方案 / 导出 CSS 变量或 Tailwind 配置。TOL 的 CMYK 为无 ICC 的简易公式（与 RapidTables 说明一致），仅作近似参考。
+
+**实现与边界**：
+
+- `internal/tools/colorx/extras.go`：新增 `FromHSV`（h/s/v → sRGB）、`ToCMYK` / `FromCMYK` / `FormatCMYK`（简易无 ICC 公式，百分比 0–100，直接以 0–255 通道避免中间舍入）、`Luminance`、`ContrastRatio`（WCAG 2.x sRGB 相对亮度，未舍入）、`ContrastLevel` 与 `ContrastLevelFor`（≥7 AAA、≥4.5 AA、≥3 AA 大字、否则 Fail）。
+- `internal/tools/colorx/colorx.go`：`Parse` 增加 `hsv(...)` 与 `cmyk(...)` 分支（3 / 4 个百分比参数，容错 `%`）；`extras_test.go` 覆盖五种颜色的 HSV / CMYK 回读（每通道 ≤3）、红色 / 绿色 HSV、`hsv()` / `cmyk()` 解析、橙色与 `#2563eb` 的 CMYK 字符串、非法格式、黑白亮度 0 / 1、黑白对比度 21、`#2563eb` 与白 5.1686 / 与黑 4.063、同色 1:1 以及阈值边界（7 / 6.999 / 4.5 / 4.499 / 3 / 2.999）。
+- `ui/app.go`：新增 `colorRows` / `colorContrasts` / `colorAutoPaused` / `colorAutoGen` 与 `colorCtx *mgo.Context`；`openWith("color", text)` 改为 `openWithColor`。
+- `ui/color.go`：`colorRow`、`colorContrastRow`；`scheduleColor` 140 ms 防抖 + generation，输入 >256 KiB 清空 `colorOut / colorErr / colorRows / colorContrasts` 并暂停；`runColor(record)` 保留原签名（显式按钮 / 随机 / 示例 / 语言刷新沿用），`runColorNow` 生成五行、兼容多行报告、白 / 黑对比度行；`clearColor` 取消任务并复位输入 / 结果 / 结构化行 / 对比度 / 错误 / 暂停；`openWithColor` 立即解析不记历史；`colorPage` 首次打开未出结果时自动解析默认 `#2563eb`；结果行与对比度行桌面 / 手机响应布局；对比度标签使用 `ant.TagSuccess()` / `ant.TagWarning()` / `ant.TagError()`。
+- **Web 计时器修复**：首次实现沿用 `time.AfterFunc + postUI` 时，实际 WASM 首次自动解析与键入自动解析都导致 `ui.pop slice bounds out of range` 并整页空白（控制台为 MyGo 引擎 pop 栈错误；显式点击「转换」正常）。根因是 Web 无独立主线程循环（`postUI_js.go` 直接调用），Go 定时器 goroutine 在无窗口上下文时驱动了带 Tooltip / Button 的响应式动态重建。改为在 `scheduleColor` 调用处（视图构建或 OnChange 事件内）通过 `currentUIContext()` 取得当前窗口上下文并用 MyGo 引擎计时器 `ctx.After(colorAutoDelay, run)`（与事件处理器同样在窗口上下文内、批量执行）；`mgo.Context` 不存入 App 结构（`mygo vet` 要求窗口服务值不要长期持有，曾因存 `colorCtx` 字段被静态检查拦下）；单元测试无窗口上下文时 `mgo.Current` 的 panic 被安全 recover，退回 `postUIHook + time.AfterFunc`。重新构建后实际 Web 首次自动、键入自动、错误与对比度均正常。后续其它自动页可逐步迁移到 `Context.After`。
+- `internal/i18n/catalog_v24.go`：覆盖 `color.desc` / `err.color.parse`（加入 hsv / cmyk 提示）并新增 CMYK、自动提示、暂停、复制、对比度标题 / 白黑背景 / 说明与四个 WCAG 等级中英文文案。
+
+**验收证据**：
+
+- `ui/color_ux_test.go`：`TestColorAutoRowsCMYKContrastAndHistory` 校验 `#2563eb` 自动产出五行（HEX / RGB / HSL / HSV / CMYK）、多行报告、白 5.17:1 = AA、黑 4.06:1 = AA 仅大字且自动不写历史；`hsv(0,100%,100%)` 自动得 `#FF0000`、白 4.00 = AA 大字 / 黑 5.25 = AA；`cmyk(0%,100%,100%,0%)` 自动得 `#FF0000`；显式 `#000000` 写一次历史且白 21.00 AAA / 黑 1.00 Fail；后续自动 `#FFFFFF` 不追加历史；`not-a-color` 报错并清行 / 对比度 / 报告，改 `#777` 自动恢复且等级为 AA 大字 / AA。`TestColorPauseClearAndOpenWith` 校验 >256 KiB 暂停并清结果、缩小恢复；清空取消待执行任务并清输入 / 结果 / 行 / 对比度 / 错误 / 暂停；`openWith("color", "  #fff  ")` 立即得 `#FFFFFF` 五行与对比度且不写历史；`randomColor` 产出合法六位 hex、五行 / 对比度并记录一次历史。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：默认 `#2563eb` 五行与对比度卡（`5.17 : 1` / `4.06 : 1`、AA 绿 / AA 仅大字橙）；输入 `cmyk(0%, 50%, 100%, 0%)` 得 `#FF8000`、`cmyk(0%, 50%, 100%, 0%)`、`2.52 : 1` Fail 红 / `8.34 : 1` AAA 绿；深色英文 `Color values` / `Text contrast (WCAG)` / `On white (#FFFFFF)` / `On black (#000000)` / `AA · normal text` / `AA · large text only` 不截断；手机端标签 + 复制在上、值下一行，对比度标签换行不溢出；`TestZZColorUXFirstOpenAuto` 用 Tester 时钟 `Advance(200ms)` 验证首次打开默认自动出结果且不写历史。
+- 实际 WASM 浏览器（`?tool=color`，1440×1000）：修复计时器后首次打开自动显示五行与对比度卡；把输入改为 `#FF8000` 不点按钮自动更新为橙色与 `2.52 : 1` / `8.34 : 1`；输入 `cmyk(0%, 50%, 100%, 0%)` 自动得 `#FF8000`；输入 `hsv(0, 100%, 100%)` 自动得 `#FF0000`、`4.00 : 1` AA 仅大字 / `5.25 : 1` AA；输入 `zzz` 自动报错「无法识别的颜色："zzz"（支持 #RGB、#RRGGBB、rgb(...)、hsl(...)、hsv(...)、cmyk(...)）」并清掉旧结果；点「填入示例」恢复 `#2563eb`；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 最终构建 wasm gzip 6,758,521 字节（约 6.45 MB）。
