@@ -298,7 +298,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、格式转换、命名风格、Recipe、二维码、JWT、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（视觉仍为统一「清空」按钮）；证书页原有清空按钮保留。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、JWT、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上三者视觉仍为统一「清空」按钮）；证书页原有清空按钮保留。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -644,3 +644,40 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：URL 样例立即显示字段表、query 解码值与「复制全部文本」；CIDR 样例显示网段 / 网络地址 / 广播地址 / 子网掩码 / 可用主机数 / 主机范围 / IP 版本并可逐项复制；390×844 下输入、字段和复制图标单列不溢出；真实聚焦 URL / CIDR 输入并键入后 180 ms 自动出结果且焦点保留。
 - 实际 WASM 浏览器（`?tool=net`，1440×1000）：键入 `https://example.com/search?q=tol%20toolbox&lang=zh#top` 后不点按钮立即显示协议 / 主机 / 路径 / 片段 / 2 个解码参数（`tol toolbox`、`zh`）；键入 `10.0.0.0/24 10.0.0.5` 后不点按钮立即显示网段、网络 / 广播地址、掩码、254 可用主机、范围、IPv4 及「包含 10.0.0.5」；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,689,989 字节（约 6.38 MB）。
+
+## 4.23 体验对标：格式转换自动重算、方向分组与结果回填
+
+**调研日期**：2026-12-20。格式转换页有 14 个方向（JSON ↔ YAML / CSV / XML / INI / ENV / query，JSON → TOML / SQL 等）；此前所有按钮平铺、点击才转换、结果在按钮下方，方向多了以后容易点错或来回找结果。按 `docs/02` §2.7 核对 JSON Formatter、ConvertJson.com 与 DevToys。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [JSON Formatter — JSON to YAML](https://jsonformatter.org/json-to-yaml)：标题「JSON to YAML Converter」，页面具备 Load Data、JSON to YAML、YAML Download / Plain YAML，可在线保存 / 生成分享链接、按 URL 载入外部数据、上传文件；也提供格式化、保存、分享、打印等结果出口。属于在线转换站标杆，强调导出与分享。
+- [ConvertJson.com — Convert JSON To YAML](https://www.convertjson.com/json-to-yaml.htm)：说明「Enter your data below and Press the Convert button. The output will display below the Convert button.」；支持选 JSON 文件 / 输入 URL / 粘贴文本、选择编码、下载结果（.yaml）；并列出 YAML→JSON、TOML→JSON、CSV→JSON、XML→JSON、JSON→JSON Lines / SQL 等大量方向。按钮触发 + 多入口 + 多方向是其典型模型。
+- [DevToys](https://devtoys.app/)（2.0）：30 个默认离线工具中包含 JSON ↔ YAML 等转换器，强调本地、隐私优先；适合作为「同屏完成转换、结果可继续复用、不依赖网络」的参照。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 转换触发 | ConvertJson 需要点 Convert 后输出；JSON Formatter 同样由操作触发；TOL 旧版 14 个按钮都需点击 | 输入变化 220 ms 后自动按上次方向重算；尚未选方向但输入是合法 JSON 时默认 JSON→YAML；非 JSON 且未选方向时不自动默认、不误报，等用户点方向；显式按钮会取消待执行自动任务并立即执行 | 比两个在线标杆少一次点击；保留方向选择权；合法 JSON 判定在工具层 `jsonx.Validate` 完成，UI 不写解析逻辑 |
+| 方向清晰度 | 在线标杆把每个方向做成独立页面 / 入口，方向本身清晰但需切换页面；TOL 旧版 14 个按钮平铺、无法看出当前方向 | 按「JSON → 其它格式」与「其它格式 → JSON」两组呈现；当前生效方向主色高亮（初始无方向时 JSON→YAML 作为默认主按钮）；清空 / 应用到输入会复位方向；`Ctrl/Cmd+Enter` 仍按上次方向（默认 JSON→YAML） | 同页多方向比旧版清楚，少开页面；**没有** 独立双栏编辑器 / 站点式多页面导航 |
+| 结果位置与复用 | ConvertJson 输出在 Convert 按钮下方，可下载 .yaml；JSON Formatter 可下载 / 保存 / 分享 / 打印 | 结果卡上移到方向按钮之前，窄屏先看到输出；复制结果保留；新增「应用到输入」把输出回填为下一次输入并清空结果、复位方向，方便接续校验；状态反馈沿用统一 toast | 复用路径更顺；**没有** 文件下载 / 上传 / 在线保存 / 分享链接 / 打印 |
+| 即时反馈与示例 | 在线标杆有 Examples / Load Data、文件与 URL 载入；TOL 旧版「填入示例」只填不转 | 「填入示例」设置 JSON 后立即按 JSON→YAML 转换；`openWith("convert", text)` 清空旧方向，对合法 JSON 立即出结果、其它文本等用户选择；后续输入变化自动沿用已选方向（例如 YAML→JSON） | 示例与直达路径更即时；未实现文件 / URL 输入 |
+| 大输入 / 错误 | 在线标杆提供文件加载与在线保存；TOL 旧版一次性全量转换 | 输入 >256 KiB 时清空结果 / 错误、暂停自动转换并显示提示，方向按钮仍可立即运行；空输入显式按钮也不报错；转换失败保留当前方向，由本地化错误说明原因；自动运行不写历史 | 有界降级与错误口径清楚；不声称超大文件流式转换 |
+| 隐私 | JSON Formatter 的在线保存 / 分享通常需要公开或登录，ConvertJson / DevToys 为在线或本地工具 | 全部转换在本地完成，无上传 / 网络请求；默认离线，不生成分享链接 | 隐私上是明确优势；有意以本地复制 / 回填替代在线保存与分享 |
+
+**有意不做 / 已知差距**：文件选择 / 拖放 / 下载结果、按 URL 载入、在线保存与分享链接、打印、CSV 编码选择；独立左右双栏编辑器与实时并排预览；TOML→JSON / JSON Lines / TSV / HTML Table / Excel 与更多方向（当前只做 JSON→TOML，其余为既有方向）；批量多文件转换、超大文件流式转换。现有 SQL / query / INI / ENV 等转换保留，不在本轮扩张。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 `convOp *mgo.Signal[string]`（当前方向，用于按钮高亮动态区）、`convAutoPaused *mgo.Signal[bool]` 与 `convAutoGen int`；`openWith("convert", text)` 交给 `openWithConvert`，重置旧方向与结果并仅对合法 JSON 立即运行默认 JSON→YAML。`lastConvOp` 仍保留供 `refreshOutputs` 与 `Ctrl/Cmd+Enter` 使用，但与 `convOp` 同步写入。
+- `ui/convert.go`：`scheduleConvert` 220 ms 防抖 + 独立 generation；自动回调在 `suppressHis` 下运行，空输入清结果 / 错误，>256 KiB 清结果 / 错误并暂停；`runConvert` 显式入口取消待执行定时；`runConvertNow` 集中设置当前方向、计算并写历史；`clearConvert` 复位方向 / 暂停 / 待执行任务；`openWithConvert` 与 `applyConvertResult` 清旧方向，避免把旧方向套到回填结果上。
+- 方向按钮由 `convertGroups` 生成（`convertAction{LabelKey, Op}`），每组按钮放在只读 `convOp.Get()` 的 `mgo.Dynamic` 内：当前方向用 `ant.Primary()`，初始无方向时 `to_yaml` 为主按钮；其余按钮无特殊颜色，全部文案走 `internal/i18n`。结果卡 `convertResultCard` 仅在 `convOut` 非空时构建，含 `codeBlock(clip)`、复制结果与「应用到输入」。
+- `internal/i18n/catalog_v16.go` 新增中英文自动重算提示、暂停标题 / 说明、方向分组标题、「应用到输入」。`jsonx.Validate` 仅用于 UI 默认方向选择；真正转换仍在 `internal/tools/convertx`。
+
+**验收证据**：
+
+- `ui/convert_ux_test.go`：`TestConvertAutoDefaultsJSONAndRemembersDirection` 校验合法 JSON 无方向时默认 JSON→YAML、自动不写历史、输入变化自动重算、显式 YAML→JSON 后记住方向并自动重算且不再写历史；`TestConvertNoDefaultForNonJSONWithoutDirection` 校验 YAML 输入未选方向时不自动默认、不误报；`TestConvertAutoPauseClearAndEmpty` 校验 >256 KiB 暂停清结果、缩小恢复、清空取消待执行定时并复位方向、空输入显式按钮不报错；`TestConvertApplyResultAndOpenWith` 校验应用结果回填输入并清方向、随后反向转换成功、`openWith("convert", json)` 立即出 YAML。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：真实聚焦「转换输入」键入合法 JSON 后不点按钮自动出现 YAML 结果，结果卡位于方向按钮之前；点击「YAML → JSON」后输出更新为 JSON 且该按钮成为主色高亮；点击「应用到输入」后输入变为结果文本、结果消失、方向复位为 JSON→YAML 默认；390×844 下输入、结果卡与分组按钮单列无横向溢出；英文最长按钮「Query string → JSON」不截断。
+- 实际 WASM 浏览器（`?tool=convert`，1440×1000）：键入 `{"id":1,"name":"tol","tags":["json","yaml"]}` 后不点按钮自动出现 YAML 结果卡；点击「YAML → JSON」输出 JSON 并将该方向高亮；把输入替换为 `id: 9` / `name: changed` 后不点按钮自动按 YAML→JSON 更新结果；点击「应用到输入」后输入变为 JSON、结果卡消失、方向复位；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,693,912 字节（约 6.38 MB）。

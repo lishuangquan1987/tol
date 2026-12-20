@@ -117,9 +117,11 @@ type App struct {
 	queryRows  []queryRow // 当前参数行，仅 UI 线程读写
 
 	// 格式转换
-	convIn  *mgo.Signal[string]
-	convOut *mgo.Signal[string]
-	convErr *mgo.Signal[string]
+	convIn         *mgo.Signal[string]
+	convOut        *mgo.Signal[string]
+	convErr        *mgo.Signal[string]
+	convOp         *mgo.Signal[string]
+	convAutoPaused *mgo.Signal[bool]
 
 	// 命名风格
 	nameIn    *mgo.Signal[string]
@@ -448,6 +450,7 @@ type App struct {
 	pwAutoGen    int
 	urlAutoGen   int
 	cidrAutoGen  int
+	convAutoGen  int
 	lastConvOp   string
 	lastRegex    string
 	regexAutoGen int
@@ -552,9 +555,11 @@ func NewApp(version string) *App {
 		queryRev:   mgo.NewSignal(0),
 		queryOut:   mgo.NewSignal(""),
 
-		convIn:  mgo.NewSignal(""),
-		convOut: mgo.NewSignal(""),
-		convErr: mgo.NewSignal(""),
+		convIn:         mgo.NewSignal(""),
+		convOut:        mgo.NewSignal(""),
+		convErr:        mgo.NewSignal(""),
+		convOp:         mgo.NewSignal(""),
+		convAutoPaused: mgo.NewSignal(false),
 
 		nameIn:    mgo.NewSignal(""),
 		nameOut:   mgo.NewSignal(""),
@@ -1240,7 +1245,7 @@ func (a *App) openWith(toolID, text string) {
 		a.refreshEscapeSmartNow()
 		a.bumpEscRev()
 	case "convert":
-		a.convIn.Set(text)
+		a.openWithConvert(text)
 	case "base":
 		a.baseIn.Set(strings.TrimSpace(text))
 		a.runBase()
