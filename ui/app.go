@@ -19,6 +19,7 @@ import (
 	"github.com/lishuangquan1987/tol/internal/registry"
 	"github.com/lishuangquan1987/tol/internal/tools/barcodex"
 	"github.com/lishuangquan1987/tol/internal/tools/certx"
+	"github.com/lishuangquan1987/tol/internal/tools/detect"
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 	"github.com/lishuangquan1987/tol/internal/tools/idgen"
@@ -85,7 +86,14 @@ type App struct {
 	recordingKeys  bool // 快捷键录制中，暂时注销全局快捷键
 	quitting       bool // 正在退出，允许关闭主窗口
 
-	homeIn *mgo.Signal[string]
+	homeIn              *mgo.Signal[string]
+	homeRev             *mgo.Signal[int]
+	homeAutoPaused      *mgo.Signal[bool]
+	homeDetect          detect.Result
+	homeViewList        []homeView
+	homeAnalyzed        bool
+	homeHistoryQuery    *mgo.Signal[string]
+	homeHistoryClearAsk *mgo.Signal[bool]
 
 	// JSON 工作台
 	jsonIn          *mgo.Signal[string]
@@ -512,6 +520,7 @@ type App struct {
 	mockAutoGen       int
 	recipeAutoGen     int
 	ghAutoGen         int
+	homeAutoGen       int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int
@@ -588,7 +597,13 @@ func NewApp(version string) *App {
 		trayMin:      mgo.NewSignal(trayMinInit),
 		shotHideMain: mgo.NewSignal(shotHideMainInit),
 
-		homeIn: mgo.NewSignal(""),
+		homeIn:              mgo.NewSignal(""),
+		homeRev:             mgo.NewSignal(0),
+		homeAutoPaused:      mgo.NewSignal(false),
+		homeDetect:          detect.Detect(""),
+		homeAnalyzed:        true,
+		homeHistoryQuery:    mgo.NewSignal(""),
+		homeHistoryClearAsk: mgo.NewSignal(false),
 
 		jsonIn:          mgo.NewSignal(""),
 		jsonOut:         mgo.NewSignal(""),
@@ -1094,6 +1109,9 @@ func (a *App) refreshOutputs() {
 	}
 	if len(a.recipeResults) > 0 {
 		a.updateRecipeSummary()
+	}
+	if a.homeAnalyzed && !a.homeAutoPaused.Peek() {
+		a.runHomeAnalysisNow()
 	}
 	if len(a.imgBytes) > 0 || len(a.imgResult) > 0 {
 		a.refreshImageInfo()

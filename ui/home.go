@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
@@ -14,6 +15,11 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/escape"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 	"github.com/lishuangquan1987/tol/internal/tools/jsonx"
+)
+
+const (
+	homeAutoDelay    = 180 * time.Millisecond
+	homeAutoMaxBytes = 256 << 10
 )
 
 type homeView struct {
@@ -35,19 +41,31 @@ func (a *App) homePage() {
 		textArea(a.homeIn,
 			ant.Placeholder(tr("home.placeholder")),
 			ant.TextAreaRows(8),
-			ant.AriaLabel(tr("home.aria")))
+			ant.AriaLabel(tr("home.aria")),
+			ant.OnChange(a.scheduleHomeAnalysis))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.homeIn.Set(sampleJSON) }))
-			a.clearButton(a.homeIn)
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+				a.homeIn.Set(sampleJSON)
+				a.scheduleHomeAnalysis()
+			}))
+			ant.Button(tr("home.analyze"), ant.OnClick(a.runHomeAnalysis))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearHome))
+		})
+		ant.Paragraph(tr("home.live_hint"), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if a.homeAutoPaused.Get() {
+				ant.Alert(tr("home.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("home.live_paused_desc")))
+			}
 		})
 
 		a.homeQuickCard(t, tr)
 
-		mgo.Dynamic(func() {
-			text := a.homeIn.Get()
-			res := detect.Detect(text)
-
+		mgo.DynamicOn(a.homeRev.Get, func(int) {
+			if !a.homeAnalyzed {
+				return
+			}
+			res := a.homeDetect
 			ant.Card(tr("home.result_title"), func() {
 				row := mgo.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2)), s.Wrap(true))
 				row.Children(func() {
@@ -67,11 +85,11 @@ func (a *App) homePage() {
 				}
 			})
 
-			if strings.TrimSpace(text) == "" {
+			if len(a.homeViewList) == 0 {
 				return
 			}
 			ant.Card(tr("home.views_title"), func() {
-				for _, v := range a.homeViews(text, lang) {
+				for _, v := range a.homeViewList {
 					v := v
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 						ant.Paragraph(v.Name, ant.TextStrong())
@@ -86,6 +104,63 @@ func (a *App) homePage() {
 
 		a.historyCard(lang)
 	})
+}
+
+// runHomeAnalysis 是显式入口：取消待执行自动任务并立即识别当前输入（不写历史）。
+func (a *App) runHomeAnalysis() {
+	a.homeAutoGen++
+	a.homeAutoPaused.Set(false)
+	a.runHomeAnalysisNow()
+}
+
+// runHomeAnalysisNow 同步计算检测结果与多视角，仅刷新 homeRev 让动态区重绘。
+func (a *App) runHomeAnalysisNow() {
+	text := a.homeIn.Peek()
+	a.homeDetect = detect.Detect(text)
+	a.homeViewList = nil
+	if strings.TrimSpace(text) != "" {
+		a.homeViewList = a.homeViews(text, a.lang.Peek())
+	}
+	a.homeAnalyzed = true
+	a.homeRev.Set(a.homeRev.Peek() + 1)
+}
+
+// clearHome 取消待执行自动识别并复位输入 / 识别结果 / 多视角 / 暂停（保留历史）。
+func (a *App) clearHome() {
+	a.homeAutoGen++
+	a.homeIn.Set("")
+	a.homeAutoPaused.Set(false)
+	a.homeDetect = detect.Detect("")
+	a.homeViewList = nil
+	a.homeAnalyzed = true
+	a.homeRev.Set(a.homeRev.Peek() + 1)
+}
+
+// scheduleHomeAnalysis 在输入变化后 180 ms 自动识别并生成多视角（不写历史）；
+// 输入 >256 KiB 清空过期识别并暂停，显式「识别当前输入」仍可立即分析一次。
+func (a *App) scheduleHomeAnalysis() {
+	a.homeAutoGen++
+	seq := a.homeAutoGen
+	if len(a.homeIn.Peek()) > homeAutoMaxBytes {
+		a.homeAnalyzed = false
+		a.homeViewList = nil
+		a.homeDetect = detect.Result{}
+		a.homeAutoPaused.Set(true)
+		a.homeRev.Set(a.homeRev.Peek() + 1)
+		return
+	}
+	a.homeAutoPaused.Set(false)
+	run := func() {
+		if seq != a.homeAutoGen {
+			return
+		}
+		a.runHomeAnalysisNow()
+	}
+	if ctx := currentUIContext(); ctx != nil {
+		ctx.After(homeAutoDelay, run)
+		return
+	}
+	time.AfterFunc(homeAutoDelay, func() { a.postUI(run) })
 }
 
 // homeQuickCard 在首页输入为空时展示收藏、最近使用（或首次使用时的常用推荐）快捷入口，
@@ -134,47 +209,151 @@ func (a *App) homeQuickCard(t *mgo.Theme, tr func(string, ...any) string) {
 	})
 }
 
+// historyRow 是历史列表的一行：保留原切片下标以便单条删除，Label 为当前语言工具名。
+type historyRow struct {
+	Index int
+	Item  historyItem
+	Label string
+}
+
+func historyToolLabel(it historyItem, lang i18n.Lang) string {
+	if e, ok := registry.Get(it.ToolID); ok {
+		return i18n.T(lang, e.NameKey)
+	}
+	return it.ToolID
+}
+
+// historyRows 按当前语言工具名 / 工具 ID / 预览 / 原文做大小写不敏感筛选。
+func (a *App) historyRows(lang i18n.Lang, query string) []historyRow {
+	q := strings.ToLower(strings.TrimSpace(query))
+	out := make([]historyRow, 0, len(a.history))
+	for i, it := range a.history {
+		label := historyToolLabel(it, lang)
+		if q != "" {
+			hay := strings.ToLower(label + " " + it.ToolID + " " + it.Preview + " " + it.Text)
+			if !strings.Contains(hay, q) {
+				continue
+			}
+		}
+		out = append(out, historyRow{Index: i, Item: it, Label: label})
+	}
+	return out
+}
+
+// askClearHistory 先进入清空确认态，避免一次误点清掉全部历史。
+func (a *App) askClearHistory() { a.homeHistoryClearAsk.Set(true) }
+
+func (a *App) cancelClearHistory() { a.homeHistoryClearAsk.Set(false) }
+
+func (a *App) confirmClearHistory() {
+	if !a.homeHistoryClearAsk.Peek() {
+		return
+	}
+	a.history = nil
+	clearHistory()
+	a.homeHistoryClearAsk.Set(false)
+	a.homeHistoryQuery.Set("")
+	a.historyRev.Set(a.historyRev.Peek() + 1)
+}
+
+// deleteHistoryItem 删除单条历史并写回存储；删空时复位筛选与确认态。
+func (a *App) deleteHistoryItem(i int) {
+	if i < 0 || i >= len(a.history) {
+		return
+	}
+	next := make([]historyItem, 0, len(a.history)-1)
+	next = append(next, a.history[:i]...)
+	next = append(next, a.history[i+1:]...)
+	a.history = next
+	saveHistory(next)
+	if len(next) == 0 {
+		a.homeHistoryQuery.Set("")
+		a.homeHistoryClearAsk.Set(false)
+	}
+	a.historyRev.Set(a.historyRev.Peek() + 1)
+}
+
 func (a *App) historyCard(lang i18n.Lang) {
 	t := mgo.Untrack(mgo.Current().Theme)
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	mgo.Dynamic(func() {
 		_ = a.historyRev.Get()
+		_ = a.homeHistoryClearAsk.Get()
+		q := strings.TrimSpace(a.homeHistoryQuery.Get())
 		items := a.history
+		rows := a.historyRows(lang, q)
 		ant.Card(tr("home.history_title"), func() {
 			if len(items) == 0 {
 				ant.Paragraph(tr("home.history_empty"), ant.TextSecondary())
 				return
 			}
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-				ant.Button(tr("home.history_clear"), ant.ButtonText(), ant.OnClick(func() {
-					a.history = nil
-					clearHistory()
-					a.historyRev.Set(a.historyRev.Peek() + 1)
-				}))
+			ant.TextInput(a.homeHistoryQuery,
+				ant.Placeholder(tr("home.history_search")),
+				ant.AriaLabel(tr("home.history_search_aria"))).Style(s.Width(s.Fill))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					if q != "" {
+						ant.Paragraph(tr("home.history_filter_count", len(items), len(rows)), ant.TextSecondary())
+					} else {
+						ant.Paragraph(tr("home.history_count", len(items)), ant.TextSecondary())
+					}
+				})
+				if q != "" {
+					ant.Button(tr("home.history_clear_filter"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(func() { a.homeHistoryQuery.Set("") }))
+				}
+				if a.homeHistoryClearAsk.Peek() {
+					ant.Button(tr("home.history_confirm_clear"), ant.Size(ant.Small), ant.Danger(), ant.OnClick(a.confirmClearHistory))
+					ant.Button(tr("home.history_cancel"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(a.cancelClearHistory))
+				} else {
+					ant.Button(tr("home.history_clear"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(a.askClearHistory))
+				}
 			})
-			for _, it := range items {
-				it := it
-				row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true))
-				row.Children(func() {
-					nameKey := ""
-					if e, ok := registry.Get(it.ToolID); ok {
-						nameKey = e.NameKey
+			if a.homeHistoryClearAsk.Peek() {
+				ant.Alert(tr("home.history_clear_confirm", len(items)), ant.AlertType(ant.StatusWarning))
+			}
+			if len(rows) == 0 {
+				ant.Paragraph(tr("home.history_no_match", q), ant.TextSecondary())
+				return
+			}
+			for _, hr := range rows {
+				hr := hr
+				it := hr.Item
+				text := it.Text
+				if text == "" {
+					text = it.Preview
+				}
+				idx := hr.Index
+				preview := func() {
+					ant.Paragraph(it.Preview, ant.TextSecondary())
+					if !it.At.IsZero() {
+						ant.Paragraph(tr("home.history_at", it.At.Local().Format("2006-01-02 15:04")), ant.TextSecondary())
 					}
-					label := it.ToolID
-					if nameKey != "" {
-						label = tr(nameKey)
-					}
-					ant.Tag(label)
-					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						ant.Paragraph(it.Preview, ant.TextSecondary())
-					})
-					text := it.Text
-					if text == "" {
-						text = it.Preview
-					}
-					ant.Button(tr("home.history_open"), ant.ButtonText(), ant.OnClick(func() {
+				}
+				actions := func() {
+					ant.Button(tr("common.copy"), ant.Size(ant.Small), ant.ButtonText(),
+						ant.AriaLabel(tr("common.copy")+" "+hr.Label),
+						ant.OnClick(func() { a.copyText(text) }))
+					ant.Button(tr("home.history_open"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(func() {
 						a.openWith(it.ToolID, text)
 					}))
+					ant.Button(tr("home.history_delete"), ant.Size(ant.Small), ant.ButtonText(),
+						ant.AriaLabel(tr("home.history_delete_aria", hr.Label)),
+						ant.OnClick(func() { a.deleteHistoryItem(idx) }))
+				}
+				if a.isMobile() {
+					// 手机端：工具 Tag、预览 / 时间与操作按钮分行，避免预览列被挤成窄条。
+					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Padding(t.Space(1), 0)).Children(func() {
+						ant.Tag(hr.Label)
+						preview()
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Wrap(true), s.Align(s.Center)).Children(actions)
+					})
+					continue
+				}
+				row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true))
+				row.Children(func() {
+					ant.Tag(hr.Label)
+					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(preview)
+					actions()
 				})
 			}
 		})
