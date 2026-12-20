@@ -21,6 +21,7 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 	"github.com/lishuangquan1987/tol/internal/tools/idgen"
+	"github.com/lishuangquan1987/tol/internal/tools/netx"
 	"github.com/lishuangquan1987/tol/internal/tools/recipe"
 	"github.com/lishuangquan1987/tol/internal/tools/vaultx"
 )
@@ -127,12 +128,16 @@ type App struct {
 	nameStyle *mgo.Signal[int]
 
 	// URL 解析与 CIDR
-	urlIn   *mgo.Signal[string]
-	urlOut  *mgo.Signal[string]
-	urlErr  *mgo.Signal[string]
-	cidrIn  *mgo.Signal[string]
-	cidrOut *mgo.Signal[string]
-	cidrErr *mgo.Signal[string]
+	urlIn          *mgo.Signal[string]
+	urlOut         *mgo.Signal[string]
+	urlErr         *mgo.Signal[string]
+	urlResult      *mgo.Signal[*netx.URLParts]
+	urlAutoPaused  *mgo.Signal[bool]
+	cidrIn         *mgo.Signal[string]
+	cidrOut        *mgo.Signal[string]
+	cidrErr        *mgo.Signal[string]
+	cidrInfo       *mgo.Signal[*netx.CIDRInfo]
+	cidrAutoPaused *mgo.Signal[bool]
 
 	// 二维码
 	qrIn      *mgo.Signal[string]
@@ -441,6 +446,8 @@ type App struct {
 	queryAutoGen int
 	hashAutoGen  int
 	pwAutoGen    int
+	urlAutoGen   int
+	cidrAutoGen  int
 	lastConvOp   string
 	lastRegex    string
 	regexAutoGen int
@@ -554,12 +561,16 @@ func NewApp(version string) *App {
 		nameErr:   mgo.NewSignal(""),
 		nameStyle: mgo.NewSignal(0),
 
-		urlIn:   mgo.NewSignal(""),
-		urlOut:  mgo.NewSignal(""),
-		urlErr:  mgo.NewSignal(""),
-		cidrIn:  mgo.NewSignal(""),
-		cidrOut: mgo.NewSignal(""),
-		cidrErr: mgo.NewSignal(""),
+		urlIn:          mgo.NewSignal(""),
+		urlOut:         mgo.NewSignal(""),
+		urlErr:         mgo.NewSignal(""),
+		urlResult:      mgo.NewSignal[*netx.URLParts](nil),
+		urlAutoPaused:  mgo.NewSignal(false),
+		cidrIn:         mgo.NewSignal(""),
+		cidrOut:        mgo.NewSignal(""),
+		cidrErr:        mgo.NewSignal(""),
+		cidrInfo:       mgo.NewSignal[*netx.CIDRInfo](nil),
+		cidrAutoPaused: mgo.NewSignal(false),
 
 		qrIn:      mgo.NewSignal(""),
 		qrOut:     mgo.NewSignal(""),
@@ -1244,6 +1255,7 @@ func (a *App) openWith(toolID, text string) {
 		a.recipeIn.Set(text)
 	case "net":
 		a.urlIn.Set(text)
+		a.runURL()
 	case "github":
 		a.ghIn.Set(strings.TrimSpace(text))
 		a.runGh()

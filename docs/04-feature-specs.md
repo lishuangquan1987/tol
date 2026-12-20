@@ -298,7 +298,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、格式转换、命名风格、Recipe、二维码、JWT、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算、URL/CIDR；证书页原有清空按钮保留。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、格式转换、命名风格、Recipe、二维码、JWT、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（视觉仍为统一「清空」按钮）；证书页原有清空按钮保留。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -607,3 +607,40 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：首次进入生成 16 位默认密码并显示绿色 4 段强度条与「强度：很强」；真实聚焦「待计算文本」键入 `hello` 后自动出现五行摘要且密码保持不变；点击取消「符号 !@#$…」后不点生成按钮即自动换新密码且不再含符号；密码卡片在 MD5 反查之前，390×844 下输入、结果、密码卡与强度条单列无横向溢出。
 - 实际 WASM 浏览器（`?tool=hash`，1440×1000）：深链接打开即出现一个 16 位默认随机密码、4 段绿色强度条与复制按钮；键入 `hello` 后无需点按钮出现 MD5 `5d41402abc4b2a76b9719d911017c592` 等五种摘要；点击取消符号后密码从原值自动变为不含符号的新 16 位密码；切换 English 后界面标签更新而密码保持不变；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,680,818 字节（约 6.37 MB）。
+
+## 4.22 体验对标：URL / CIDR 自动解析与逐字段复制
+
+**调研日期**：2026-12-20。URL / CIDR 网络工具是「粘贴链接 / 网段就想立刻看到拆分或可用范围」的高频场景，按 `docs/02` §2.7 核对 Browserling URL Parser、CIDR.xyz 与 IT-Tools。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [Browserling URL Component Parser](https://www.browserling.com/tools/url-parse)：定位为「paste your link, press URL Parse button, get it split into components」；即 URL 解析需要用户手动点一次按钮，结果是拆分后的各组件；还支持 `?input=` 预填参数、多语言 / 浏览器测试等周边能力。
+- [CIDR.xyz](https://cidr.xyz/)：页面自称「Interactive visual CIDR and IP range calculator」；粘贴 IPv4 CIDR 后即时显示 Netmask、CIDR Base IP、Broadcast IP、Count、First Usable IP、Last Usable IP，提供 Copy CIDR 与 Copy Share Link，并给出 32 位二进制可视化位图；页面与 FAQ 以 IPv4 CIDR 为主，未声称支持 IPv6。
+- [URL Encoder & Decoder](https://www.urlencoder.org/) 与 [IT-Tools](https://it-tools.tech/url-parser)：位于同一 URL 工具链。URLEncoder 页面提供 Live mode，开启后「encodes in real-time as you type or paste」；IT-Tools 的 URL parser 路由可访问，但页面为纯前端渲染，抓取未暴露内部文本，因此不把其具体交互细节写成已核实事实，仅作为聚合站工具入口参照。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| URL 解析反馈 | Browserling 需点击 URL Parse 按钮后得到各组件；URLEncoder 有 Live mode 选项可边输入边处理 | URL 输入变化 180 ms 后自动解析并显示结构化结果；空输入清空、错误在当前卡片说明；示例点击立即解析；首页识别 `openWith("net", text)` 立即解析；解析独立 generation 取消旧定时 | 比 Browserling 的单次按钮模型少一步；接近 Live mode 的即时反馈；未做 URL 规范化 / 默认端口推断等增强 |
+| URL 结果可读 / 可复用 | Browserling 拆分 URL 组件供复制；TOL 旧版把全部信息拼成纯文本块 | 拆成「字段表」：协议 / 主机 / 端口 / 路径 / 用户信息 / 片段，非空字段逐行显示并带独立复制图标；Query 参数显示解码后的键值（`%XX` 还原、`+` 视为空格）并说明解码口径，每个非空值可单独复制；底部保留「复制全部文本」生成原来的纯文本格式 | 比旧版查找 / 手动截取快；保留既有「复制全部」兼容；不显示空字段，不额外推断默认值 |
+| CIDR 即时反馈 | CIDR.xyz 粘贴后即时显示 Netmask / Base IP / Broadcast / Count / First & Last usable | CIDR / 「网段 + 待检查 IP」输入变化 180 ms 自动计算；示例立即计算；错误给出具体无效部分；同时支持 IPv4 与 IPv6（既有 netx 能力）与包含检查 | 核心即时反馈与 CIDR.xyz 持平；TOL 额外支持 IPv6 与第二 IP 包含检查 |
+| CIDR 结果复用 | CIDR.xyz 提供 Copy CIDR 与 Copy Share Link；TOL 旧版只有整段文本复制 | 子网信息用字段表：网段 / 网络地址 / 广播地址 / 子网掩码 / 可用主机数 / 主机范围 / IP 版本 / 包含检查，逐项带复制；底部「复制全部文本」保留原文本；错误 / 空输入状态处理与 URL 一致 | 逐字段复制比旧版方便；**没有**二进制位可视化、分享链接、Copy CIDR 专属按钮（网段行可直接复制） |
+| 大输入 / 边界 | 标杆工具面向常规 URL 与 IPv4 CIDR；TOL 原实现一次点击全量解析 | 两个输入分别 >256 KiB 时只清空对应结构化结果 / 文本结果并显示暂停提示，显式按钮仍可运行；清空 / 样本 / 显式解析都会取消待执行定时；空输入不再报错 | 有界降级、提示明确；不声称支持超大 URL / 网段的流式处理 |
+| 视觉 / 错误说明 | CIDR.xyz 的 32 位二进制条是强可视化；TOL 旧版结果是一整块纯文本，长字段对齐较弱 | 字段表标签与值分栏对齐，窄屏自动换行；错误沿用原有本地化错误提示显示在当前卡片；复制按钮带主题色图标、tooltip 与 aria 标签 | 可读性与可访问性提升；**故意不做** 32 位二进制图、分享链接、保存历史 URL |
+
+**有意不做 / 已知差距**：URL 规范化（默认端口 / 默认路径 / 大小写 host）、URL 各组件原始未解码形式对照、punycode / IDN 展示、CIDR 合并 / 拆分 / 路由聚合、32 位二进制可视化位图、Copy Share Link / 分享短链、URL/CIDR 历史收藏、IPv6 以外的特殊地址范围校验。URL query 的可编辑表格与重拼已在转义页提供，同页不重复实现；本页保持只读解析 + 逐字段复制。
+
+**实现与边界**：
+
+- 工具层沿用既有 `netx.ParseURL` / `netx.ParseCIDR`，不把解析逻辑放进 UI；已有 IPv4 / IPv6、掩码、广播、可用主机数、范围、Contains 与错误语义保持。UI 新增 `urlResult *mgo.Signal[*netx.URLParts]`、`cidrInfo *mgo.Signal[*netx.CIDRInfo]`、对应 `*AutoPaused` 与独立 `urlAutoGen / cidrAutoGen`；完整纯文本仍写 `urlOut / cidrOut`，用于「复制全部文本」与已有文案兼容。`ui/app.go` 引入 `netx` 仅用于结构化信号类型。
+- `ui/net.go`：`scheduleURL` / `scheduleCIDR` 各自 180 ms 防抖，自动回调在 `suppressHis` 下运行；空输入清空错误 / 结果，不弹错误；超过 `256 KiB` 清空对应结果并暂停，显式按钮仍可运行；`runURL` / `runCIDR` 立即执行并取消待执行自动任务；`clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果、错误、暂停与对应 generation；`openWith("net", text)` 设输入后立即 `runURL`。
+- 结构化视图：`urlParsedCard` 只渲染非空协议 / 主机 / 端口 / 路径 / 用户信息 / 片段字段，查询键值分行显示并可复制；`cidrInfoCard` 渲染 6 个基础字段 + IP 版本 + 可选包含检查；`netFieldRow` 左侧标签 `t.Space(25)` 定宽不收缩、右侧值 `Grow(1)` 换行、行尾 copy 图标带 `common.copy` tooltip 与 `net.copy_field_aria`；`urlOut / cidrOut` 作为「复制全部文本」数据源。
+- `internal/i18n/catalog_v15.go` 新增中英文自动解析提示、暂停标题 / 说明、复制全部文本、字段复制 aria、query 解码说明、空值文案；原有字段 / CIDR 标签复用。全部 key 双语对齐。
+
+**验收证据**：
+
+- `ui/net_ux_test.go`：`TestURLAutoParseAndPauseResume` 校验 URL 自动解析结构字段 / 解码 query、自动运行不写历史、非法 URL 错误与结构化结果清空、空输入清空、>256 KiB 暂停与缩小恢复；`TestCIDRAutoParseAndIPv6Membership` 校验 IPv4 网段 / 可用主机 / 范围 / Contains、IPv6 版本与包含、非法 CIDR 与空输入；`TestNetClearCancelsPendingAndLargeCIDRPause` 校验清空取消待执行任务、CIDR 大输入暂停与恢复、清空状态；`TestNetOpenWithParsesURLImmediately` 校验首页识别直达立即解析。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：URL 样例立即显示字段表、query 解码值与「复制全部文本」；CIDR 样例显示网段 / 网络地址 / 广播地址 / 子网掩码 / 可用主机数 / 主机范围 / IP 版本并可逐项复制；390×844 下输入、字段和复制图标单列不溢出；真实聚焦 URL / CIDR 输入并键入后 180 ms 自动出结果且焦点保留。
+- 实际 WASM 浏览器（`?tool=net`，1440×1000）：键入 `https://example.com/search?q=tol%20toolbox&lang=zh#top` 后不点按钮立即显示协议 / 主机 / 路径 / 片段 / 2 个解码参数（`tol toolbox`、`zh`）；键入 `10.0.0.0/24 10.0.0.5` 后不点按钮立即显示网段、网络 / 广播地址、掩码、254 可用主机、范围、IPv4 及「包含 10.0.0.5」；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,689,989 字节（约 6.38 MB）。

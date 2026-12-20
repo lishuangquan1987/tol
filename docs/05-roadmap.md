@@ -171,6 +171,7 @@
 - [x] 文本对比对标 Diffchecker / VS Code Diff / Beyond Compare：220 ms 自动比较（合计 >256 KiB 暂停并提示）、选项 / 样例 / 交换即时刷新；桌面双栏 / 移动单列逐行着色，删除浅红 / 新增浅绿 / 行内词级深色块 / 两侧原行号 / 空位占位；旧词级标记文本仅在着色预览省略时作为兜底，行级与 unified 仍可复制；独立输入 aria 标签；证据见 `docs/04` §4.19
 - [x] 转义与编解码对标 CyberChef（Auto Bake / Magic）/ IT-Tools / DevToys（Smart Detection）：纯工具层 `SmartDecodeCandidates` 对转义、URL、Hex、Base64（含 data URI）、Base32、HTML 实体给出可打印候选；卡片可一键采用 / 直接复制且与已采用操作去重；180 ms 自动重跑上次操作、256 KiB 暂停；URL 参数表输入自动解析并保持焦点与手工编辑联动；证据见 `docs/04` §4.20
 - [x] 哈希 / 密码对标 1Password Password Generator / DevToys / CyberChef（Auto Bake）：哈希输入 220 ms 自动计算、256 KiB 暂停、全部摘要复制；首次进入自动生成默认密码，长度 / 字符集改动 180 ms 自动重生成，4 段主题色强度条；密码区前移；切换语言取消待执行重生成且不替换密码；深链接 / 首页识别直达立即出结果；证据见 `docs/04` §4.21
+- [x] URL / CIDR 对标 Browserling URL Parser / CIDR.xyz / IT-Tools：输入 180 ms 自动解析与 256 KiB 暂停；URL 字段表逐项复制、解码后的 query 键值独立复制、复制全部文本；CIDR 字段表逐项复制、IPv4/IPv6 与包含检查；首页识别 openWith 立即解析；证据见 `docs/04` §4.22
 - [ ] 继续逐页对标其余工具（按首屏频次 / 差距优先），每次记录标杆来源、对比结论与验证证据
 
 ## 每个里程碑的 DoD（完成定义）
