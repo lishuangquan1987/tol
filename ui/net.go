@@ -90,22 +90,17 @@ func (a *App) scheduleURL() {
 		return
 	}
 	a.urlAutoPaused.Set(false)
-	time.AfterFunc(netAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.urlAutoGen {
-				return
-			}
-			if strings.TrimSpace(a.urlIn.Peek()) == "" {
-				a.urlOut.Set("")
-				a.urlErr.Set("")
-				a.urlResult.Set(nil)
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runURLNow()
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(netAutoDelay, seq, &a.urlAutoGen, func() {
+		if strings.TrimSpace(a.urlIn.Peek()) == "" {
+			a.urlOut.Set("")
+			a.urlErr.Set("")
+			a.urlResult.Set(nil)
+			return
+		}
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runURLNow()
+		a.suppressHis = oldSuppress
 	})
 }
 
@@ -180,22 +175,17 @@ func (a *App) scheduleCIDR() {
 		return
 	}
 	a.cidrAutoPaused.Set(false)
-	time.AfterFunc(netAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.cidrAutoGen {
-				return
-			}
-			if strings.TrimSpace(a.cidrIn.Peek()) == "" {
-				a.cidrOut.Set("")
-				a.cidrErr.Set("")
-				a.cidrInfo.Set(nil)
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runCIDRNow()
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(netAutoDelay, seq, &a.cidrAutoGen, func() {
+		if strings.TrimSpace(a.cidrIn.Peek()) == "" {
+			a.cidrOut.Set("")
+			a.cidrErr.Set("")
+			a.cidrInfo.Set(nil)
+			return
+		}
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runCIDRNow()
+		a.suppressHis = oldSuppress
 	})
 }
 

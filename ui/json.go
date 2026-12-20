@@ -211,16 +211,11 @@ func (a *App) scheduleJSONWith(forceOp string) {
 		return
 	}
 	a.jsonAutoPaused.Set(false)
-	time.AfterFunc(jsonAutoDelay, func() {
-		a.postUI(func() {
-			if gen != a.jsonAutoGen {
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runJSONNow(op)
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(jsonAutoDelay, gen, &a.jsonAutoGen, func() {
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runJSONNow(op)
+		a.suppressHis = oldSuppress
 	})
 }
 

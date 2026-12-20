@@ -78,6 +78,8 @@ func (a *App) vaultLock() {
 	a.vaultDeleteID = ""
 	a.vaultSearch.Set("")
 	a.vaultCloseForm()
+	a.vaultErrRaw = nil
+	a.vaultErr.Set("")
 	a.vaultRev.Set(a.vaultRev.Peek() + 1)
 }
 
@@ -162,6 +164,8 @@ func (a *App) vaultDelete(id string) {
 		return
 	}
 	a.vaultEntries = entries
+	a.vaultErrRaw = nil
+	a.vaultErr.Set("")
 	delete(a.vaultRevealed, id)
 	a.vaultRev.Set(a.vaultRev.Peek() + 1)
 }
@@ -172,7 +176,7 @@ func (a *App) vaultAskDelete(id string) {
 		return
 	}
 	a.vaultDeleteID = id
-	a.vaultRev.Set(a.vaultRev.Peek() + 1)
+	a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
 }
 
 // vaultCancelDelete 取消待确认删除，保留条目。
@@ -181,7 +185,7 @@ func (a *App) vaultCancelDelete() {
 		return
 	}
 	a.vaultDeleteID = ""
-	a.vaultRev.Set(a.vaultRev.Peek() + 1)
+	a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
 }
 
 // vaultConfirmDelete 仅在确认条对应的条目上执行删除；写入失败时由 vaultDelete
@@ -198,11 +202,11 @@ func (a *App) vaultConfirmDelete(id string) {
 func (a *App) vaultClearSearch() {
 	a.vaultDeleteID = ""
 	a.vaultSearch.Set("")
-	a.vaultRev.Set(a.vaultRev.Peek() + 1)
+	a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
 }
 
 // vaultToggleReveal 切换某条目密码的明文显示。
 func (a *App) vaultToggleReveal(key string) {
 	a.vaultRevealed[key] = !a.vaultRevealed[key]
-	a.vaultRev.Set(a.vaultRev.Peek() + 1)
+	a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
 }

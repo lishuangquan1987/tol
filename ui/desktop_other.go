@@ -45,6 +45,9 @@ func (a *App) handleFileDrop(path string) {
 	}
 	a.homeIn.Set(string(data))
 	a.navigate(pageHome)
+	// 拖入文件不会触发 TextInput 的 OnChange；显式调度识别，让结果（或 >256 KiB
+	// 的暂停提示）与粘贴文本一致，避免输入已变而结果卡仍停在旧内容 / 空状态。
+	a.scheduleHomeAnalysis()
 }
 
 func isTextBytes(data []byte) bool {

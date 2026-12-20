@@ -46,7 +46,7 @@ func (a *App) timePage() {
 			ant.OnChange(a.scheduleTime))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-			ant.Button(tr("time.convert"), ant.Primary(), ant.OnClick(a.runTime))
+			ant.Button(tr("time.convert"), ant.Primary(), ant.OnClick(a.runTimeAll))
 			ant.Button(tr("time.now_btn"), ant.OnClick(func() {
 				a.timeIn.Set(strconv.FormatInt(time.Now().Unix(), 10))
 				a.runTimeAll()
@@ -144,16 +144,11 @@ func (a *App) timePage() {
 func (a *App) scheduleTimeRun(gen *int, fn func()) {
 	*gen++
 	seq := *gen
-	time.AfterFunc(timeAutoDelay, func() {
-		a.postUI(func() {
-			if seq != *gen {
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			fn()
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(timeAutoDelay, seq, gen, func() {
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		fn()
+		a.suppressHis = oldSuppress
 	})
 }
 
@@ -178,7 +173,7 @@ func (a *App) scheduleDate() { a.scheduleTimeRun(&a.dateAutoGen, a.runDate) }
 // runTimeAll 同时刷新主换算结果与已经开启的多时区结果；时区刷新不重复写历史。
 func (a *App) runTimeAll() {
 	a.runTime()
-	if a.timeZoneOut.Peek() != "" {
+	if a.timeZonesOn.Peek() || a.timeZoneOut.Peek() != "" {
 		oldSuppress := a.suppressHis
 		a.suppressHis = true
 		a.runTimeZones()
@@ -192,6 +187,7 @@ func (a *App) clearTime() {
 	a.timeIn.Set("")
 	a.timeOut.Set("")
 	a.timeZoneOut.Set("")
+	a.timeZonesOn.Set(false)
 	a.timeAutoPaused.Set(false)
 }
 
@@ -262,6 +258,7 @@ func (a *App) timeQuickCopyCard(theme *mgo.Theme, tr func(string, ...any) string
 
 // runTimeZones 把输入的时间（复用上方输入框）同时按 UTC、本地与所选时区列出。
 func (a *App) runTimeZones() {
+	a.timeZonesOn.Set(true)
 	a.timeAutoPaused.Set(false)
 	in := strings.TrimSpace(a.timeIn.Peek())
 	if in == "" {

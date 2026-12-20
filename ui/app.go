@@ -231,6 +231,7 @@ type App struct {
 	dateErr     *mgo.Signal[string]
 	timeZone    *mgo.Signal[int]
 	timeZoneOut *mgo.Signal[string]
+	timeZonesOn *mgo.Signal[bool]
 
 	// 哈希与生成
 	hashIn         *mgo.Signal[string]
@@ -302,6 +303,7 @@ type App struct {
 	vaultPass     string         // 主口令（仅内存，永不落盘）
 	vaultEntries  []vaultx.Entry // 解锁后的全部条目
 	vaultRev      *mgo.Signal[int]
+	vaultUiRev    *mgo.Signal[int]
 	vaultErr      *mgo.Signal[string]
 	vaultErrRaw   error
 	vaultPassIn   *mgo.Signal[string] // 解锁口令输入
@@ -350,6 +352,7 @@ type App struct {
 	recipeIn         *mgo.Signal[string]
 	recipeRev        *mgo.Signal[int]
 	recipeErr        *mgo.Signal[string] // 仅存 i18n key
+	recipeErrArgs    []any
 	recipeShare      *mgo.Signal[string]
 	recipeSummary    *mgo.Signal[string]
 	recipeAutoPaused *mgo.Signal[bool]
@@ -400,6 +403,7 @@ type App struct {
 	imgResInfo    *mgo.Signal[string]
 	imgMsg        *mgo.Signal[string]
 	imgErr        *mgo.Signal[string]
+	imgErrRaw     error
 	imgFmt        *mgo.Signal[int]
 	imgQuality    *mgo.Signal[string]
 	imgMaxW       *mgo.Signal[string]
@@ -515,7 +519,9 @@ type App struct {
 	colorAutoGen      int
 	compAutoGen       int
 	qrAutoGen         int
+	qrTplAutoGen      int
 	qrDecAutoGen      int
+	qrDecErrRaw       error
 	barcodeAutoGen    int
 	imgAutoGen        int
 	mockAutoGen       int
@@ -523,6 +529,7 @@ type App struct {
 	ghAutoGen         int
 	homeAutoGen       int
 	lastConvOp        string
+	convOpChosen      bool
 	lastRegex         string
 	regexAutoGen      int
 	lastJWT           string
@@ -725,6 +732,7 @@ func NewApp(version string) *App {
 		dateErr:     mgo.NewSignal(""),
 		timeZone:    mgo.NewSignal(1),
 		timeZoneOut: mgo.NewSignal(""),
+		timeZonesOn: mgo.NewSignal(false),
 
 		hashIn:         mgo.NewSignal(""),
 		hashOut:        mgo.NewSignal(""),
@@ -774,6 +782,7 @@ func NewApp(version string) *App {
 		ghBrowseErr: mgo.NewSignal(""),
 
 		vaultRev:      mgo.NewSignal(0),
+		vaultUiRev:    mgo.NewSignal(0),
 		vaultErr:      mgo.NewSignal(""),
 		vaultPassIn:   mgo.NewSignal(""),
 		vaultNewPass:  mgo.NewSignal(""),
@@ -1034,7 +1043,7 @@ func (a *App) refreshOutputs() {
 		a.runEscape(a.lastEscOp)
 	}
 	if (a.convOut.Peek() != "" || a.convErr.Peek() != "") && a.lastConvOp != "" {
-		a.runConvert(a.lastConvOp)
+		a.runConvertNow(a.lastConvOp)
 	}
 	if a.nameOut.Peek() != "" || a.nameErr.Peek() != "" {
 		a.runNaming()
@@ -1068,7 +1077,7 @@ func (a *App) refreshOutputs() {
 	if a.timeOut.Peek() != "" {
 		a.runTime()
 	}
-	if a.timeZoneOut.Peek() != "" {
+	if a.timeZoneOut.Peek() != "" || (a.timeZonesOn.Peek() && a.timeOut.Peek() != "") {
 		a.runTimeZones()
 	}
 	if a.snowOut.Peek() != "" {
@@ -1086,7 +1095,7 @@ func (a *App) refreshOutputs() {
 	if a.pwOut.Peek() != "" || a.pwScore.Peek() != "" || a.pwErr.Peek() != "" || a.crackErrRaw != nil {
 		a.refreshPasswordTexts()
 	}
-	if a.ghErrRaw != nil || a.ghKindOut.Peek() != "" || a.ghMirrorsOut.Peek() != "" {
+	if a.ghErrRaw != nil || a.ghKindOut.Peek() != "" || a.ghMirrorsOut.Peek() != "" || a.ghBrowseErrR != nil {
 		a.refreshGhTexts()
 	}
 	if a.idErr.Peek() != "" {
@@ -1095,6 +1104,13 @@ func (a *App) refreshOutputs() {
 	if a.barcodeOut.Peek() != "" || a.barcodeErr.Peek() != "" {
 		a.barcodeAutoGen++
 		a.renderBarcode(false)
+	}
+	if a.baseOut.Peek() != "" || a.baseErr.Peek() != "" {
+		a.baseAutoGen++
+		a.runBaseNow(false)
+	}
+	if a.qrDecErrRaw != nil {
+		a.qrDecErr.Set(a.errText(a.qrDecErrRaw))
 	}
 	if a.certOut.Peek() != "" || a.certErr.Peek() != "" {
 		a.runCert(false)
@@ -1117,6 +1133,12 @@ func (a *App) refreshOutputs() {
 	}
 	if len(a.imgBytes) > 0 || len(a.imgResult) > 0 {
 		a.refreshImageInfo()
+	}
+	if a.imgErrRaw != nil {
+		a.imgErr.Set(a.errText(a.imgErrRaw))
+	}
+	if a.vaultErrRaw != nil {
+		a.vaultErr.Set(a.errText(a.vaultErrRaw))
 	}
 	if a.unitOut.Peek() != "" || a.unitErr.Peek() != "" {
 		a.runUnit()
@@ -1349,7 +1371,12 @@ func (a *App) page(id string) {
 }
 
 // openWith 把当前内容带到指定工具页并切换过去。
+// 带入内容后的即时计算属于导航 / 回填，不重复写入历史；用户在该页再点显式
+// 按钮或 Ctrl/Cmd+Enter 才记录一次。
 func (a *App) openWith(toolID, text string) {
+	oldSuppress := a.suppressHis
+	a.suppressHis = true
+	defer func() { a.suppressHis = oldSuppress }()
 	switch toolID {
 	case "json":
 		a.jsonIn.Set(text)
@@ -1384,11 +1411,11 @@ func (a *App) openWith(toolID, text string) {
 		a.ghIn.Set(strings.TrimSpace(text))
 		a.runGh()
 	case "qr":
-		a.qrIn.Set(text)
+		a.openWithQR(text)
 	case "jwt":
 		a.openWithJWT(text)
 	case "time":
-		a.timeIn.Set(text)
+		a.openWithTime(text)
 	case "hash":
 		a.hashAutoGen++
 		a.hashIn.Set(text)
@@ -1398,9 +1425,9 @@ func (a *App) openWith(toolID, text string) {
 	case "cert":
 		a.openWithCert(text)
 	case "regex":
-		a.reInput.Set(text)
+		a.openWithRegex(text)
 	case "diff":
-		a.diffA.Set(text)
+		a.openWithDiff(text)
 	case "compose":
 		a.openWithCompose(text)
 	case "unit":
@@ -1411,6 +1438,55 @@ func (a *App) openWith(toolID, text string) {
 		// image / mock / shot 等页面不接受任意文本作为输入，切换到该页即可。
 	}
 	a.navigate(toolID)
+}
+
+// openWithTime 带入时间文本，清空旧换算 / 时区结果并立即重算（不写历史）。
+func (a *App) openWithTime(text string) {
+	a.timeAutoGen++
+	a.timeAutoPaused.Set(false)
+	a.timeIn.Set(text)
+	a.timeOut.Set("")
+	a.timeZoneOut.Set("")
+	if strings.TrimSpace(text) != "" {
+		a.runTimeAll()
+	}
+}
+
+// openWithRegex 带入正则输入，清掉旧匹配 / 错误 / 生成代码；若已有表达式则
+// 立即重算一次，避免新输入旁边还挂着旧快照。
+func (a *App) openWithRegex(text string) {
+	a.regexAutoGen++
+	a.reInput.Set(text)
+	a.reOut.Set("")
+	a.reErr.Set("")
+	a.reCode.Set("")
+	a.reView.Set(&regexViewState{})
+	a.rePick.Set(0)
+	if a.rePattern.Peek() != "" {
+		mode := a.lastRegex
+		if mode == "" {
+			mode = "find"
+		}
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runRegexNow(mode)
+		a.suppressHis = oldSuppress
+	}
+}
+
+// openWithDiff 带入左侧文本，清掉旧对比；右侧已有内容时立即重新比较。
+func (a *App) openWithDiff(text string) {
+	a.diffAutoGen++
+	a.diffA.Set(text)
+	a.diffAutoPaused.Set(false)
+	if strings.TrimSpace(a.diffB.Peek()) != "" {
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runDiffNow()
+		a.suppressHis = oldSuppress
+		return
+	}
+	a.clearDiffResult()
 }
 
 // navigate 切换页面并回到内容顶部，避免从长页面切换后停在中途。

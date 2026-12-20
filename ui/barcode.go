@@ -205,6 +205,14 @@ func (a *App) scheduleBarcode() {
 		return
 	}
 	a.barcodeAutoPaused.Set(false)
+	// 参数 / 内容已变：先让旧结果失效，避免 180 ms 防抖期间保存导出旧条码。
+	// SVG / PNG 保存入口在为空时会同步按当前输入重新生成。
+	a.barcodeOut.Set("")
+	a.barcodeErr.Set("")
+	a.barcodeMsg.Set("")
+	a.barcodeMeta.Set("")
+	a.barcodePNG = nil
+	a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
 	run := func() {
 		if seq != a.barcodeAutoGen {
 			return

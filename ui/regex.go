@@ -141,27 +141,23 @@ func (a *App) scheduleRegex() {
 	if a.rePattern.Peek() == "" {
 		a.reErr.Set("")
 		a.reOut.Set("")
+		a.reCode.Set("")
 		a.reView.Set(&regexViewState{})
 		a.rePick.Set(0)
 		return
 	}
-	time.AfterFunc(regexAutoDelay, func() {
-		a.postUI(func() {
-			if gen != a.regexAutoGen {
-				return
-			}
-			if a.selected == nil || a.selected.Peek() != "regex" {
-				return
-			}
-			mode := a.lastRegex
-			if mode == "" {
-				mode = "find"
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runRegexNow(mode)
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(regexAutoDelay, gen, &a.regexAutoGen, func() {
+		if a.selected == nil || a.selected.Peek() != "regex" {
+			return
+		}
+		mode := a.lastRegex
+		if mode == "" {
+			mode = "find"
+		}
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runRegexNow(mode)
+		a.suppressHis = oldSuppress
 	})
 }
 

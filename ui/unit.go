@@ -175,13 +175,8 @@ func (a *App) scheduleUnit() {
 		return
 	}
 	a.unitAutoPaused.Set(false)
-	time.AfterFunc(unitAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.unitAutoGen {
-				return
-			}
-			a.runUnitNow(false)
-		})
+	a.deferAuto(unitAutoDelay, seq, &a.unitAutoGen, func() {
+		a.runUnitNow(false)
 	})
 }
 

@@ -134,7 +134,7 @@ func (a *App) imagePage() {
 func (a *App) pickImageFile() {
 	platform.PickFileData(a.t("image.pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif", "ico"}}}, func(name string, data []byte, err error) {
 		if err != nil {
-			a.imgErr.Set(a.errText(err))
+			a.setImageErr(err)
 			return
 		}
 		if len(data) == 0 {
@@ -147,11 +147,11 @@ func (a *App) pickImageFile() {
 func (a *App) pickImageClip() {
 	platform.ReadClipboardImageAsync(func(data []byte, err error) {
 		if err != nil {
-			a.imgErr.Set(a.errText(err))
+			a.setImageErr(err)
 			return
 		}
 		if len(data) == 0 {
-			a.imgErr.Set(a.t("image.empty"))
+			a.setImageErr(i18n.E("image.empty"))
 			return
 		}
 		a.setImageBytes(data, "clipboard.png")
@@ -164,7 +164,7 @@ func (a *App) loadImageSample() {
 
 func (a *App) setImageBytes(data []byte, name string) {
 	a.imgAutoGen++
-	a.imgErr.Set("")
+	a.setImageErr(nil)
 	a.imgMsg.Set("")
 	a.imgAutoPaused.Set(false)
 	a.imgResult = nil
@@ -177,7 +177,7 @@ func (a *App) setImageBytes(data []byte, name string) {
 		a.imgBytes = nil
 		a.imgName = ""
 		a.refreshImageInfo()
-		a.imgErr.Set(a.errText(err))
+		a.setImageErr(err)
 		return
 	}
 	a.imgBytes = data
@@ -244,6 +244,7 @@ func (a *App) scheduleImage() {
 	}
 	if len(a.imgBytes) > imageAutoMaxBytes || a.imgOrigW*a.imgOrigH > imageAutoMaxPixels {
 		a.imgErr.Set("")
+		a.imgErrRaw = nil
 		a.imgMsg.Set("")
 		a.imgResult = nil
 		a.imgResName = ""
@@ -279,14 +280,23 @@ func (a *App) clearImage() {
 	a.imgResFmt, a.imgResFav, a.imgResW, a.imgResH = "", false, 0, 0
 	a.imgInfo.Set("")
 	a.imgResInfo.Set("")
-	a.imgErr.Set("")
+	a.setImageErr(nil)
 	a.imgMsg.Set("")
 	a.imgAutoPaused.Set(false)
 	a.imgRev.Set(a.imgRev.Peek() + 1)
 }
 
-func (a *App) imageFail(text string) {
-	a.imgErr.Set(text)
+func (a *App) setImageErr(err error) {
+	a.imgErrRaw = err
+	if err == nil {
+		a.imgErr.Set("")
+		return
+	}
+	a.imgErr.Set(a.errText(err))
+}
+
+func (a *App) imageFail(err error) {
+	a.setImageErr(err)
 	a.imgMsg.Set("")
 	a.imgResult = nil
 	a.imgResName = ""
@@ -296,16 +306,40 @@ func (a *App) imageFail(text string) {
 }
 
 func (a *App) runImageNow(op string, record bool) {
-	a.imgErr.Set("")
+	a.setImageErr(nil)
 	a.imgMsg.Set("")
 	if len(a.imgBytes) == 0 {
-		a.imgErr.Set(a.t("image.empty"))
+		a.imageFail(i18n.E("image.empty"))
 		return
 	}
+	idx := a.imgFmt.Peek()
+	if idx < 0 || idx >= len(imgFormats) {
+		idx = 0
+	}
+	format := imgFormats[idx]
+	opt := imgx.Options{Format: format, Quality: 82}
+	// 校验最大宽高：空串或 0 表示不限；负数 / 非整数给出本地化错误并清旧结果。
+	if raw := strings.TrimSpace(a.imgMaxW.Peek()); raw != "" {
+		w, err := strconv.Atoi(raw)
+		if err != nil || w < 0 {
+			a.imageFail(i18n.E("err.image.maxw"))
+			return
+		}
+		opt.MaxWidth = w
+	}
+	if raw := strings.TrimSpace(a.imgMaxH.Peek()); raw != "" {
+		h, err := strconv.Atoi(raw)
+		if err != nil || h < 0 {
+			a.imageFail(i18n.E("err.image.maxh"))
+			return
+		}
+		opt.MaxHeight = h
+	}
+	// Favicon 忽略输出格式 / 质量与最大宽高（但上面的非法最大宽高仍会报错）。
 	if op == "favicon" {
 		out, err := imgx.Favicon(a.imgBytes)
 		if err != nil {
-			a.imageFail(a.errText(err))
+			a.imageFail(err)
 			return
 		}
 		a.imgResult = out
@@ -320,29 +354,6 @@ func (a *App) runImageNow(op string, record bool) {
 		}
 		return
 	}
-	idx := a.imgFmt.Peek()
-	if idx < 0 || idx >= len(imgFormats) {
-		idx = 0
-	}
-	format := imgFormats[idx]
-	opt := imgx.Options{Format: format, Quality: 82}
-	// 校验最大宽高：空串或 0 表示不限；负数 / 非整数给出本地化错误并清旧结果。
-	if raw := strings.TrimSpace(a.imgMaxW.Peek()); raw != "" {
-		w, err := strconv.Atoi(raw)
-		if err != nil || w < 0 {
-			a.imageFail(a.t("err.image.maxw"))
-			return
-		}
-		opt.MaxWidth = w
-	}
-	if raw := strings.TrimSpace(a.imgMaxH.Peek()); raw != "" {
-		h, err := strconv.Atoi(raw)
-		if err != nil || h < 0 {
-			a.imageFail(a.t("err.image.maxh"))
-			return
-		}
-		opt.MaxHeight = h
-	}
 	effective := format
 	if effective == "" {
 		if strings.EqualFold(a.imgOrigFmt, "jpeg") || strings.EqualFold(a.imgOrigFmt, "jpg") {
@@ -351,17 +362,17 @@ func (a *App) runImageNow(op string, record bool) {
 			effective = "png"
 		}
 	}
-	if raw := strings.TrimSpace(a.imgQuality.Peek()); raw != "" && effective == "jpeg" {
+	if raw := strings.TrimSpace(a.imgQuality.Peek()); effective == "jpeg" {
 		q, err := strconv.Atoi(raw)
 		if err != nil || q < 1 || q > 100 {
-			a.imageFail(a.t("err.image.quality"))
+			a.imageFail(i18n.E("err.image.quality"))
 			return
 		}
 		opt.Quality = q
 	}
 	out, err := imgx.Resize(a.imgBytes, opt)
 	if err != nil {
-		a.imageFail(a.errText(err))
+		a.imageFail(err)
 		return
 	}
 	a.imgResult = out
@@ -410,7 +421,7 @@ func (a *App) saveImageResult() {
 	if len(a.imgResult) == 0 {
 		return
 	}
-	a.imgErr.Set("")
+	a.setImageErr(nil)
 	a.imgMsg.Set("")
 	name := a.imgResName
 	if name == "" {
@@ -418,7 +429,7 @@ func (a *App) saveImageResult() {
 	}
 	saved, err := platform.SaveFile(a.t("common.save_result"), name, a.imgResult)
 	if err != nil {
-		a.imgErr.Set(a.errText(err))
+		a.setImageErr(err)
 		return
 	}
 	if saved != "" {

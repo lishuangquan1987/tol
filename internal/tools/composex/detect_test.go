@@ -20,6 +20,11 @@ func TestDetectDirection(t *testing.T) {
 		{"leading blank lines", "\n\n  " + run, "from_run"},
 		{"crlf compose", "services:\r\n  web:\r\n    image: nginx", "to_run"},
 		{"unknown text", "hello world", ""},
+		{"docker compose up", "docker compose up -d", ""},
+		{"docker build", "docker build -t demo .", ""},
+		{"docker ps", "docker ps -a", ""},
+		{"docker container run with tab", "docker\tcontainer\trun --rm alpine", "from_run"},
+		{"comment mentions docker run", "# docker run --rm alpine\nhello world", ""},
 		{"empty", "   \n\t", ""},
 		{"comments only", "# just a note\n# another", ""},
 	}

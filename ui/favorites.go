@@ -214,7 +214,7 @@ func (a *App) recordRecent(id string) {
 // hasPrimaryAction 报告工具是否支持 Ctrl/Cmd+Enter 的主操作。
 func hasPrimaryAction(id string) bool {
 	switch id {
-	case "json", "escape", "convert", "naming", "recipe", "net", "qr", "jwt",
+	case "json", "escape", "convert", "naming", "recipe", "net", "github", "qr", "jwt",
 		"time", "hash", "crypto", "id", "barcode", "cert", "regex", "diff", "mock",
 		"compose", "unit", "color":
 		return true
@@ -272,11 +272,15 @@ func (a *App) runPrimary() {
 		}
 	case "jwt":
 		if strings.TrimSpace(a.jwtIn.Peek()) != "" {
-			a.runJWT("decode")
+			if a.jwtMode.Peek() == "verify" {
+				a.runJWT("verify")
+			} else {
+				a.runJWT("decode")
+			}
 		}
 	case "time":
 		if strings.TrimSpace(a.timeIn.Peek()) != "" {
-			a.runTime()
+			a.runTimeAll()
 		}
 	case "hash":
 		if strings.TrimSpace(a.hashIn.Peek()) != "" {
@@ -311,7 +315,11 @@ func (a *App) runPrimary() {
 		a.runColor(true)
 	case "crypto":
 		if strings.TrimSpace(a.cryptoAesIn.Peek()) != "" {
-			a.runAES("encrypt")
+			mode := "encrypt"
+			if a.cryptoAesMode.Peek() == "decrypt" {
+				mode = "decrypt"
+			}
+			a.runAES(mode)
 		}
 	}
 }

@@ -188,6 +188,7 @@ func (a *App) syncHotkeySlot(k mgo.KeyShortcut, cur *string, storeKey string) {
 
 // onHotkeySignal 在录制器信号变化（新录制或清除按钮）时保存并应用。
 func (a *App) onHotkeySignal(slot string, k mgo.KeyShortcut) {
+	a.settingsResetDone.Set(false)
 	if slot == "shot" {
 		a.syncHotkeySlot(k, &a.shotHotkeyAcc, "hotkey.shot")
 	} else {
@@ -200,6 +201,7 @@ func (a *App) onHotkeySignal(slot string, k mgo.KeyShortcut) {
 
 // resetHotkeys 恢复默认快捷键并立即生效。
 func (a *App) resetHotkeys() {
+	a.settingsResetDone.Set(false)
 	shot, _ := mgo.ParseKeyShortcut(defaultShotHotkey)
 	wake, _ := mgo.ParseKeyShortcut(defaultWakeHotkey)
 	a.recordingKeys = false
@@ -223,7 +225,11 @@ func (a *App) resetAllSettings() {
 	_ = platform.StoreSet("tray.close", "true")
 	_ = platform.StoreSet("tray.min", "true")
 	_ = platform.StoreSet("shot.hideMain", "true")
-	a.settingsResetDone.Set(true)
+	// 只有两个默认快捷键都真正注册成功才提示“已恢复默认…”，否则让失败错误
+	// 单独显示，避免同一页面同时出现绿色成功与红色注册失败。
+	if a.shotKeyErr.Peek() == "" && a.wakeKeyErr.Peek() == "" {
+		a.settingsResetDone.Set(true)
+	}
 }
 
 // hotkeyStatusText 给出录制器下方的状态：未绑定 / 已生效 / 注册失败（错误详情另见 Alert）。
@@ -394,12 +400,15 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 			ant.Checkbox(a.trayClose, tr("settings.tray_on_close"), ant.OnChange(func() {
 				_ = platform.StoreSet("tray.close", boolText(a.trayClose.Peek()))
+				a.settingsResetDone.Set(false)
 			}))
 			ant.Checkbox(a.trayMin, tr("settings.tray_on_min"), ant.OnChange(func() {
 				_ = platform.StoreSet("tray.min", boolText(a.trayMin.Peek()))
+				a.settingsResetDone.Set(false)
 			}))
 			ant.Checkbox(a.shotHideMain, tr("settings.shot_hide_main"), ant.OnChange(func() {
 				_ = platform.StoreSet("shot.hideMain", boolText(a.shotHideMain.Peek()))
+				a.settingsResetDone.Set(false)
 			}))
 			ant.Paragraph(tr("settings.shot_hide_main_hint"), ant.TextSecondary())
 			ant.Paragraph(tr("settings.tray_hint"), ant.TextSecondary())

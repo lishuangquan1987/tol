@@ -67,22 +67,17 @@ func (a *App) scheduleCert() {
 		return
 	}
 	a.certAutoPaused.Set(false)
-	time.AfterFunc(certAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.certAutoGen {
-				return
-			}
-			if strings.TrimSpace(a.certIn.Peek()) == "" {
-				a.certOut.Set("")
-				a.certErr.Set("")
-				a.certInfos.Set(nil)
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runCertNow(false)
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(certAutoDelay, seq, &a.certAutoGen, func() {
+		if strings.TrimSpace(a.certIn.Peek()) == "" {
+			a.certOut.Set("")
+			a.certErr.Set("")
+			a.certInfos.Set(nil)
+			return
+		}
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runCertNow(false)
+		a.suppressHis = oldSuppress
 	})
 }
 

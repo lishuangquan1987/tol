@@ -90,13 +90,15 @@ func prepare(src string) (string, error) {
 	if trimmed == "" {
 		return "", &SyntaxError{Key: "err.json.empty"}
 	}
-	if err := validateStrict(trimmed); err == nil {
+	// 先对原文做严格校验：行 / 列基于用户实际输入（保留前导空行与缩进），
+	// 错误上下文才能准确指向出错位置，而不是指向 trim 后的第一行。
+	if err := validateStrict(src); err == nil {
 		return trimmed, nil
 	}
 	if cleaned := CleanJSONC(trimmed); cleaned != trimmed && validateStrict(cleaned) == nil {
 		return strings.TrimSpace(cleaned), nil
 	}
-	return "", validateStrict(trimmed)
+	return "", validateStrict(src)
 }
 
 // Validate 校验 JSON 语法，失败时返回带行列的 *SyntaxError。

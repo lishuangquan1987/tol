@@ -85,24 +85,20 @@ func (a *App) ghPageView() {
 						return
 					}
 					if a.ghBrowseErr.Get() == "" {
-						ant.Paragraph(tr("gh.search_no_result", a.ghQueryText), ant.TextSecondary())
+						if a.ghPage > 1 {
+							// 恰好满页后翻到空页：保留上一页入口与分页条，不要误报整次搜索无结果。
+							ant.Paragraph(tr("gh.page_empty"), ant.TextSecondary())
+							a.ghPager(t, tr)
+						} else {
+							ant.Paragraph(tr("gh.search_no_result", a.ghQueryText), ant.TextSecondary())
+						}
 					}
 					return
 				}
 				for ni := range a.ghTree {
 					a.ghRepoNodeView(ni)
 				}
-				// 分页：后端按每页 15 条拉取，满页才显示下一页；翻页复用关键字。
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center), s.Padding(t.Space(2), 0)).Children(func() {
-					prevPage, nextPage := a.ghPage-1, a.ghPage+1
-					ant.Button(tr("gh.prev_page"), ant.Size(ant.Small), ant.Disabled(a.ghPage <= 1), ant.OnClick(func() {
-						a.runGhSearchPage(prevPage)
-					}))
-					ant.Paragraph(tr("gh.page_summary", a.ghPage, len(a.ghTree)), ant.TextSecondary())
-					ant.Button(tr("gh.next_page"), ant.Size(ant.Small), ant.Disabled(!a.ghHasMore), ant.OnClick(func() {
-						a.runGhSearchPage(nextPage)
-					}))
-				})
+				a.ghPager(t, tr)
 			})
 		})
 
@@ -283,6 +279,23 @@ func (a *App) ghPageView() {
 			ant.Paragraph(tr("gh.fastgithub"), ant.TextSecondary())
 			ant.Paragraph(tr("gh.ghproxy_ref"), ant.TextSecondary())
 		})
+	})
+}
+
+// ghPager 渲染搜索结果分页条；非空结果页与“满页后的空页”共用，后者仍可回上一页。
+func (a *App) ghPager(t *mgo.Theme, tr func(string, ...any) string) {
+	if a.ghQueryText == "" || a.ghPage <= 0 {
+		return
+	}
+	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center), s.Padding(t.Space(2), 0)).Children(func() {
+		prevPage, nextPage := a.ghPage-1, a.ghPage+1
+		ant.Button(tr("gh.prev_page"), ant.Size(ant.Small), ant.Disabled(a.ghPage <= 1), ant.OnClick(func() {
+			a.runGhSearchPage(prevPage)
+		}))
+		ant.Paragraph(tr("gh.page_summary", a.ghPage, len(a.ghTree)), ant.TextSecondary())
+		ant.Button(tr("gh.next_page"), ant.Size(ant.Small), ant.Disabled(!a.ghHasMore), ant.OnClick(func() {
+			a.runGhSearchPage(nextPage)
+		}))
 	})
 }
 

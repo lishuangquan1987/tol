@@ -90,13 +90,13 @@ func diffSlicesGuard(a, b []string, lim Limit) ([]Line, bool) {
 	}
 	out := make([]Line, 0, n+m)
 	for i := 0; i < pre; i++ {
-		out = append(out, Line{Equal, a[i]})
+		out = append(out, Line{Equal, a[i], ""})
 	}
 	l := newLimiter(lim)
 	mid, limited := myersLimited(a[pre:n-suf], b[pre:m-suf], l)
 	out = append(out, mid...)
 	for i := n - suf; i < n; i++ {
-		out = append(out, Line{Equal, a[i]})
+		out = append(out, Line{Equal, a[i], ""})
 	}
 	return out, limited
 }
@@ -122,24 +122,24 @@ func myersLimited(a, b []string, l *limiter) ([]Line, bool) {
 	if n == 0 {
 		out := make([]Line, 0, m)
 		for _, s := range b {
-			out = append(out, Line{Add, s})
+			out = append(out, Line{Add, s, ""})
 		}
 		return out, false
 	}
 	if m == 0 {
 		out := make([]Line, 0, n)
 		for _, s := range a {
-			out = append(out, Line{Del, s})
+			out = append(out, Line{Del, s, ""})
 		}
 		return out, false
 	}
 	fallback := func() ([]Line, bool) {
 		out := make([]Line, 0, n+m)
 		for _, s := range a {
-			out = append(out, Line{Del, s})
+			out = append(out, Line{Del, s, ""})
 		}
 		for _, s := range b {
-			out = append(out, Line{Add, s})
+			out = append(out, Line{Add, s, ""})
 		}
 		return out, true
 	}
@@ -220,20 +220,20 @@ func myersLimited(a, b []string, l *limiter) ([]Line, bool) {
 		for x > prevX && y > prevY {
 			x--
 			y--
-			rev = append(rev, Line{Equal, a[x]})
+			rev = append(rev, Line{Equal, a[x], ""})
 		}
 		if x == prevX {
 			y--
-			rev = append(rev, Line{Add, b[y]})
+			rev = append(rev, Line{Add, b[y], ""})
 		} else {
 			x--
-			rev = append(rev, Line{Del, a[x]})
+			rev = append(rev, Line{Del, a[x], ""})
 		}
 	}
 	for x > 0 && y > 0 {
 		x--
 		y--
-		rev = append(rev, Line{Equal, a[x]})
+		rev = append(rev, Line{Equal, a[x], ""})
 	}
 	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
 		rev[i], rev[j] = rev[j], rev[i]
@@ -261,14 +261,14 @@ func LinesGuardOpt(a, b string, opt Options, lim Limit) ([]Line, bool) {
 	for _, op := range ops {
 		switch op.Kind {
 		case Equal:
-			out = append(out, Line{Equal, al[ia]})
+			out = append(out, Line{Kind: Equal, Text: al[ia], RightText: bl[ib]})
 			ia++
 			ib++
 		case Del:
-			out = append(out, Line{Del, al[ia]})
+			out = append(out, Line{Del, al[ia], ""})
 			ia++
 		case Add:
-			out = append(out, Line{Add, bl[ib]})
+			out = append(out, Line{Add, bl[ib], ""})
 			ib++
 		}
 	}

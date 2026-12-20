@@ -177,13 +177,8 @@ func (a *App) scheduleBase() {
 		return
 	}
 	a.baseAutoPaused.Set(false)
-	time.AfterFunc(baseAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.baseAutoGen {
-				return
-			}
-			a.runBaseNow(false)
-		})
+	a.deferAuto(baseAutoDelay, seq, &a.baseAutoGen, func() {
+		a.runBaseNow(false)
 	})
 }
 

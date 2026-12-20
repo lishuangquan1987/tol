@@ -19,6 +19,7 @@ func newTimeTestApp() *App {
 		timeOut:        mgo.NewSignal(""),
 		timeZone:       mgo.NewSignal(0),
 		timeZoneOut:    mgo.NewSignal(""),
+		timeZonesOn:    mgo.NewSignal(false),
 		snowIn:         mgo.NewSignal(""),
 		snowOut:        mgo.NewSignal(""),
 		cronIn:         mgo.NewSignal(""),

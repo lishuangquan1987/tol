@@ -99,8 +99,11 @@ func TestAddRecipeStepRespectsLimit(t *testing.T) {
 	if len(a.recipeSteps) != recipe.MaxSteps {
 		t.Fatalf("steps = %d, want %d", len(a.recipeSteps), recipe.MaxSteps)
 	}
-	if got, want := a.recipeErr.Peek(), i18n.T(i18n.ZhHans, "err.recipe.too_many_steps", recipe.MaxSteps); got != want {
-		t.Fatalf("recipeErr = %q, want %q", got, want)
+	if got, want := a.recipeErr.Peek(), "err.recipe.too_many_steps"; got != want {
+		t.Fatalf("recipeErr key = %q, want %q", got, want)
+	}
+	if got, want := i18n.T(i18n.ZhHans, a.recipeErr.Peek(), a.recipeErrArgs...), i18n.T(i18n.ZhHans, "err.recipe.too_many_steps", recipe.MaxSteps); got != want {
+		t.Fatalf("recipeErr text = %q, want %q", got, want)
 	}
 }
 

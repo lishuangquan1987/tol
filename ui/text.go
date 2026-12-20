@@ -212,28 +212,23 @@ func (a *App) scheduleText() {
 		return
 	}
 	a.textAutoPaused.Set(false)
-	time.AfterFunc(textAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.textAutoGen {
-				return
-			}
-			op := a.textOp.Peek()
-			if op == "" {
-				return
-			}
-			if strings.TrimSpace(a.textIn.Peek()) == "" {
-				a.textOut.Set("")
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			if op == "replace" {
-				a.applyReplaceNow()
-			} else {
-				a.applyTextNow(op)
-			}
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(textAutoDelay, seq, &a.textAutoGen, func() {
+		op := a.textOp.Peek()
+		if op == "" {
+			return
+		}
+		if strings.TrimSpace(a.textIn.Peek()) == "" {
+			a.textOut.Set("")
+			return
+		}
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		if op == "replace" {
+			a.applyReplaceNow()
+		} else {
+			a.applyTextNow(op)
+		}
+		a.suppressHis = oldSuppress
 	})
 }
 

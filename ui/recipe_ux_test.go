@@ -28,6 +28,8 @@ func defaultRecipeSteps() []recipe.Step {
 func newRecipeTestApp() *App {
 	a := NewApp("ux-test")
 	a.lang.Set(i18n.ZhHans)
+	a.history = nil
+	a.historyRev.Set(a.historyRev.Peek() + 1)
 	a.suppressHis = false
 	a.resetRecipeSteps(defaultRecipeSteps())
 	return a

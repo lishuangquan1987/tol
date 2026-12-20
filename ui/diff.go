@@ -147,16 +147,11 @@ func (a *App) scheduleDiff() {
 	a.diffAutoPaused.Set(false)
 	a.diffAutoGen++
 	seq := a.diffAutoGen
-	time.AfterFunc(diffAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.diffAutoGen {
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runDiffNow()
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(diffAutoDelay, seq, &a.diffAutoGen, func() {
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runDiffNow()
+		a.suppressHis = oldSuppress
 	})
 }
 

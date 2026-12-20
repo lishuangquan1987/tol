@@ -18,6 +18,9 @@ import (
 var qrTplKinds = []string{"text", "url", "wifi", "vcard", "sms", "geo", "email", "tel"}
 var qrTplLabelKeys = []string{"qr.tpl.text", "qr.tpl.url", "qr.tpl.wifi", "qr.tpl.vcard", "qr.tpl.sms", "qr.tpl.geo", "qr.tpl.email", "qr.tpl.tel"}
 
+// qrPickFile 是二维码“从文件解码”的文件选择入口，测试可替换为桩以覆盖取消路径。
+var qrPickFile = platform.PickFileData
+
 const (
 	qrAutoDelay       = 200 * time.Millisecond
 	qrAutoMaxBytes    = 256 << 10
@@ -325,6 +328,15 @@ func (a *App) scheduleQR() {
 		return
 	}
 	a.qrAutoPaused.Set(false)
+	// 输入 / 参数已变化：立即让旧 SVG / PNG 失效，避免在 200 ms 防抖窗口内
+	// 点保存导出上一个内容的结果；保存入口会在为空时同步重算当前输入。
+	a.qrOut.Set("")
+	a.qrErr.Set("")
+	a.qrPNGErr.Set("")
+	a.qrSave.Set("")
+	a.qrPNG = nil
+	a.qrPNGFor = ""
+	a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
 	run := func() {
 		if seq != a.qrAutoGen {
 			return
@@ -358,6 +370,24 @@ func (a *App) clearQR() {
 	a.qrPNG = nil
 	a.qrPNGFor = ""
 	a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+}
+
+// openWithQR 接收首页 / 历史回填内容：取消旧任务、清掉旧结果并立即按当前
+// 配色 / 纠错 / Logo 生成 SVG 与 PNG（不写历史）；空内容保持空状态。
+func (a *App) openWithQR(text string) {
+	a.qrAutoGen++
+	a.qrAutoPaused.Set(false)
+	a.qrIn.Set(text)
+	a.qrOut.Set("")
+	a.qrErr.Set("")
+	a.qrPNGErr.Set("")
+	a.qrSave.Set("")
+	a.qrPNG = nil
+	a.qrPNGFor = ""
+	a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+	if strings.TrimSpace(text) != "" {
+		a.runQRNow(false)
+	}
 }
 
 // saveQRSVG 将当前带配色的 SVG 源码保存为 .svg（Web 端触发下载）。
@@ -504,10 +534,10 @@ func (a *App) applyQRTemplate() {
 // scheduleQRTemplate 在模板类型 / 字段变化后 200 ms 自动生成并填入二维码内容
 // （不写历史）；必填字段为空时跳过，避免把不完整模板误报为错误或覆盖旧内容。
 func (a *App) scheduleQRTemplate() {
-	a.qrAutoGen++
-	seq := a.qrAutoGen
+	a.qrTplAutoGen++
+	seq := a.qrTplAutoGen
 	run := func() {
-		if seq != a.qrAutoGen {
+		if seq != a.qrTplAutoGen {
 			return
 		}
 		content, err := qrx.Template(a.qrTemplateKind(), a.qrTemplateData())
@@ -525,6 +555,9 @@ func (a *App) scheduleQRTemplate() {
 		}
 		a.qrAutoPaused.Set(false)
 		a.qrErr.Set("")
+		// 模板真正生成了内容才接管主二维码的待执行任务；必填为空而跳过时
+		// 不能取消用户刚刚输入主内容的自动生成。
+		a.qrAutoGen++
 		a.qrIn.Set(content)
 		a.runQRNow(false)
 	}
@@ -599,6 +632,7 @@ func (a *App) setQRDecoded(contents []string) {
 		return
 	}
 	a.qrDecOut.Set(strings.Join(contents, "\n"))
+	a.qrDecErrRaw = nil
 	a.qrDecErr.Set("")
 }
 
@@ -634,9 +668,11 @@ func (a *App) useQRDecodedAsInput() {
 }
 
 func (a *App) decodeQRBytes(data []byte, record bool) {
+	a.qrDecErrRaw = nil
 	a.qrDecErr.Set("")
 	out, err := qrx.Decode(data)
 	if err != nil {
+		a.qrDecErrRaw = err
 		a.qrDecErr.Set(a.errText(err))
 		a.qrDecOut.Set("")
 		return
@@ -647,12 +683,12 @@ func (a *App) decodeQRBytes(data []byte, record bool) {
 	}
 }
 
-// qrDecodeTextData 解析 Base64 / data URI 为图片字节；第二返回值是本地化错误，
-// 空输入返回 (nil, "")。
-func (a *App) qrDecodeTextData(rawInput string) ([]byte, string) {
+// qrDecodeTextData 解析 Base64 / data URI 为图片字节；错误保留为可重译的
+// i18n 错误，空输入返回 (nil, nil)。
+func (a *App) qrDecodeTextData(rawInput string) ([]byte, error) {
 	raw := strings.TrimSpace(rawInput)
 	if raw == "" {
-		return nil, ""
+		return nil, nil
 	}
 	if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
 		raw = raw[i+1:]
@@ -671,9 +707,9 @@ func (a *App) qrDecodeTextData(rawInput string) ([]byte, string) {
 		}
 	}
 	if err != nil {
-		return nil, a.t("err.qr.decode_image", err)
+		return nil, i18n.E("err.qr.decode_image", err)
 	}
-	return data, ""
+	return data, nil
 }
 
 // scheduleQRDecode 在粘贴 Base64 / data URI 后 200 ms 自动解码（不写历史）；
@@ -683,6 +719,7 @@ func (a *App) scheduleQRDecode() {
 	seq := a.qrDecAutoGen
 	if len(a.qrDecB64.Peek()) > qrDecAutoMaxBytes {
 		a.qrDecOut.Set("")
+		a.qrDecErrRaw = nil
 		a.qrDecErr.Set("")
 		a.qrDecAutoPaused.Set(true)
 		return
@@ -695,13 +732,15 @@ func (a *App) scheduleQRDecode() {
 		raw := strings.TrimSpace(a.qrDecB64.Peek())
 		if raw == "" {
 			a.qrDecOut.Set("")
+			a.qrDecErrRaw = nil
 			a.qrDecErr.Set("")
 			return
 		}
-		data, errText := a.qrDecodeTextData(raw)
-		if errText != "" {
+		data, err := a.qrDecodeTextData(raw)
+		if err != nil {
 			a.qrDecOut.Set("")
-			a.qrDecErr.Set(errText)
+			a.qrDecErrRaw = err
+			a.qrDecErr.Set(a.errText(err))
 			return
 		}
 		a.decodeQRBytes(data, false)
@@ -718,6 +757,7 @@ func (a *App) clearQRDecode() {
 	a.qrDecAutoGen++
 	a.qrDecB64.Set("")
 	a.qrDecOut.Set("")
+	a.qrDecErrRaw = nil
 	a.qrDecErr.Set("")
 	a.qrDecAutoPaused.Set(false)
 }
@@ -725,33 +765,39 @@ func (a *App) clearQRDecode() {
 func (a *App) decodeQRFromText() {
 	a.qrDecAutoGen++
 	a.qrDecAutoPaused.Set(false)
+	a.qrDecErrRaw = nil
 	a.qrDecErr.Set("")
 	raw := strings.TrimSpace(a.qrDecB64.Peek())
 	if raw == "" {
-		a.qrDecErr.Set(a.t("err.qr.decode_empty"))
+		a.qrDecErrRaw = i18n.E("err.qr.decode_empty")
+		a.qrDecErr.Set(a.errText(a.qrDecErrRaw))
 		a.qrDecOut.Set("")
 		return
 	}
-	data, errText := a.qrDecodeTextData(raw)
-	if errText != "" {
+	data, err := a.qrDecodeTextData(raw)
+	if err != nil {
 		a.qrDecOut.Set("")
-		a.qrDecErr.Set(errText)
+		a.qrDecErrRaw = err
+		a.qrDecErr.Set(a.errText(err))
 		return
 	}
 	a.decodeQRBytes(data, true)
 }
 
 func (a *App) decodeQRFromFile() {
-	a.qrDecAutoGen++
-	a.qrDecAutoPaused.Set(false)
-	platform.PickFileData(a.t("qr.decode_pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif"}}}, func(name string, data []byte, err error) {
+	qrPickFile(a.t("qr.decode_pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif"}}}, func(name string, data []byte, err error) {
 		if err != nil {
+			a.qrDecAutoGen++
+			a.qrDecErrRaw = err
 			a.qrDecErr.Set(a.errText(err))
 			return
 		}
 		if len(data) == 0 {
+			// 取消选择：不取消正在等待的粘贴自动解码，也不清掉大输入的暂停状态。
 			return
 		}
+		a.qrDecAutoGen++
+		a.qrDecAutoPaused.Set(false)
 		a.decodeQRBytes(data, true)
 	})
 }
@@ -761,11 +807,13 @@ func (a *App) decodeQRFromClip() {
 	a.qrDecAutoPaused.Set(false)
 	platform.ReadClipboardImageAsync(func(data []byte, err error) {
 		if err != nil {
+			a.qrDecErrRaw = err
 			a.qrDecErr.Set(a.errText(err))
 			return
 		}
 		if len(data) == 0 {
-			a.qrDecErr.Set(a.t("err.qr.decode_empty"))
+			a.qrDecErrRaw = i18n.E("err.qr.decode_empty")
+			a.qrDecErr.Set(a.errText(a.qrDecErrRaw))
 			return
 		}
 		a.decodeQRBytes(data, true)

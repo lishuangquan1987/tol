@@ -111,10 +111,10 @@ func (a *App) convertPage() {
 	})
 }
 
-// convertDefaultOp 只为明显合法的 JSON 自动选择 JSON→YAML；其它输入需用户先点
-// 一个方向，避免自动默认导致无谓报错。是否合法由工具层 jsonx.Validate 判断。
+// convertDefaultOp 只为严格合法的 JSON 自动选择 JSON→YAML；其它输入（含 JSONC
+// 注释 / 尾逗号，转换器本身不接受）需用户先点一个方向，避免自动默认导致无谓报错。
 func convertDefaultOp(src string) string {
-	if jsonx.Validate(strings.TrimSpace(src)) == nil {
+	if jsonx.ValidateStream(strings.TrimSpace(src)) == nil {
 		return "to_yaml"
 	}
 	return ""
@@ -132,35 +132,39 @@ func (a *App) scheduleConvert() {
 		return
 	}
 	a.convAutoPaused.Set(false)
-	time.AfterFunc(convertAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.convAutoGen {
-				return
-			}
-			src := a.convIn.Peek()
-			if strings.TrimSpace(src) == "" {
-				a.convOut.Set("")
-				a.convErr.Set("")
-				return
-			}
-			op := a.lastConvOp
-			if op == "" {
-				op = convertDefaultOp(src)
-			}
-			if op == "" {
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runConvertNow(op)
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(convertAutoDelay, seq, &a.convAutoGen, func() {
+		src := a.convIn.Peek()
+		if strings.TrimSpace(src) == "" {
+			a.convOut.Set("")
+			a.convErr.Set("")
+			return
+		}
+		op := ""
+		if a.convOpChosen && a.lastConvOp != "" {
+			op = a.lastConvOp
+		} else {
+			op = convertDefaultOp(src)
+		}
+		if op == "" {
+			// 之前仅由自动猜测得到的 JSON→YAML 不能锁死方向：输入变成非 JSON 后
+			// 清掉旧结果与方向，保持安静，等待用户明确选择。
+			a.convOut.Set("")
+			a.convErr.Set("")
+			a.lastConvOp = ""
+			a.convOp.Set("")
+			return
+		}
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runConvertNow(op)
+		a.suppressHis = oldSuppress
 	})
 }
 
 // runConvert 是显式入口：取消尚未触发的自动转换并立即执行。
 func (a *App) runConvert(op string) {
 	a.convAutoGen++
+	a.convOpChosen = true
 	a.runConvertNow(op)
 }
 
@@ -223,6 +227,7 @@ func (a *App) clearConvert() {
 	a.convErr.Set("")
 	a.lastConvOp = ""
 	a.convOp.Set("")
+	a.convOpChosen = false
 	a.convAutoPaused.Set(false)
 }
 
@@ -239,6 +244,7 @@ func (a *App) applyConvertResult() {
 	a.convErr.Set("")
 	a.lastConvOp = ""
 	a.convOp.Set("")
+	a.convOpChosen = false
 	a.convAutoPaused.Set(false)
 }
 
@@ -251,9 +257,14 @@ func (a *App) openWithConvert(text string) {
 	a.convErr.Set("")
 	a.lastConvOp = ""
 	a.convOp.Set("")
+	a.convOpChosen = false
 	a.convAutoPaused.Set(false)
 	if convertDefaultOp(text) != "" {
-		a.runConvert("to_yaml")
+		// 首页 / 历史带入的默认方向仍是自动猜测，不算用户明确选择。
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runConvertNow("to_yaml")
+		a.suppressHis = oldSuppress
 	}
 }
 

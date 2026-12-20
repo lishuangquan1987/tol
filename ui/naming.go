@@ -146,13 +146,8 @@ func (a *App) scheduleNaming() {
 		return
 	}
 	a.nameAutoPaused.Set(false)
-	time.AfterFunc(namingAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.nameAutoGen {
-				return
-			}
-			a.runNamingNow(false)
-		})
+	a.deferAuto(namingAutoDelay, seq, &a.nameAutoGen, func() {
+		a.runNamingNow(false)
 	})
 }
 

@@ -199,13 +199,8 @@ func (a *App) scheduleHMAC() {
 		return
 	}
 	a.cryptoHmacPaused.Set(false)
-	time.AfterFunc(cryptoHmacDelay, func() {
-		a.postUI(func() {
-			if seq != a.cryptoHmacAutoGen {
-				return
-			}
-			a.runHMACNow()
-		})
+	a.deferAuto(cryptoHmacDelay, seq, &a.cryptoHmacAutoGen, func() {
+		a.runHMACNow()
 	})
 }
 
@@ -279,25 +274,20 @@ func (a *App) scheduleAES() {
 		return
 	}
 	a.cryptoAesPaused.Set(false)
-	time.AfterFunc(cryptoAesDelay, func() {
-		a.postUI(func() {
-			if seq != a.cryptoAesAutoGen {
-				return
-			}
-			mode := a.cryptoAesMode.Peek()
-			if mode == "" {
-				return
-			}
-			if strings.TrimSpace(a.cryptoAesIn.Peek()) == "" {
-				a.cryptoAesOut.Set("")
-				a.cryptoAesErr.Set("")
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runAESNow(mode)
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(cryptoAesDelay, seq, &a.cryptoAesAutoGen, func() {
+		mode := a.cryptoAesMode.Peek()
+		if mode == "" {
+			return
+		}
+		if strings.TrimSpace(a.cryptoAesIn.Peek()) == "" {
+			a.cryptoAesOut.Set("")
+			a.cryptoAesErr.Set("")
+			return
+		}
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runAESNow(mode)
+		a.suppressHis = oldSuppress
 	})
 }
 

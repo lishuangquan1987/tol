@@ -13,6 +13,9 @@ import (
 func newImageTestApp() *App {
 	a := NewApp("ux-test")
 	a.lang.Set(i18n.ZhHans)
+	// 历史计数从 0 开始，不受同进程里先前测试写入的临时历史影响。
+	a.history = nil
+	a.historyRev.Set(a.historyRev.Peek() + 1)
 	a.suppressHis = false
 	return a
 }

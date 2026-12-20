@@ -23,6 +23,9 @@ const (
 type Line struct {
 	Kind Kind
 	Text string
+	// RightText 是忽略大小写 / 空白配对成功时右侧的原文；普通 Equal 行可为空，
+	// 此时右侧文案与 Text 相同。并排视图据此保留两侧各自的大小写与空白。
+	RightText string
 }
 
 // Stats 汇总增删行数。
@@ -75,14 +78,14 @@ func LinesOpt(a, b string, opt Options) []Line {
 	for _, op := range ops {
 		switch op.Kind {
 		case Equal:
-			out = append(out, Line{Equal, al[ia]})
+			out = append(out, Line{Kind: Equal, Text: al[ia], RightText: bl[ib]})
 			ia++
 			ib++
 		case Del:
-			out = append(out, Line{Del, al[ia]})
+			out = append(out, Line{Del, al[ia], ""})
 			ia++
 		case Add:
-			out = append(out, Line{Add, bl[ib]})
+			out = append(out, Line{Add, bl[ib], ""})
 			ib++
 		}
 	}
@@ -152,14 +155,14 @@ func expandWordOps(ops []Line, ad, bd []string) []Line {
 	for _, op := range ops {
 		switch op.Kind {
 		case Equal:
-			out = append(out, Line{Equal, ad[ia]})
+			out = append(out, Line{Equal, ad[ia], ""})
 			ia++
 			ib++
 		case Del:
-			out = append(out, Line{Del, ad[ia]})
+			out = append(out, Line{Del, ad[ia], ""})
 			ia++
 		case Add:
-			out = append(out, Line{Add, bd[ib]})
+			out = append(out, Line{Add, bd[ib], ""})
 			ib++
 		}
 	}
@@ -235,11 +238,11 @@ func diffSlices(a, b []string) []Line {
 	}
 	out := make([]Line, 0, n+m)
 	for i := 0; i < pre; i++ {
-		out = append(out, Line{Equal, a[i]})
+		out = append(out, Line{Equal, a[i], ""})
 	}
 	out = append(out, myers(a[pre:n-suf], b[pre:m-suf])...)
 	for i := n - suf; i < n; i++ {
-		out = append(out, Line{Equal, a[i]})
+		out = append(out, Line{Equal, a[i], ""})
 	}
 	return out
 }
@@ -250,14 +253,14 @@ func myers(a, b []string) []Line {
 	if n == 0 {
 		out := make([]Line, 0, m)
 		for _, s := range b {
-			out = append(out, Line{Add, s})
+			out = append(out, Line{Add, s, ""})
 		}
 		return out
 	}
 	if m == 0 {
 		out := make([]Line, 0, n)
 		for _, s := range a {
-			out = append(out, Line{Del, s})
+			out = append(out, Line{Del, s, ""})
 		}
 		return out
 	}
@@ -313,20 +316,20 @@ func myers(a, b []string) []Line {
 		for x > prevX && y > prevY {
 			x--
 			y--
-			rev = append(rev, Line{Equal, a[x]})
+			rev = append(rev, Line{Equal, a[x], ""})
 		}
 		if x == prevX {
 			y--
-			rev = append(rev, Line{Add, b[y]})
+			rev = append(rev, Line{Add, b[y], ""})
 		} else {
 			x--
-			rev = append(rev, Line{Del, a[x]})
+			rev = append(rev, Line{Del, a[x], ""})
 		}
 	}
 	for x > 0 && y > 0 {
 		x--
 		y--
-		rev = append(rev, Line{Equal, a[x]})
+		rev = append(rev, Line{Equal, a[x], ""})
 	}
 	// 反转
 	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {

@@ -208,16 +208,11 @@ func (a *App) scheduleHash() {
 		return
 	}
 	a.hashAutoPaused.Set(false)
-	time.AfterFunc(hashAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.hashAutoGen {
-				return
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runHashNow()
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(hashAutoDelay, seq, &a.hashAutoGen, func() {
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runHashNow()
+		a.suppressHis = oldSuppress
 	})
 }
 
@@ -269,13 +264,8 @@ func (a *App) runUUID() {
 func (a *App) schedulePassword() {
 	a.pwAutoGen++
 	seq := a.pwAutoGen
-	time.AfterFunc(passwordAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.pwAutoGen {
-				return
-			}
-			a.runPasswordNow()
-		})
+	a.deferAuto(passwordAutoDelay, seq, &a.pwAutoGen, func() {
+		a.runPasswordNow()
 	})
 }
 

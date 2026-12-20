@@ -126,6 +126,10 @@ func (a *App) scheduleCompose() {
 		return
 	}
 	a.compAutoPaused.Set(false)
+	// 输入已变：立即隐藏旧结果，防止防抖窗口内「用作输入」把上一份输出回填
+	// 覆盖刚输入的新内容；自动任务完成后会填入当前结果。
+	a.compOut.Set("")
+	a.compErr.Set("")
 	run := func() {
 		if seq != a.compAutoGen {
 			return

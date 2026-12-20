@@ -236,28 +236,23 @@ func (a *App) scheduleJWT() {
 		return
 	}
 	a.jwtAutoPaused.Set(false)
-	time.AfterFunc(jwtAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.jwtAutoGen {
-				return
-			}
-			if strings.TrimSpace(a.jwtIn.Peek()) == "" {
-				a.jwtOut.Set("")
-				a.jwtErr.Set("")
-				a.jwtStatus.Set("")
-				a.jwtSigState.Set("")
-				a.jwtDecoded.Set(nil)
-				return
-			}
-			mode := "decode"
-			if a.lastJWT == "verify" && strings.TrimSpace(a.jwtSecret.Peek()) != "" {
-				mode = "verify"
-			}
-			oldSuppress := a.suppressHis
-			a.suppressHis = true
-			a.runJWTNow(mode)
-			a.suppressHis = oldSuppress
-		})
+	a.deferAuto(jwtAutoDelay, seq, &a.jwtAutoGen, func() {
+		if strings.TrimSpace(a.jwtIn.Peek()) == "" {
+			a.jwtOut.Set("")
+			a.jwtErr.Set("")
+			a.jwtStatus.Set("")
+			a.jwtSigState.Set("")
+			a.jwtDecoded.Set(nil)
+			return
+		}
+		mode := "decode"
+		if a.lastJWT == "verify" && strings.TrimSpace(a.jwtSecret.Peek()) != "" {
+			mode = "verify"
+		}
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runJWTNow(mode)
+		a.suppressHis = oldSuppress
 	})
 }
 

@@ -206,6 +206,11 @@ func FormatNDJSON(src string, opt Options) (string, error) {
 		formatted, err := streamJSON(trimmed, opt)
 		if err != nil {
 			if se, ok := err.(*SyntaxError); ok {
+				// streamJSON 只看到 trim 后的单行；补回该行前导空白对应的列偏移，
+				// 让 ^ 指向原始 NDJSON 行中真正出错的位置。
+				if idx := strings.Index(line, trimmed); idx > 0 && se.Line == 1 {
+					se.Col += len([]rune(line[:idx]))
+				}
 				se.Line += i
 				return "", se
 			}

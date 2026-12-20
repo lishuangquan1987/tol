@@ -127,3 +127,22 @@ func TestSideRowsSkipsInlineWorkForOverlongPairedLine(t *testing.T) {
 		t.Fatalf("kinds = %q / %q", rows[0].Left.Kind, rows[0].Right.Kind)
 	}
 }
+
+func TestSideRowsKeepsBothOriginalTextsForIgnoredEqualLines(t *testing.T) {
+	a := "Hello  World\nfoo   bar\nSame"
+	b := "hello world\nfoo bar\nSame"
+	rows := SideRows(LinesOpt(a, b, Options{IgnoreCase: true, IgnoreSpace: true}))
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d, want 3", len(rows))
+	}
+	wantLeft := []string{"Hello  World", "foo   bar", "Same"}
+	wantRight := []string{"hello world", "foo bar", "Same"}
+	for i, row := range rows {
+		if row.Left.Kind != Equal || row.Right.Kind != Equal {
+			t.Fatalf("row %d kinds = %q/%q, want Equal", i, row.Left.Kind, row.Right.Kind)
+		}
+		if row.Left.Text != wantLeft[i] || row.Right.Text != wantRight[i] {
+			t.Fatalf("row %d texts = %q/%q, want %q/%q (must preserve raw text on each side)", i, row.Left.Text, row.Right.Text, wantLeft[i], wantRight[i])
+		}
+	}
+}

@@ -22,8 +22,7 @@ func DetectDirection(src string) string {
 	if first == "" {
 		return ""
 	}
-	if strings.HasPrefix(first, "docker ") || strings.HasPrefix(first, "docker\t") ||
-		strings.HasPrefix(first, "docker container ") || strings.HasPrefix(first, "docker container\t") {
+	if dockerRunCommand(first) {
 		return "from_run"
 	}
 	for _, key := range []string{"services:", "version:", "name:"} {
@@ -34,8 +33,25 @@ func DetectDirection(src string) string {
 	if strings.Contains(trimmed, "\nservices:") || strings.Contains(trimmed, "\nversion:") {
 		return "to_run"
 	}
-	if strings.Contains(trimmed, "docker run ") || strings.Contains(trimmed, "docker container run ") {
-		return "from_run"
+	for _, line := range strings.Split(trimmed, "\n") {
+		t := strings.TrimSpace(line)
+		if t != "" && !strings.HasPrefix(t, "#") && dockerRunCommand(t) {
+			return "from_run"
+		}
 	}
 	return ""
+}
+
+// dockerRunCommand 仅把以 docker run / docker container run 开头的行识别为
+// Docker run 命令；docker compose up / docker build / docker ps 等不算，
+// 避免自动方向误判后把用户输入送进不支持的转换并报错。
+func dockerRunCommand(line string) bool {
+	f := strings.Fields(line)
+	if len(f) >= 2 && f[0] == "docker" && f[1] == "run" {
+		return true
+	}
+	if len(f) >= 3 && f[0] == "docker" && f[1] == "container" && f[2] == "run" {
+		return true
+	}
+	return false
 }

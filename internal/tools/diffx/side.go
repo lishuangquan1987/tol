@@ -61,9 +61,14 @@ func SideRows(lines []Line) []SideRow {
 		switch l.Kind {
 		case Equal:
 			flush()
+			rightText := l.RightText
+			if rightText == "" {
+				// 兼容手工构造或未携带 RightText 的旧 Lines 结果。
+				rightText = l.Text
+			}
 			out = append(out, SideRow{
 				Left:  SideCell{Present: true, LineNo: oldNo, Text: l.Text, Kind: Equal},
-				Right: SideCell{Present: true, LineNo: newNo, Text: l.Text, Kind: Equal},
+				Right: SideCell{Present: true, LineNo: newNo, Text: rightText, Kind: Equal},
 			})
 			oldNo++
 			newNo++

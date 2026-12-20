@@ -105,7 +105,7 @@ func (a *App) recipePage() {
 
 		mgo.Dynamic(func() {
 			if k := a.recipeErr.Get(); k != "" {
-				ant.Alert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(tr(k)))
+				ant.Alert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(tr(k, a.recipeErrArgs...)))
 			}
 		})
 		ant.Paragraph(tr("recipe.live_hint", recipeAutoMaxBytes/1024), ant.TextSecondary())
@@ -155,22 +155,7 @@ func (a *App) recipePage() {
 					a.recipeShare.Set(recipe.Encode(a.recipeStepsNow()))
 				}))
 				ant.Button(tr("recipe.import"), ant.OnClick(func() {
-					steps, err := recipe.Decode(a.recipeShare.Peek())
-					if err != nil {
-						if ie, ok := err.(*i18n.Error); ok {
-							a.recipeErr.Set(ie.Key)
-						} else {
-							a.recipeErr.Set("err.recipe.share")
-						}
-						return
-					}
-					a.recipeErr.Set("")
-					a.resetRecipeSteps(steps)
-					a.saveRecipeNow()
-					a.recipeResults = nil
-					a.recipeSummary.Set("")
-					a.recipeRev.Set(a.recipeRev.Peek() + 1)
-					a.scheduleRecipe()
+					a.importRecipeShare(a.recipeShare.Peek())
 				}))
 				ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.recipeShare.Peek()) }))
 				ant.Button(tr("recipe.copy_link"), ant.OnClick(func() {
@@ -255,7 +240,8 @@ func (a *App) addRecipeStep(op string) {
 		op = recipe.Ops[0]
 	}
 	if len(a.recipeSteps) >= recipe.MaxSteps {
-		a.recipeErr.Set(a.t("err.recipe.too_many_steps", recipe.MaxSteps))
+		a.recipeAutoGen++
+		a.setRecipeErr("err.recipe.too_many_steps", recipe.MaxSteps)
 		return
 	}
 	a.recipeSteps = append(a.recipeSteps, recipeStepState{op: mgo.NewSignal(op), arg: mgo.NewSignal("")})
@@ -318,7 +304,9 @@ func (a *App) recipeFinalCard(t *mgo.Theme, tr func(string, ...any) string) {
 			}
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(last.Output) }))
-				ant.Button(tr("recipe.apply_input"), ant.ButtonText(), ant.OnClick(a.applyRecipeFinalResult))
+				if !recipe.IsBinary(last.Output) {
+					ant.Button(tr("recipe.apply_input"), ant.ButtonText(), ant.OnClick(a.applyRecipeFinalResult))
+				}
 			})
 		})
 	})
@@ -334,21 +322,54 @@ func (a *App) applyRecipeFinalResult() {
 	if last.Err != nil {
 		return
 	}
+	if recipe.IsBinary(last.Output) {
+		return
+	}
 	a.recipeAutoGen++
 	a.recipeAutoPaused.Set(false)
 	a.recipeIn.Set(last.Output)
-	a.recipeErr.Set("")
+	a.setRecipeErr("")
 	a.recipeSummary.Set("")
 	a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
 	a.recipeResults = nil
 	a.recipeRev.Set(a.recipeRev.Peek() + 1)
 }
 
+// setRecipeErr 以 i18n key + 参数保存步骤级错误；视图按当前语言渲染，切换语言
+// 时（外层重建）连同 max-steps 的参数一起重译，不残留旧语言。
+func (a *App) setRecipeErr(key string, args ...any) {
+	a.recipeErrArgs = args
+	a.recipeErr.Set(key)
+}
+
+// importRecipeShare 解析并导入分享串。解析 / 步骤上限错误会取消尚未触发的
+// 自动运行，避免 220 ms 后旧定时任务清掉导入错误、替换旧结果。
+func (a *App) importRecipeShare(share string) {
+	steps, err := recipe.Decode(share)
+	if err != nil {
+		a.recipeAutoGen++
+		if ie, ok := err.(*i18n.Error); ok {
+			a.setRecipeErr(ie.Key)
+		} else {
+			a.setRecipeErr("err.recipe.share")
+		}
+		a.recipeRev.Set(a.recipeRev.Peek() + 1)
+		return
+	}
+	a.setRecipeErr("")
+	a.resetRecipeSteps(steps)
+	a.saveRecipeNow()
+	a.recipeResults = nil
+	a.recipeSummary.Set("")
+	a.recipeRev.Set(a.recipeRev.Peek() + 1)
+	a.scheduleRecipe()
+}
+
 // clearRecipe 取消待执行自动运行并清空输入 / 结果 / 错误 / 摘要 / 暂停（保留步骤）。
 func (a *App) clearRecipe() {
 	a.recipeAutoGen++
 	a.recipeIn.Set("")
-	a.recipeErr.Set("")
+	a.setRecipeErr("")
 	a.recipeSummary.Set("")
 	a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
 	a.recipeAutoPaused.Set(false)
@@ -361,7 +382,7 @@ func (a *App) openWithRecipe(text string) {
 	a.recipeAutoGen++
 	a.recipeAutoPaused.Set(false)
 	a.recipeIn.Set(text)
-	a.recipeErr.Set("")
+	a.setRecipeErr("")
 	a.recipeSummary.Set("")
 	a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
 	a.recipeResults = nil
@@ -377,7 +398,7 @@ func (a *App) scheduleRecipe() {
 	a.recipeAutoGen++
 	seq := a.recipeAutoGen
 	if len(a.recipeIn.Peek()) > recipeAutoMaxBytes {
-		a.recipeErr.Set("")
+		a.setRecipeErr("")
 		a.recipeSummary.Set("")
 		a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
 		a.recipeResults = nil
@@ -391,7 +412,7 @@ func (a *App) scheduleRecipe() {
 			return
 		}
 		if strings.TrimSpace(a.recipeIn.Peek()) == "" {
-			a.recipeErr.Set("")
+			a.setRecipeErr("")
 			a.recipeSummary.Set("")
 			a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
 			a.recipeResults = nil
@@ -415,10 +436,10 @@ func (a *App) runRecipe(record bool) {
 }
 
 func (a *App) runRecipeNow(record bool) {
-	a.recipeErr.Set("")
+	a.setRecipeErr("")
 	if strings.TrimSpace(a.recipeIn.Peek()) == "" {
 		a.recipeResults = nil
-		a.recipeErr.Set("err.recipe.no_input")
+		a.setRecipeErr("err.recipe.no_input")
 		a.recipeSummary.Set("")
 		a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
 		a.recipeRev.Set(a.recipeRev.Peek() + 1)
@@ -427,7 +448,7 @@ func (a *App) runRecipeNow(record bool) {
 	steps := a.recipeStepsNow()
 	if len(steps) == 0 {
 		a.recipeResults = nil
-		a.recipeErr.Set("err.recipe.no_steps")
+		a.setRecipeErr("err.recipe.no_steps")
 		a.recipeSummary.Set("")
 		a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
 		a.recipeRev.Set(a.recipeRev.Peek() + 1)

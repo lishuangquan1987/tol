@@ -144,6 +144,7 @@ func (a *App) vaultListBody(tr func(string, ...any) string) {
 		a.vaultSearch.Get()
 		a.vaultFormOpen.Get()
 		a.vaultFormErr.Get()
+		a.vaultUiRev.Get()
 		all := len(a.vaultEntries)
 		kw := strings.TrimSpace(a.vaultSearch.Peek())
 		visible := vaultx.Search(a.vaultEntries, kw)

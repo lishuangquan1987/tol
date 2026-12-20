@@ -172,25 +172,20 @@ func (a *App) scheduleEscape() {
 		return
 	}
 	a.escAutoPaused.Set(false)
-	time.AfterFunc(escapeAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.escAutoGen {
-				return
-			}
-			a.refreshEscapeSmartNow()
-			if a.escIn.Peek() == "" {
-				a.escOut.Set("")
-				a.escErr.Set("")
-				a.bumpEscRev()
-				return
-			}
-			if a.lastEscOp != "" {
-				oldSuppress := a.suppressHis
-				a.suppressHis = true
-				a.runEscape(a.lastEscOp)
-				a.suppressHis = oldSuppress
-			}
-		})
+	a.deferAuto(escapeAutoDelay, seq, &a.escAutoGen, func() {
+		a.refreshEscapeSmartNow()
+		if a.escIn.Peek() == "" {
+			a.escOut.Set("")
+			a.escErr.Set("")
+			a.bumpEscRev()
+			return
+		}
+		if a.lastEscOp != "" {
+			oldSuppress := a.suppressHis
+			a.suppressHis = true
+			a.runEscape(a.lastEscOp)
+			a.suppressHis = oldSuppress
+		}
 	})
 }
 
@@ -302,13 +297,8 @@ func (a *App) escapeSmartCard(t *mgo.Theme, tr func(string, ...any) string) {
 func (a *App) scheduleQueryParse() {
 	a.queryAutoGen++
 	seq := a.queryAutoGen
-	time.AfterFunc(escapeAutoDelay, func() {
-		a.postUI(func() {
-			if seq != a.queryAutoGen {
-				return
-			}
-			a.parseQueryNow()
-		})
+	a.deferAuto(escapeAutoDelay, seq, &a.queryAutoGen, func() {
+		a.parseQueryNow()
 	})
 }
 

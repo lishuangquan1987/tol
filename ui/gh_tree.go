@@ -20,7 +20,6 @@ var ghSearchAPI = ghAPIGet
 
 // runGhSearch 搜索（Enter 或按钮）：新关键字重置树；同关键字且有结果用缓存。
 func (a *App) runGhSearch() {
-	lang := a.lang.Peek()
 	query := strings.TrimSpace(a.ghQuery.Peek())
 	if query == "" {
 		a.ghSearchGen++
@@ -32,8 +31,8 @@ func (a *App) runGhSearch() {
 		a.ghDownloads = map[string]string{}
 		a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 		a.ghBrowseMsg.Set("")
-		a.ghBrowseErrR = nil
-		a.ghBrowseErr.Set(i18n.T(lang, "err.ghx.empty_search"))
+		a.ghBrowseErrR = i18n.E("err.ghx.empty_search")
+		a.ghBrowseErr.Set(a.errText(a.ghBrowseErrR))
 		a.ghTreeRev.Set(a.ghTreeRev.Peek() + 1)
 		return
 	}
@@ -61,6 +60,11 @@ func (a *App) runGhSearchPage(page int) {
 	a.ghBrowseMsg.Set(i18n.T(a.lang.Peek(), "gh.searching"))
 	a.ghTree = nil
 	a.ghHasMore = false
+	// 分页状态键使用页内下标；翻页前清掉上一页的展开 / 下载记录，避免新一页
+	// 同下标的仓库 / 附件继承了上一页的展开与“已下载”状态。
+	a.ghRelOpen = map[string]bool{}
+	a.ghDownloads = map[string]string{}
+	a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 	a.ghTreeRev.Set(a.ghTreeRev.Peek() + 1)
 	url := ghx.SearchAPIURL(a.ghQueryText, ghSearchPerPage, page)
 	go func() {
