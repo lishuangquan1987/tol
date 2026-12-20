@@ -337,12 +337,17 @@ type App struct {
 	diffAutoPaused  *mgo.Signal[bool]
 
 	// 流水线
-	recipeIn      *mgo.Signal[string]
-	recipeRev     *mgo.Signal[int]
-	recipeErr     *mgo.Signal[string] // 仅存 i18n key
-	recipeShare   *mgo.Signal[string]
-	recipeSteps   []recipeStepState
-	recipeResults []recipe.Result
+	recipeIn         *mgo.Signal[string]
+	recipeRev        *mgo.Signal[int]
+	recipeErr        *mgo.Signal[string] // 仅存 i18n key
+	recipeShare      *mgo.Signal[string]
+	recipeSummary    *mgo.Signal[string]
+	recipeAutoPaused *mgo.Signal[bool]
+	recipeSteps      []recipeStepState
+	recipeResults    []recipe.Result
+	recipeFailStep   int
+	recipeStepTotal  int
+	recipeElapsedMs  int64
 
 	// Mock 假数据
 	mockCount  *mgo.Signal[string]
@@ -504,6 +509,7 @@ type App struct {
 	barcodeAutoGen    int
 	imgAutoGen        int
 	mockAutoGen       int
+	recipeAutoGen     int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int
@@ -812,10 +818,12 @@ func NewApp(version string) *App {
 		diffView:        mgo.NewSignal(&diffViewState{}),
 		diffAutoPaused:  mgo.NewSignal(false),
 
-		recipeIn:    mgo.NewSignal(""),
-		recipeRev:   mgo.NewSignal(0),
-		recipeErr:   mgo.NewSignal(""),
-		recipeShare: mgo.NewSignal(""),
+		recipeIn:         mgo.NewSignal(""),
+		recipeRev:        mgo.NewSignal(0),
+		recipeErr:        mgo.NewSignal(""),
+		recipeShare:      mgo.NewSignal(""),
+		recipeSummary:    mgo.NewSignal(""),
+		recipeAutoPaused: mgo.NewSignal(false),
 
 		mockCount:  mgo.NewSignal("10"),
 		mockSeed:   mgo.NewSignal("42"),
@@ -1082,6 +1090,9 @@ func (a *App) refreshOutputs() {
 	if a.diffSum.Peek() != "" {
 		a.runDiff()
 	}
+	if len(a.recipeResults) > 0 {
+		a.updateRecipeSummary()
+	}
 	if len(a.imgBytes) > 0 || len(a.imgResult) > 0 {
 		a.refreshImageInfo()
 	}
@@ -1343,7 +1354,7 @@ func (a *App) openWith(toolID, text string) {
 	case "naming":
 		a.openWithNaming(text)
 	case "recipe":
-		a.recipeIn.Set(text)
+		a.openWithRecipe(text)
 	case "net":
 		a.urlIn.Set(text)
 		a.runURL()

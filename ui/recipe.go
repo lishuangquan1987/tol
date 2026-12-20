@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
@@ -10,6 +11,11 @@ import (
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/recipe"
+)
+
+const (
+	recipeAutoDelay    = 220 * time.Millisecond
+	recipeAutoMaxBytes = 256 << 10
 )
 
 // recipeTemplate 是内置配方模板。
@@ -83,7 +89,7 @@ func (a *App) recipePage() {
 			ant.Placeholder(tr("recipe.placeholder")),
 			ant.TextAreaRows(5),
 			ant.AriaLabel(tr("recipe.input_aria")),
-			ant.OnChange(func() { a.runRecipe(false) }))
+			ant.OnChange(a.scheduleRecipe))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("recipe.run"), ant.Primary(), ant.OnClick(func() { a.runRecipe(true) }))
@@ -91,12 +97,7 @@ func (a *App) recipePage() {
 				a.recipeIn.Set(recipe.SampleInput())
 				a.runRecipe(true)
 			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
-				a.recipeIn.Set("")
-				a.recipeErr.Set("")
-				a.recipeResults = nil
-				a.recipeRev.Set(a.recipeRev.Peek() + 1)
-			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearRecipe))
 			ant.Button(tr("recipe.add_step"), ant.OnClick(func() {
 				a.addRecipeStep("json_format")
 			}))
@@ -107,6 +108,13 @@ func (a *App) recipePage() {
 				ant.Alert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(tr(k)))
 			}
 		})
+		ant.Paragraph(tr("recipe.live_hint", recipeAutoMaxBytes/1024), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if a.recipeAutoPaused.Get() {
+				ant.Alert(tr("recipe.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("recipe.live_paused_desc", recipeAutoMaxBytes/1024)))
+			}
+		})
+		a.recipeFinalCard(t, tr)
 
 		ant.Title(tr("recipe.steps_title"), ant.H4)
 		mgo.DynamicOn(a.recipeRev.Get, func(int) {
@@ -127,8 +135,10 @@ func (a *App) recipePage() {
 					ant.Button(tr(tpl.NameKey), ant.OnClick(func() {
 						a.resetRecipeSteps(tpl.Steps)
 						a.saveRecipeNow()
+						a.recipeResults = nil
+						a.recipeSummary.Set("")
 						a.recipeRev.Set(a.recipeRev.Peek() + 1)
-						a.runRecipe(false)
+						a.scheduleRecipe()
 					}))
 				}
 			})
@@ -157,7 +167,10 @@ func (a *App) recipePage() {
 					a.recipeErr.Set("")
 					a.resetRecipeSteps(steps)
 					a.saveRecipeNow()
-					a.runRecipe(false)
+					a.recipeResults = nil
+					a.recipeSummary.Set("")
+					a.recipeRev.Set(a.recipeRev.Peek() + 1)
+					a.scheduleRecipe()
 				}))
 				ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.recipeShare.Peek()) }))
 				ant.Button(tr("recipe.copy_link"), ant.OnClick(func() {
@@ -190,7 +203,7 @@ func (a *App) recipeStepCard(i int) {
 					}
 					ant.SelectOf[string](st.op, items,
 						ant.AriaLabel(tr("recipe.op_aria", i+1)),
-						ant.OnChange(func() { a.runRecipe(false) })).Style(s.Width(s.Fill))
+						ant.OnChange(a.scheduleRecipe)).Style(s.Width(s.Fill))
 				})
 			})
 			mgo.DynamicOn(st.op.Get, func(op string) {
@@ -201,7 +214,7 @@ func (a *App) recipeStepCard(i int) {
 					ant.TextInput(st.arg,
 						ant.Placeholder(tr("recipe.arg_jq")),
 						ant.AriaLabel(tr("recipe.arg_aria", i+1)),
-						ant.OnChange(func() { a.runRecipe(false) }))
+						ant.OnChange(a.scheduleRecipe))
 				})
 			})
 			if i > 0 {
@@ -247,7 +260,9 @@ func (a *App) addRecipeStep(op string) {
 	}
 	a.recipeSteps = append(a.recipeSteps, recipeStepState{op: mgo.NewSignal(op), arg: mgo.NewSignal("")})
 	a.saveRecipeNow()
-	a.runRecipe(false)
+	a.recipeResults = nil
+	a.recipeSummary.Set("")
+	a.scheduleRecipe()
 }
 
 func (a *App) removeRecipeStep(i int) {
@@ -256,7 +271,9 @@ func (a *App) removeRecipeStep(i int) {
 	}
 	a.recipeSteps = append(a.recipeSteps[:i:i], a.recipeSteps[i+1:]...)
 	a.saveRecipeNow()
-	a.runRecipe(false)
+	a.recipeResults = nil
+	a.recipeSummary.Set("")
+	a.scheduleRecipe()
 }
 
 func (a *App) moveRecipeStep(i, delta int) {
@@ -266,18 +283,144 @@ func (a *App) moveRecipeStep(i, delta int) {
 	}
 	a.recipeSteps[i], a.recipeSteps[j] = a.recipeSteps[j], a.recipeSteps[i]
 	a.saveRecipeNow()
-	a.runRecipe(false)
+	a.recipeResults = nil
+	a.recipeSummary.Set("")
+	a.scheduleRecipe()
 }
 
 func (a *App) saveRecipeNow() {
 	saveRecipe(a.recipeStepsNow())
 }
 
+// recipeFinalCard 在步骤区上方展示最终结果与运行摘要；失败时只由步骤卡展示错误，
+// 不显示误导性的「最终结果」。
+func (a *App) recipeFinalCard(t *mgo.Theme, tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		_ = a.recipeRev.Get()
+		if len(a.recipeResults) == 0 {
+			return
+		}
+		last := a.recipeResults[len(a.recipeResults)-1]
+		if last.Err != nil {
+			if summary := a.recipeSummary.Get(); summary != "" {
+				ant.Alert(summary, ant.AlertType(ant.StatusWarning))
+			}
+			return
+		}
+		ant.Card(tr("recipe.result_title"), func() {
+			if summary := a.recipeSummary.Get(); summary != "" {
+				ant.Paragraph(summary, ant.TextSecondary())
+			}
+			if recipe.IsBinary(last.Output) {
+				ant.Paragraph(tr("recipe.binary_output", len(last.Output)), ant.TextSecondary())
+			} else {
+				a.codeBlock(a.clip(last.Output))
+			}
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(last.Output) }))
+				ant.Button(tr("recipe.apply_input"), ant.ButtonText(), ant.OnClick(a.applyRecipeFinalResult))
+			})
+		})
+	})
+}
+
+// applyRecipeFinalResult 把最终输出回填为流水线输入并清空旧结果，方便换步骤 /
+// 再处理；不自动重跑旧流水线，避免立刻对回填内容重复应用同一变换。
+func (a *App) applyRecipeFinalResult() {
+	if len(a.recipeResults) == 0 {
+		return
+	}
+	last := a.recipeResults[len(a.recipeResults)-1]
+	if last.Err != nil {
+		return
+	}
+	a.recipeAutoGen++
+	a.recipeAutoPaused.Set(false)
+	a.recipeIn.Set(last.Output)
+	a.recipeErr.Set("")
+	a.recipeSummary.Set("")
+	a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
+	a.recipeResults = nil
+	a.recipeRev.Set(a.recipeRev.Peek() + 1)
+}
+
+// clearRecipe 取消待执行自动运行并清空输入 / 结果 / 错误 / 摘要 / 暂停（保留步骤）。
+func (a *App) clearRecipe() {
+	a.recipeAutoGen++
+	a.recipeIn.Set("")
+	a.recipeErr.Set("")
+	a.recipeSummary.Set("")
+	a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
+	a.recipeAutoPaused.Set(false)
+	a.recipeResults = nil
+	a.recipeRev.Set(a.recipeRev.Peek() + 1)
+}
+
+// openWithRecipe 接收首页 / 外部文本：重置旧结果并自动运行（不写历史）。
+func (a *App) openWithRecipe(text string) {
+	a.recipeAutoGen++
+	a.recipeAutoPaused.Set(false)
+	a.recipeIn.Set(text)
+	a.recipeErr.Set("")
+	a.recipeSummary.Set("")
+	a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
+	a.recipeResults = nil
+	a.recipeRev.Set(a.recipeRev.Peek() + 1)
+	if strings.TrimSpace(text) != "" {
+		a.scheduleRecipe()
+	}
+}
+
+// scheduleRecipe 在输入 / 步骤 / 参数变化后 220 ms 自动运行（不写历史）；输入
+// >256 KiB 清空过期结果并暂停。窗口上下文用 MyGo 引擎计时器，单测回退 timer。
+func (a *App) scheduleRecipe() {
+	a.recipeAutoGen++
+	seq := a.recipeAutoGen
+	if len(a.recipeIn.Peek()) > recipeAutoMaxBytes {
+		a.recipeErr.Set("")
+		a.recipeSummary.Set("")
+		a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
+		a.recipeResults = nil
+		a.recipeAutoPaused.Set(true)
+		a.recipeRev.Set(a.recipeRev.Peek() + 1)
+		return
+	}
+	a.recipeAutoPaused.Set(false)
+	run := func() {
+		if seq != a.recipeAutoGen {
+			return
+		}
+		if strings.TrimSpace(a.recipeIn.Peek()) == "" {
+			a.recipeErr.Set("")
+			a.recipeSummary.Set("")
+			a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
+			a.recipeResults = nil
+			a.recipeRev.Set(a.recipeRev.Peek() + 1)
+			return
+		}
+		a.runRecipeNow(false)
+	}
+	if ctx := currentUIContext(); ctx != nil {
+		ctx.After(recipeAutoDelay, run)
+		return
+	}
+	time.AfterFunc(recipeAutoDelay, func() { a.postUI(run) })
+}
+
+// runRecipe 是显式入口：取消待执行自动任务并立即运行，成功时写一次历史。
 func (a *App) runRecipe(record bool) {
+	a.recipeAutoGen++
+	a.recipeAutoPaused.Set(false)
+	a.runRecipeNow(record)
+}
+
+func (a *App) runRecipeNow(record bool) {
 	a.recipeErr.Set("")
 	if strings.TrimSpace(a.recipeIn.Peek()) == "" {
 		a.recipeResults = nil
 		a.recipeErr.Set("err.recipe.no_input")
+		a.recipeSummary.Set("")
+		a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
 		a.recipeRev.Set(a.recipeRev.Peek() + 1)
 		return
 	}
@@ -285,13 +428,38 @@ func (a *App) runRecipe(record bool) {
 	if len(steps) == 0 {
 		a.recipeResults = nil
 		a.recipeErr.Set("err.recipe.no_steps")
+		a.recipeSummary.Set("")
+		a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
 		a.recipeRev.Set(a.recipeRev.Peek() + 1)
 		return
 	}
+	start := time.Now()
 	res := recipe.Run(a.recipeIn.Peek(), steps)
+	elapsed := time.Since(start).Milliseconds()
 	a.recipeResults = res
+	a.recipeStepTotal = len(steps)
+	a.recipeElapsedMs = elapsed
+	a.recipeFailStep = 0
+	if len(res) > 0 && res[len(res)-1].Err != nil {
+		a.recipeFailStep = len(res)
+	}
+	a.updateRecipeSummary()
 	a.recipeRev.Set(a.recipeRev.Peek() + 1)
 	if record && len(res) > 0 && res[len(res)-1].Err == nil {
 		a.pushHistory("recipe", a.recipeIn.Peek())
 	}
+}
+
+// updateRecipeSummary 根据结构化计数 / 耗时重建本地化摘要；语言切换时调用，
+// 不必重新执行整条流水线。
+func (a *App) updateRecipeSummary() {
+	if len(a.recipeResults) == 0 || a.recipeStepTotal == 0 {
+		a.recipeSummary.Set("")
+		return
+	}
+	if a.recipeFailStep > 0 {
+		a.recipeSummary.Set(a.t("recipe.summary_fail", a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs))
+		return
+	}
+	a.recipeSummary.Set(a.t("recipe.summary_ok", len(a.recipeResults), a.recipeElapsedMs))
 }
