@@ -13,8 +13,18 @@ import (
 // 匹配带 2 秒超时，避免灾难性回溯卡住界面。
 const pcreTimeout = 2 * time.Second
 
-func compilePCRE(pattern string) (*regexp2.Regexp, error) {
-	re, err := regexp2.Compile(pattern, regexp2.None)
+func compilePCRE(pattern string, opt Options) (*regexp2.Regexp, error) {
+	var flags regexp2.RegexOptions
+	if opt.IgnoreCase {
+		flags |= regexp2.IgnoreCase
+	}
+	if opt.Multiline {
+		flags |= regexp2.Multiline
+	}
+	if opt.DotAll {
+		flags |= regexp2.Singleline
+	}
+	re, err := regexp2.Compile(pattern, flags)
 	if err != nil {
 		return nil, i18n.E("err.regex.pcre_syntax", err)
 	}
@@ -34,13 +44,17 @@ func mapPCREErr(err error) error {
 
 // FindPCRE 用 PCRE 兼容引擎返回全部匹配（含捕获组）。
 func FindPCRE(pattern, input string) (Result, error) {
+	return findPCREWith(pattern, input, Options{PCRE: true})
+}
+
+func findPCREWith(pattern, input string, opt Options) (Result, error) {
 	if pattern == "" {
 		return Result{}, i18n.E("err.regex.empty")
 	}
 	if len(input) > MaxInputBytes {
 		return Result{}, i18n.E("err.regex.too_large", float64(len(input))/(1<<20), float64(MaxInputBytes)/(1<<20))
 	}
-	re, err := compilePCRE(pattern)
+	re, err := compilePCRE(pattern, opt)
 	if err != nil {
 		return Result{}, err
 	}
@@ -111,13 +125,17 @@ func runeToByteIndex(s string, runeIdx int) int {
 
 // ReplacePCRE 用 PCRE 兼容引擎替换全部匹配；replacement 支持 $1 / ${name}。
 func ReplacePCRE(pattern, input, replacement string) (string, error) {
+	return replacePCREWith(pattern, input, replacement, Options{PCRE: true})
+}
+
+func replacePCREWith(pattern, input, replacement string, opt Options) (string, error) {
 	if pattern == "" {
 		return "", i18n.E("err.regex.empty")
 	}
 	if len(input) > MaxInputBytes {
 		return "", i18n.E("err.regex.too_large", float64(len(input))/(1<<20), float64(MaxInputBytes)/(1<<20))
 	}
-	re, err := compilePCRE(pattern)
+	re, err := compilePCRE(pattern, opt)
 	if err != nil {
 		return "", err
 	}

@@ -3,6 +3,7 @@ package regexx
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 )
@@ -36,15 +37,50 @@ type Result struct {
 	Truncated bool // 命中数超过 MaxMatches，本次只保留前 MaxMatches 条
 }
 
+// Options 是正则搜索选项。PCRE 选择兼容引擎，其余三项对应常用的 i / m / s 标志。
+type Options struct {
+	PCRE       bool
+	IgnoreCase bool // i：忽略大小写
+	Multiline  bool // m：^ / $ 匹配每一行
+	DotAll     bool // s：. 也匹配换行
+}
+
+// re2Pattern 把界面上的 i / m / s 开关转成 Go RE2 的内联标志前缀。
+// 没有启用任何标志时原样返回，保持默认行为不变。
+func re2Pattern(pattern string, opt Options) string {
+	var flags strings.Builder
+	if opt.IgnoreCase {
+		flags.WriteByte('i')
+	}
+	if opt.Multiline {
+		flags.WriteByte('m')
+	}
+	if opt.DotAll {
+		flags.WriteByte('s')
+	}
+	if flags.Len() == 0 {
+		return pattern
+	}
+	return "(?" + flags.String() + ")" + pattern
+}
+
 // Find 返回全部匹配（含捕获组）。
 func Find(pattern, input string) (Result, error) {
+	return FindWithOptions(pattern, input, Options{})
+}
+
+// FindWithOptions 返回按选项执行的全部匹配（含捕获组）。
+func FindWithOptions(pattern, input string, opt Options) (Result, error) {
+	if opt.PCRE {
+		return findPCREWith(pattern, input, opt)
+	}
 	if pattern == "" {
 		return Result{}, i18n.E("err.regex.empty")
 	}
 	if len(input) > MaxInputBytes {
 		return Result{}, i18n.E("err.regex.too_large", float64(len(input))/(1<<20), float64(MaxInputBytes)/(1<<20))
 	}
-	re, err := regexp.Compile(pattern)
+	re, err := regexp.Compile(re2Pattern(pattern, opt))
 	if err != nil {
 		return Result{}, i18n.E("err.regex.syntax", err)
 	}
@@ -76,29 +112,31 @@ func Find(pattern, input string) (Result, error) {
 
 // FindOpt 按引擎选择匹配：pcre 为 true 时使用 PCRE 兼容引擎（支持前后瞻/反向引用）。
 func FindOpt(pattern, input string, pcre bool) (Result, error) {
-	if pcre {
-		return FindPCRE(pattern, input)
-	}
-	return Find(pattern, input)
+	return FindWithOptions(pattern, input, Options{PCRE: pcre})
 }
 
 // ReplaceOpt 按引擎选择替换：pcre 为 true 时使用 PCRE 兼容引擎。
 func ReplaceOpt(pattern, input, replacement string, pcre bool) (string, error) {
-	if pcre {
-		return ReplacePCRE(pattern, input, replacement)
-	}
-	return Replace(pattern, input, replacement)
+	return ReplaceWithOptions(pattern, input, replacement, Options{PCRE: pcre})
 }
 
 // Replace 用 replacement 替换全部匹配；replacement 支持 $1、${name} 语法。
 func Replace(pattern, input, replacement string) (string, error) {
+	return ReplaceWithOptions(pattern, input, replacement, Options{})
+}
+
+// ReplaceWithOptions 按选项替换全部匹配。
+func ReplaceWithOptions(pattern, input, replacement string, opt Options) (string, error) {
+	if opt.PCRE {
+		return replacePCREWith(pattern, input, replacement, opt)
+	}
 	if pattern == "" {
 		return "", i18n.E("err.regex.empty")
 	}
 	if len(input) > MaxInputBytes {
 		return "", i18n.E("err.regex.too_large", float64(len(input))/(1<<20), float64(MaxInputBytes)/(1<<20))
 	}
-	re, err := regexp.Compile(pattern)
+	re, err := regexp.Compile(re2Pattern(pattern, opt))
 	if err != nil {
 		return "", i18n.E("err.regex.syntax", err)
 	}

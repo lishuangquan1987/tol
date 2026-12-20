@@ -71,3 +71,61 @@ func TestFindTruncatesZeroWidthMatches(t *testing.T) {
 		t.Fatalf("PCRE: truncated=%v matches=%d, want true/%d", res.Truncated, len(res.Matches), MaxMatches)
 	}
 }
+
+func TestFindWithOptionsFlags(t *testing.T) {
+	res, err := FindWithOptions(`hello`, "HELLO hello", Options{IgnoreCase: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Matches) != 2 {
+		t.Fatalf("ignore case matches=%d, want 2", len(res.Matches))
+	}
+
+	// 默认模式 ^ / $ 只匹配整段文本的首尾；m 开启后按行匹配。
+	res, err = Find(`^b`, "a\nb\nc")
+	if err != nil || len(res.Matches) != 0 {
+		t.Fatalf("default multiline: matches=%+v err=%v", res.Matches, err)
+	}
+	res, err = FindWithOptions(`^b`, "a\nb\nc", Options{Multiline: true})
+	if err != nil || len(res.Matches) != 1 || res.Matches[0].Index != 2 {
+		t.Fatalf("multiline: matches=%+v err=%v", res.Matches, err)
+	}
+
+	// 默认 . 不匹配换行；s 开启后跨行命中。
+	res, err = Find(`a.b`, "a\nb")
+	if err != nil || len(res.Matches) != 0 {
+		t.Fatalf("default dotall: matches=%+v err=%v", res.Matches, err)
+	}
+	res, err = FindWithOptions(`a.b`, "a\nb", Options{DotAll: true})
+	if err != nil || len(res.Matches) != 1 || res.Matches[0].Text != "a\nb" {
+		t.Fatalf("dotall: matches=%+v err=%v", res.Matches, err)
+	}
+
+	// 替换必须沿用同一组标志。
+	out, err := ReplaceWithOptions(`hello`, "HELLO hello", "x", Options{IgnoreCase: true})
+	if err != nil || out != "x x" {
+		t.Fatalf("replace with flags = %q, err=%v", out, err)
+	}
+}
+
+func TestPCREFindAndReplaceWithOptions(t *testing.T) {
+	res, err := FindWithOptions(`^abc$`, "junk\nABC\nabc", Options{
+		PCRE:       true,
+		IgnoreCase: true,
+		Multiline:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Matches) != 2 {
+		t.Fatalf("pcre i+m matches=%+v, want 2", res.Matches)
+	}
+	res, err = FindWithOptions(`a.b`, "a\nb", Options{PCRE: true, DotAll: true})
+	if err != nil || len(res.Matches) != 1 {
+		t.Fatalf("pcre s: matches=%+v err=%v", res.Matches, err)
+	}
+	out, err := ReplaceWithOptions(`abc`, "ABC abc", "x", Options{PCRE: true, IgnoreCase: true})
+	if err != nil || out != "x x" {
+		t.Fatalf("pcre replace flags = %q, err=%v", out, err)
+	}
+}

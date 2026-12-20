@@ -102,6 +102,8 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 **当前状态（v0.2.2）**：RE2 匹配 / 替换 / 分组表格已上线；新增 10 个常用预设（邮箱、手机号、URL、IPv4、日期、时间、身份证、十六进制颜色、HTML 标签、连续中文）与 Go / JavaScript / Python 代码生成；界面明确提示不支持前后瞻与反向引用。新增 PCRE 兼容模式开关（`dlclark/regexp2`）：支持前后瞻、反向引用与 `(?<name>…)` 命名分组，带 2 秒超时保护；默认仍为 RE2，切换后自动重跑上次匹配并提示语法差异。 v0.4.1 起 RE2 与 PCRE 模式单次最多返回 `MaxMatches = 10,000` 条匹配，零宽模式（如 `x*`）超限时 `Result.Truncated=true`，界面提示已截断，避免数百万空匹配占满内存与渲染。
 
+**体验升级（2026-12，见 §4.16）**：表达式 / 文本 / 替换 / 选项变化后 160 ms 防抖自动重算；输入上的命中用主题色实时高亮，当前匹配用选区色区别并可上一处 / 下一处循环浏览；捕获组表格列分组名、内容、行列位置与未参与匹配状态；支持 i / m / s 三个标志（RE2 与 PCRE 两种引擎一致，代码生成同步携带）；可复制当前匹配、当前捕获组或全部匹配，零宽命中以 ∅ 明示；预设按钮同时填入对应示例并立即执行。
+
 ## 4.6 二维码
 
 | 深度规格 | 验收标准 |
@@ -372,3 +374,39 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 | 测试缺口 | 新增 `ui/review_fix_test.go`、`internal/cli/cli_test.go`、`internal/platform/errors_test.go`、`internal/platform/capture_other_test.go`、`internal/tools/shotx/font_test.go`，并补充 convertx / escape / namingx / regexx / diffx / jsonx / recipe / imgx 回归测试 |
 
 **验收**：`gofmt -l .` 为空，`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过；Web 构建 `wasm gzip 6,430,408 字节（约 6.13 MB）`；Playwright 实测旧 `tol:history.v1` 中明文 JWT 在页面加载后被清理并保留普通记录，JWT 页桌面 1366 与 390×844 手机视口均无横向溢出、验签算法下拉（HS256）完整显示，填入 HS256 令牌与密钥验签显示“签名校验通过（HS256）”；Web 图片页选择文件后隐藏 input 已清理；CLI 实测 `tol image icon.png --favicon -o …` 正确识别布尔开关、非法 `-n abc` 返回中文错误、负 seed 正常生成、`tol diff` 正常输出。
+
+## 4.16 体验对标：正则工作台实时高亮与捕获组
+
+**调研日期**：2026-12-20。目标是按 `docs/02` §2.7 的「每个功能的体验不得落后于同类标杆」逐项核对，先解决正则页「只输出文本清单、看不到匹配在哪里」的最明显差距。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [regex101](https://regex101.com/) 与 [Regex Editor 文档](https://docs.regex101.com/application/)：把 Match / Substitution / Extraction / Unit Tests 分模式；在输入上高亮命中，Match Information 与高亮联动展示每条匹配及捕获组；[捕获组文档](https://docs.regex101.com/editor/groups/)区分完整匹配、命名组、未参与匹配的组；[Pattern and flags 文档](https://docs.regex101.com/editor/pattern-and-flags/)明确 i（忽略大小写）、m（多行锚点）、s（点号跨行）的语义；[代码与导出文档](https://docs.regex101.com/editor/code-and-export/)说明代码生成会携带 pattern、flags 与测试文本，并可导出匹配。[Privacy and local processing](https://docs.regex101.com/application/privacy/)说明匹配与替换在本地浏览器执行，只有云保存 / 发布等会发送数据。
+- [DevToys 官网](https://devtoys.app/)：主打本地离线、免登录的开发者工具箱与 Smart Detection，工具清单把 Regular Expression 列在 Testers，并有成熟的桌面控件（Rich code editor、浅深主题、响应式）。
+- [RegExr](https://regexr.com/)：调研当天官网显示「Temporarily Offline」维护页，因此**不把其当前交互作为已核实的对比证据**；仅把它历史上「浏览器内即时匹配高亮」的定位列为基线参考。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 修改即反馈 | regex101 的编辑器、高亮、匹配信息联动 | 改表达式 / 测试文本 / 替换串 / i·m·s 标志 / PCRE → 160 ms 防抖自动重算；空表达式立即清空旧结果，避免过期高亮 | 持平；离线优先且无需点「匹配」也能看到结果 |
+| 在输入中定位 | regex101 高亮输入并把命中关联到 Match Information | `mgo.Spans` 在原文内用主题成功色高亮全部命中，当前匹配用选区色；上一处 / 下一处循环；零宽命中用 ∅ 可见标记 | 持平；零宽命中可见性是额外改进 |
+| 捕获组 | regex101 展示 full match、命名组、未参与匹配的组与对应高亮 | 捕获组表格含 `$0` / 命名组 / `$n`、内容、行列位置；未参与匹配明确标出；长值显示截断并说明可复制完整值 | 持平核心信息；省略了单独的 Match Information 侧栏（窄屏更省空间） |
+| 标志与代码 | regex101 提供各引擎的标志选择；代码生成包含 flags | i / m / s 在 RE2（内联标志）与 PCRE（regexp2 选项）一致生效，替换沿用；Go / JS / Python 生成代码同步带上所选标志 | 持平核心用法；仅保留两种引擎，不追求多 flavor |
+| 复制与保留上下文 | regex101 支持复制当前匹配、代码，并导出多种格式 | 一键复制当前匹配、当前捕获组（不截断）、全部完整匹配；替换结果 / 替换为空 / 零宽 / 截断均有明确状态 | 持平常用复制；结构化 JSON/CSV 导出留作后续，不虚报已完成 |
+| 大输入与大命中量 | regex101 面向大输入的工作区 | 工具层仍单次最多保留 10,000 条；界面最多高亮 / 浏览前 500 条匹配，输入 > 16 KiB 时省略整段高亮但保留当前匹配表格与全部复制；仍用 160 ms 防抖 | 故意取舍：先保证 WASM 单线程不卡顿，并在界面明确告知；不声称对大输入达到 regex101 的全部能力 |
+
+**有意不做（本轮范围边界）**：多 flavor / 单元测试套件 / 调试器 / 语法图解 / AI 解释 / 云工作区 / JSON·CSV 匹配导出。理由：前三项需要独立的解析、可视化或服务能力，与 TOL「本地优先、同一套纯 Go、Web 单线程」的边界冲突；TOL 已有的 Recipe、文本处理与各格式转换承担一部分提取 / 后续编辑场景。上述取舍不影响本轮对「实时高亮、捕获组、复制、标志」四条核心体验的补齐。
+
+**实现与边界**：
+
+- 工具层 `internal/tools/regexx` 新增 `Options{PCRE, IgnoreCase, Multiline, DotAll}`、`FindWithOptions`、`ReplaceWithOptions`、`CodeWithOptions`；旧 `Find / Replace / FindOpt / ReplaceOpt / Code` 保持兼容。RE2 的 `(?ims)` 与 PCRE 的 IgnoreCase / Multiline / Singleline 一一对应，替换与代码生成不丢标志。
+- 界面层 `ui/regex.go` 新增结构化 `regexViewState`（只保存本次快照，自动重算不写历史）；命中高亮为纯展示分段 `regexHighlightSegments`（重叠 / 越界匹配安全跳过）；分组复制不截断；长值只截断表格显示并给出说明。
+- 自动重算在 Web 单线程下仍可能在最坏 PCRE 回溯时占用到 2 秒超时；明确写了提示并保持手动「匹配 / Ctrl+Cmd+Enter」作为即时入口。真实实现并未把 `regexp2` 移到后台线程（WASM 也没有线程可移），这是与多线程桌面标杆的已知差距，不在文档里伪装成已解决。
+
+**验收证据**：
+
+- `go test -count=1 ./internal/tools/regexx ./internal/i18n ./ui` 通过；新增 `TestFindWithOptionsFlags`、`TestPCREFindAndReplaceWithOptions`、`TestCodeGenerationWithFlags`，以及 `ui/regex_test.go` 的补齐输入 / 选中 / 零宽 / 重叠 / 行列换算 / 复制文本 / 结构化执行 / 错误恢复 / 自动防抖执行用例（`TestRegexScheduleAutoRunsWithCurrentFlags`）。
+- MyGo Tester 无头渲染实测（1440×1000）：中文浅色显示 3 处匹配、蓝选区首条命中、组表格 `$0/$1/$2` 与位置，点「下一处」后摘要变成「当前第 2 / 3 处匹配」且高亮随选中切换；替换模式同时显示替换结果 `<name> <version>.1 <mode>` 和结果表格；切到英文 + 深色后文案与对比度正常；390×844 手机视口单列展示、无横向溢出。
+- 实际浏览器 Web 构建（WASM，`?tool=regex` 直达）：在画布内输入 `(\w+)=(\w+)` 与 `name=tol version=0.1 mode=local`，无需点击即自动出现「共 3 处匹配」、高亮与捕获组表格；切到 390×844 视口无横向溢出，用 End 滚动到捕获组表格确认布局。页面顶栏读数为 `scrollWidth=390`。
+- 预设现在会填入各自的示例（此前示例字段未被使用），避免先点预设再猜输入；`清空` 会取消尚未触发的自动重算。

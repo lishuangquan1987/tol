@@ -33,10 +33,16 @@ var Presets = []Preset{
 // Code 生成在 Go / JS / Python 中使用该正则的代码片段。
 // lang 支持 "go" / "js" / "python"；replacement 非空时生成替换示例。
 func Code(lang, pattern, input, replacement string) (string, error) {
+	return CodeWithOptions(lang, pattern, input, replacement, Options{})
+}
+
+// CodeWithOptions 按 i / m / s 选项生成相应语言的代码片段。
+func CodeWithOptions(lang, pattern, input, replacement string, opt Options) (string, error) {
 	if pattern == "" {
 		return "", i18n.E("err.regex.empty")
 	}
-	if _, err := regexp.Compile(pattern); err != nil {
+	goPattern := re2Pattern(pattern, opt)
+	if _, err := regexp.Compile(goPattern); err != nil {
 		return "", i18n.E("err.regex.syntax", err)
 	}
 	if strings.TrimSpace(input) == "" {
@@ -44,9 +50,9 @@ func Code(lang, pattern, input, replacement string) (string, error) {
 	}
 	switch strings.ToLower(strings.TrimSpace(lang)) {
 	case "go":
-		pat := strconv.Quote(pattern)
-		if !strings.Contains(pattern, "`") && !strings.ContainsAny(pattern, "\n\r") {
-			pat = "`" + pattern + "`"
+		pat := strconv.Quote(goPattern)
+		if !strings.Contains(goPattern, "`") && !strings.ContainsAny(goPattern, "\n\r") {
+			pat = "`" + goPattern + "`"
 		}
 		var b strings.Builder
 		b.WriteString("package main\n\nimport (\n\t\"fmt\"\n\t\"regexp\"\n)\n\nfunc main() {\n")
@@ -61,10 +67,20 @@ func Code(lang, pattern, input, replacement string) (string, error) {
 		return b.String(), nil
 	case "js", "javascript":
 		var b strings.Builder
+		jsFlags := "g"
+		if opt.IgnoreCase {
+			jsFlags += "i"
+		}
+		if opt.Multiline {
+			jsFlags += "m"
+		}
+		if opt.DotAll {
+			jsFlags += "s"
+		}
 		if !strings.Contains(pattern, "/") && !strings.ContainsAny(pattern, "\n\r") {
-			fmt.Fprintf(&b, "const re = /%s/g;\n", pattern)
+			fmt.Fprintf(&b, "const re = /%s/%s;\n", pattern, jsFlags)
 		} else {
-			fmt.Fprintf(&b, "const re = new RegExp(%s, \"g\");\n", strconv.Quote(pattern))
+			fmt.Fprintf(&b, "const re = new RegExp(%s, %s);\n", strconv.Quote(pattern), strconv.Quote(jsFlags))
 		}
 		fmt.Fprintf(&b, "const input = %s;\n", strconv.Quote(input))
 		if replacement != "" {
@@ -76,7 +92,21 @@ func Code(lang, pattern, input, replacement string) (string, error) {
 	case "py", "python":
 		var b strings.Builder
 		b.WriteString("import re\n\n")
-		fmt.Fprintf(&b, "pattern = re.compile(%s)\n", strconv.Quote(pattern))
+		pyFlags := make([]string, 0, 3)
+		if opt.IgnoreCase {
+			pyFlags = append(pyFlags, "re.IGNORECASE")
+		}
+		if opt.Multiline {
+			pyFlags = append(pyFlags, "re.MULTILINE")
+		}
+		if opt.DotAll {
+			pyFlags = append(pyFlags, "re.DOTALL")
+		}
+		if len(pyFlags) == 0 {
+			fmt.Fprintf(&b, "pattern = re.compile(%s)\n", strconv.Quote(pattern))
+		} else {
+			fmt.Fprintf(&b, "pattern = re.compile(%s, %s)\n", strconv.Quote(pattern), strings.Join(pyFlags, " | "))
+		}
 		fmt.Fprintf(&b, "text = %s\n", strconv.Quote(input))
 		if replacement != "" {
 			fmt.Fprintf(&b, "out = pattern.sub(%s, text)\nprint(out)\n", strconv.Quote(replacement))

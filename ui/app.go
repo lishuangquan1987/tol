@@ -287,13 +287,18 @@ type App struct {
 	vaultFormErrR error
 
 	// 正则
-	rePattern *mgo.Signal[string]
-	reInput   *mgo.Signal[string]
-	reRepl    *mgo.Signal[string]
-	reOut     *mgo.Signal[string]
-	reErr     *mgo.Signal[string]
-	reCode    *mgo.Signal[string]
-	rePCRE    *mgo.Signal[bool]
+	rePattern    *mgo.Signal[string]
+	reInput      *mgo.Signal[string]
+	reRepl       *mgo.Signal[string]
+	reOut        *mgo.Signal[string]
+	reErr        *mgo.Signal[string]
+	reCode       *mgo.Signal[string]
+	rePCRE       *mgo.Signal[bool]
+	reIgnoreCase *mgo.Signal[bool]
+	reMultiline  *mgo.Signal[bool]
+	reDotAll     *mgo.Signal[bool]
+	reView       *mgo.Signal[*regexViewState]
+	rePick       *mgo.Signal[int]
 
 	// 文本对比
 	diffA           *mgo.Signal[string]
@@ -415,12 +420,13 @@ type App struct {
 	cryptoAesErr   *mgo.Signal[string]
 
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
-	lastJSONOp  string
-	lastEscOp   string
-	lastConvOp  string
-	lastRegex   string
-	lastJWT     string
-	suppressHis bool
+	lastJSONOp   string
+	lastEscOp    string
+	lastConvOp   string
+	lastRegex    string
+	regexAutoGen int
+	lastJWT      string
+	suppressHis  bool
 }
 
 // NewApp 构造应用状态。语言取自 MyGo 的应用 Locale（系统语言 / 上次选择）。
@@ -674,13 +680,18 @@ func NewApp(version string) *App {
 		certOut: mgo.NewSignal(""),
 		certErr: mgo.NewSignal(""),
 
-		rePattern: mgo.NewSignal(""),
-		reInput:   mgo.NewSignal(""),
-		reRepl:    mgo.NewSignal(""),
-		reOut:     mgo.NewSignal(""),
-		reErr:     mgo.NewSignal(""),
-		reCode:    mgo.NewSignal(""),
-		rePCRE:    mgo.NewSignal(false),
+		rePattern:    mgo.NewSignal(""),
+		reInput:      mgo.NewSignal(""),
+		reRepl:       mgo.NewSignal(""),
+		reOut:        mgo.NewSignal(""),
+		reErr:        mgo.NewSignal(""),
+		reCode:       mgo.NewSignal(""),
+		rePCRE:       mgo.NewSignal(false),
+		reIgnoreCase: mgo.NewSignal(false),
+		reMultiline:  mgo.NewSignal(false),
+		reDotAll:     mgo.NewSignal(false),
+		reView:       mgo.NewSignal(&regexViewState{}),
+		rePick:       mgo.NewSignal(0),
 
 		diffA:           mgo.NewSignal(""),
 		diffB:           mgo.NewSignal(""),
@@ -920,7 +931,8 @@ func (a *App) refreshOutputs() {
 	if a.certOut.Peek() != "" || a.certErr.Peek() != "" {
 		a.runCert(false)
 	}
-	if a.reOut.Peek() != "" || a.reErr.Peek() != "" {
+	rv := a.reView.Peek()
+	if a.reOut.Peek() != "" || a.reErr.Peek() != "" || (rv != nil && rv.Mode != "") {
 		if a.lastRegex == "" {
 			a.lastRegex = "find"
 		}

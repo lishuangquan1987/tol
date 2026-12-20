@@ -161,6 +161,13 @@
 - [x] CLI 与平台：布尔开关不吞位置参数、负数取值、数值参数非法 / 缺值 / 越界报错；平台哨兵错误与存储 / 剪贴板 / 抓屏错误中英文 key 本地化
 - [x] 回归测试与验证：新增 `ui/review_fix_test.go`、`internal/cli/cli_test.go`、`internal/platform` 超时与本地化测试、`internal/tools/shotx/font_test.go` 及各工具回归测试；`gofmt -l .` 为空、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译通过；Playwright 实测 JWT 页布局、历史明文清理，CLI 实测 favicon 开关 / 非法参数 / 负 seed / diff；Web wasm gzip 6,430,408 字节（约 6.13 MB）；文档与 `mygo.json`（0.4.1）同步
 
+## M16 逐功能体验对标（进行中）
+
+**目标**：按 `docs/02` §2.7 逐个功能对标 2–3 个同类标杆并补齐差距，用实际页面截图和测试验收，不用「能跑」代替「好用」。调研来源、对比结论与范围外取舍写入 `docs/04`。
+
+- [x] 正则工作台对标 regex101 / DevToys（RegExr 当日维护不可用）：实时高亮、当前匹配导航、捕获组表格、i / m / s 标志与代码生成同步、复制当前 / 捕获组 / 全部、预设带示例立即执行、大输入截断与零宽提示；证据见 `docs/04` §4.16
+- [ ] 继续逐页对标其余工具（按首屏频次 / 差距优先），每次记录标杆来源、对比结论与验证证据
+
 ## 每个里程碑的 DoD（完成定义）
 
 1. `gofmt -l .` 为空，`go vet ./...`、`mygo vet .` 零告警

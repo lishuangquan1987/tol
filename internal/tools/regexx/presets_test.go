@@ -38,3 +38,23 @@ func TestCodeGeneration(t *testing.T) {
 		t.Fatal("invalid pattern should error")
 	}
 }
+
+func TestCodeGenerationWithFlags(t *testing.T) {
+	opt := Options{IgnoreCase: true, Multiline: true, DotAll: true}
+	goCode, err := CodeWithOptions("go", `^abc$`, "ABC", "x", opt)
+	if err != nil || !strings.Contains(goCode, "(?ims)^abc$") {
+		t.Fatalf("go flags: err=%v\n%s", err, goCode)
+	}
+	jsCode, err := CodeWithOptions("js", `^abc$`, "ABC", "x", opt)
+	if err != nil || !strings.Contains(jsCode, "/^abc$/gims") {
+		t.Fatalf("js flags: err=%v\n%s", err, jsCode)
+	}
+	jsSlash, err := CodeWithOptions("js", `a/b`, "a/b", "", opt)
+	if err != nil || !strings.Contains(jsSlash, `"gims"`) {
+		t.Fatalf("js constructor flags: err=%v\n%s", err, jsSlash)
+	}
+	pyCode, err := CodeWithOptions("python", `^abc$`, "ABC", "x", opt)
+	if err != nil || !strings.Contains(pyCode, "re.IGNORECASE | re.MULTILINE | re.DOTALL") {
+		t.Fatalf("python flags: err=%v\n%s", err, pyCode)
+	}
+}
