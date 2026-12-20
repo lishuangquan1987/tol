@@ -302,7 +302,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -838,3 +838,39 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：示例证书结构化显示有效绿色状态、证书 #1 分隔、全部字段与复制按钮；用测试生成的已过期证书显示红色「已过期（已过期 2 天）」；尚未生效证书显示黄色「尚未生效（1 天后生效）」；两张示例链显示「证书 #1」「证书 #2」两个分区；英文深色标签不截断；390×844 下标签 + 复制在上、值下一行，SAN / 指纹自动换行且无横向溢出。
 - 实际 WASM 浏览器（`?tool=cert`，1440×1000）：点「填入示例」立即出结构化结果（有效剩余 35439 天、主题 `CN=TOL Sample,OU=DevTools,O=TOL`、SAN DNS / IP / Email、指纹行）；把输入改为 `hello` 后不点按钮自动显示「未找到证书：请粘贴包含 BEGIN CERTIFICATE 的 PEM 内容」且旧结果消失；再点「填入示例」立即恢复结构化结果；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,728,148 字节（约 6.42 MB）。
+
+## 4.28 体验对标：命名风格六种结果同屏、自动转换与逐项复制
+
+**调研日期**：2026-12-20。命名风格页此前先选目标风格（6 选 1 的 Segmented / 下拉），再点「转换」，结果只显示所选那一种；开发者通常需要对比 `snake_case` / `camelCase` / `PascalCase` 等多种写法，来回切换成本高。按 `docs/02` §2.7 核对 ConvertCase Universal Case Converter、TextCaseConverter 与 stringcase.org / jawira Case Converter 文档。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [ConvertCase — Universal case converter](https://www.convertcase.com/text/universal-case-converter)：粘贴 / 输入文本后提供 Sentence case、lower case、UPPER CASE、Capitalized Case、Title Case、iNVERSE CASE、aLtErNaTiNg CaSe 等按钮与 Copy to clipboard；属于通用字母大小写转换，不专门覆盖代码标识符命名风格。ConvertCase 另有排序 / 去重 / 行数 / 二进制·八进制·十六进制转十进制等文本工具。
+- [TextCaseConverter](https://www.textcaseconverter.com/)：说明「paste the text … click on one of the buttons」，支持 upper / lower / title / sentence；悬停按钮显示示例。代表「先粘贴、再点一个按钮、一次看一种结果」的轻量文字大小写工具。
+- [stringcase.org — Tooling](https://stringcase.org/tools/)：系统枚举标识符命名风格（snake_case、CONSTANT_CASE、Ada_Case、kebab-case、COBOL-CASE、Train-Case、flatcase、UPPERFLATCASE、PascalCase、camelCase 等）并比较转换库；所推荐的 [jawira Case Converter v3.7.0](https://jawira.github.io/case-converter/index.html) 支持 13 种命名格式、自动检测输入格式、`from*()` 显式指定来源、Unicode 完整大小写映射（如 `Straße → STRASSE`）与词数组检查。二者作为命名规范深度参照。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 转换触发 | ConvertCase / TextCaseConverter 粘贴后需点按钮（或按钮决定结果）；TOL 旧版先选风格再点「转换」 | 输入变化后 160 ms 自动生成结果；示例立即转换；`openWith("naming", text)` 立即出结果（不写历史）；输入 >256 KiB 清空过期结果并暂停提示，「转换」仍可立即运行 | 比旧版和两个在线文字转换站少选一步、少点一次；保留显式「转换」按钮 |
+| 结果呈现 | ConvertCase / TextCaseConverter 一次显示所选的大小写结果并复制；TOL 旧版 6 种风格只能选 1 种、无法并排比较 | 一次同时显示六种代码命名风格：`snake_case` / `camelCase` / `PascalCase` / `kebab-case` / `CONSTANT_CASE` / `dot.case`；每行独立展示并可复制，底部保留「复制全部文本」多行报告 | 「六种同屏」比一次一种更适合对比与复制；比旧版多了对比维度；**没有** 字母大小写工具中的 Title / Sentence / Alternating / Inverse 等 |
+| 命名风格覆盖 | stringcase.org 枚举 Ada / COBOL / Train / flat / UPPERFLAT 等；jawira 库支持 13 种；TOL 旧版已支持 6 种 | 保留既有六种；词拆分沿用 `namingx.Split`（支持下划线 / 连字符 / 点 / 空格 / 斜杠 / 冒号与 camelCase / HTTPServer 缩写边界）；新增全部同屏与逐项复制 | 常见后端 / 前端 / 配置命名覆盖；相比 stringcase / jawira 的 10–13 种明显较窄，差距明示 |
+| 词拆分与 Unicode | jawira 支持自动检测来源格式、显式 `from*()` 控制边界、Unicode 完整大小写映射与 `toArray()` 词检查；TOL 旧版只按内置启发式拆分 | 本轮沿用同一启发式拆分并同时生成六种；**未**增加强制来源格式、缩写词表、词数组展示或完整 Unicode 大小写映射（仍为 Go 常规大小写转换） | 核心拆分路径稳定；高级边界控制与 Unicode 完整映射仍落后，列入未做 |
+| 输入与输出复用 | ConvertCase 支持整块文本粘贴 + 复制到剪贴板；TextCaseConverter 为多词 / 文本；TOL 旧版单行输入 + 单结果 | 单行标识符输入；六个值逐项复制 + 多行「风格: 值」全部复制；桌面标签定宽与值同排、手机标签 + 复制在上 / 值下一行 | 单标识符场景快；**没有** 多行批量转换 / 每行输出、下载、分享或逐行配对导出 |
+| 大输入 / 历史 / 隐私 | 在线工具为网页服务；jawira 为本地库（PHP）；TOL 纯本地 | 输入 >256 KiB 暂停并清结果，显式按钮可运行；自动转换不写历史，显式「转换」/ 示例写一次历史；全部本地计算、无上传 | 大输入有界，隐私优于在线站；没有云保存 / 分享（有意取舍） |
+
+**有意不做 / 已知差距**：Ada_Case / COBOL-CASE / Train-Case / flatcase / UPPERFLATCASE / Title Case / Sentence case / alternating / inverse case 等更多风格；多行批量转换与逐行双语对照；强制来源格式（fromSnake / fromCamel 等）与自定义缩写 / 词表；`toArray()` 词拆分结果展示；完整 Unicode 大小写映射（如 ß → SS）；下载 / 分享 / 自动保存；Unicode 非 ASCII 标识符的边界规则（当前沿用 `unicode.IsUpper/IsLower/IsDigit` 启发式）。本轮不扩张 `namingx` 算法，只改体验层。
+
+**实现与边界**：
+
+- `ui/app.go`：移除不再需要的 `nameStyle` 信号，新增 `nameResults *mgo.Signal[*[]namingResult]`（六行结构化结果，指针包装以满足 MyGo 信号可比较约束）、`nameAutoPaused *mgo.Signal[bool]` 与 `nameAutoGen int`；`openWith("naming", text)` 改为 `openWithNaming`。
+- `ui/naming.go`：`namingStyles` 与 `namingResult{Style, Value}`；`scheduleNaming` 160 ms 防抖 + 独立 generation，自动回调 `runNamingNow(false)`；输入超限清空 `nameOut / nameErr / nameResults` 并暂停；`runNaming()` 为显式入口（写历史），`runNamingNow(record)` 对六种风格调用 `namingx.To`，任一失败清结果并给出本地化错误；`nameOut` 存多行「风格名: 值」报告供「复制全部文本」与旧格式兼容；`clearNaming` / `openWithNaming` 复位，直达时立即生成且不记历史。
+- 视图：输入框接 `ant.OnChange(a.scheduleNaming)`；按钮保持「转换」（主按钮）/「填入示例」/「清空」；结果卡 `namingResultCard` 仅在 `nameResults` 非空时构建，六行由 `namingRow` 渲染：桌面标签宽 `t.Space(35)` 不收缩 + 值 `Grow(1)` + 复制图标，手机标签 + 复制在上、值下一行；复制图标带 `common.copy` tooltip 与 `naming.copy_field_aria`；`internal/i18n/catalog_v21.go` 覆盖 `naming.desc` 为六种同屏语义并新增自动 / 暂停 / 复制文案。
+
+**验收证据**：
+
+- `ui/naming_ux_test.go`：`TestNamingAutoListsAllStylesAndHistory` 校验 `user_profile_image` 自动生成六种期望值（snake / camel / pascal / kebab / const / dot）与多行报告、自动不写历史、`HTTPServer get2-id` 缩写边界重算且不追加历史、显式转换写一次历史、后续自动不追加、仅分隔符 `___` 报错并清旧结果、改回有效输入自动恢复；`TestNamingPauseClearAndOpenWith` 校验 >256 KiB 暂停清结果 / 缩小恢复、清空取消待执行任务并复位、`openWith("naming", "samurai sword")` 立即生成六种结果且不写历史。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：示例 `user_profile_image` 一次显示六种结果与逐项复制，`CONSTANT_CASE` 标签不换行截断；深色英文标题 / 六种标签 / 全部复制按钮不截断；手机端真实聚焦输入并键入 `get_userByID` 后不点按钮自动出现六种结果（如 `get_user_by_id` / `getUserById` / `GetUserById` / `GET_USER_BY_ID`），六行标签 + 复制在上、值在下且无横向溢出。
+- 实际 WASM 浏览器（`?tool=naming`，1440×1000）：键入 `HTTPServer get2-id` 后不点按钮立即给出 `http_server_get2_id` / `httpServerGet2Id` / `HttpServerGet2Id` / `http-server-get2-id` / `HTTP_SERVER_GET2_ID` / `http.server.get2.id`；末尾追加 ` v2` 后六种结果自动更新（如 `HTTP_SERVER_GET2_ID_V2`）；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,733,784 字节（约 6.42 MB）。

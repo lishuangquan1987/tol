@@ -177,6 +177,7 @@
 - [x] JWT 对标 jwt.io Debugger / JWTDecoder.com / OAuth Tools：粘贴令牌 180 ms 自动解码，>256 KiB 暂停，自动不写历史；Header / Payload 独立 JSON 块各自复制 + 复制全部文本；签名与有效期状态置于结果卡前，验签失败 / 超限仍保留已解码内容；验签后令牌 / 密钥 / 算法变化自动重验签，密钥清空自动回退仅解码；当前模式高亮，openWith 立即解码；证据见 `docs/04` §4.25
 - [x] 加密工具对标 FreeFormatter HMAC Generator / DevGlan HMAC & AES / it-tools：HMAC 算法 / 密钥 / 消息 160 ms 自动重算与 256 KiB 暂停，HEX / Base64 独立复制 + 全部复制；AES-256-GCM 首次显式选方向，之后明文·密文 / 口令 / 随机口令变化 200 ms 自动按上次方向重算，明确加密 / 解密结果标题，结果上移，复制结果 / 用作输入，回填复位方向；清空取消任务；证据见 `docs/04` §4.26
 - [x] 证书解析对标 SSL Shopper Certificate Decoder / SSLChecker / CertLogik：PEM 输入 200 ms 自动解析与 256 KiB 暂停，自动不写历史；结构化证书分区、状态置顶且有效 / 过期 / 未生效颜色区分；全部字段逐项复制 + 复制全部文本；手机标签与值上下排；示例 / openWith 立即解析；清空取消任务；证据见 `docs/04` §4.27
+- [x] 命名风格对标 ConvertCase Universal Case Converter / TextCaseConverter / stringcase.org · jawira Case Converter：输入 160 ms 自动同时给出六种命名风格，不写历史、>256 KiB 暂停；六行独立复制 + 复制全部文本；桌面 / 手机响应布局；示例与 openWith 立即出结果；证据见 `docs/04` §4.28
 - [ ] 继续逐页对标其余工具（按首屏频次 / 差距优先），每次记录标杆来源、对比结论与验证证据
 
 ## 每个里程碑的 DoD（完成定义）

@@ -126,10 +126,11 @@ type App struct {
 	convAutoPaused *mgo.Signal[bool]
 
 	// 命名风格
-	nameIn    *mgo.Signal[string]
-	nameOut   *mgo.Signal[string]
-	nameErr   *mgo.Signal[string]
-	nameStyle *mgo.Signal[int]
+	nameIn         *mgo.Signal[string]
+	nameOut        *mgo.Signal[string]
+	nameErr        *mgo.Signal[string]
+	nameResults    *mgo.Signal[*[]namingResult]
+	nameAutoPaused *mgo.Signal[bool]
 
 	// URL 解析与 CIDR
 	urlIn          *mgo.Signal[string]
@@ -472,6 +473,7 @@ type App struct {
 	cryptoHmacAutoGen int
 	cryptoAesAutoGen  int
 	certAutoGen       int
+	nameAutoGen       int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int
@@ -582,10 +584,11 @@ func NewApp(version string) *App {
 		convOp:         mgo.NewSignal(""),
 		convAutoPaused: mgo.NewSignal(false),
 
-		nameIn:    mgo.NewSignal(""),
-		nameOut:   mgo.NewSignal(""),
-		nameErr:   mgo.NewSignal(""),
-		nameStyle: mgo.NewSignal(0),
+		nameIn:         mgo.NewSignal(""),
+		nameOut:        mgo.NewSignal(""),
+		nameErr:        mgo.NewSignal(""),
+		nameResults:    mgo.NewSignal[*[]namingResult](nil),
+		nameAutoPaused: mgo.NewSignal(false),
 
 		urlIn:          mgo.NewSignal(""),
 		urlOut:         mgo.NewSignal(""),
@@ -1289,7 +1292,7 @@ func (a *App) openWith(toolID, text string) {
 	case "crypto":
 		a.openWithCrypto(text)
 	case "naming":
-		a.nameIn.Set(text)
+		a.openWithNaming(text)
 	case "recipe":
 		a.recipeIn.Set(text)
 	case "net":
