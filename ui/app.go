@@ -21,6 +21,7 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 	"github.com/lishuangquan1987/tol/internal/tools/idgen"
+	"github.com/lishuangquan1987/tol/internal/tools/jwtx"
 	"github.com/lishuangquan1987/tol/internal/tools/netx"
 	"github.com/lishuangquan1987/tol/internal/tools/recipe"
 	"github.com/lishuangquan1987/tol/internal/tools/vaultx"
@@ -182,6 +183,10 @@ type App struct {
 	jwtSecret     *mgo.Signal[string]
 	jwtOut        *mgo.Signal[string]
 	jwtErr        *mgo.Signal[string]
+	jwtDecoded    *mgo.Signal[*jwtx.Token]
+	jwtSigState   *mgo.Signal[string]
+	jwtMode       *mgo.Signal[string]
+	jwtAutoPaused *mgo.Signal[bool]
 	jwtAlg        *mgo.Signal[int]
 	jwtVerifyAlg  *mgo.Signal[int]
 	jwtClaims     *mgo.Signal[string]
@@ -454,6 +459,7 @@ type App struct {
 	cidrAutoGen  int
 	convAutoGen  int
 	textAutoGen  int
+	jwtAutoGen   int
 	lastConvOp   string
 	lastRegex    string
 	regexAutoGen int
@@ -610,24 +616,28 @@ func NewApp(version string) *App {
 		qrDecOut:  mgo.NewSignal(""),
 		qrDecErr:  mgo.NewSignal(""),
 
-		jwtIn:        mgo.NewSignal(""),
-		jwtSecret:    mgo.NewSignal(""),
-		jwtOut:       mgo.NewSignal(""),
-		jwtErr:       mgo.NewSignal(""),
-		jwtAlg:       mgo.NewSignal(0),
-		jwtVerifyAlg: mgo.NewSignal(0),
-		jwtClaims:    mgo.NewSignal(""),
-		jwtPriv:      mgo.NewSignal(""),
-		jwtSignOut:   mgo.NewSignal(""),
-		jwtSignErr:   mgo.NewSignal(""),
-		jwtKeyOut:    mgo.NewSignal(""),
-		jwtSub:       mgo.NewSignal(""),
-		jwtIss:       mgo.NewSignal(""),
-		jwtAud:       mgo.NewSignal(""),
-		jwtJti:       mgo.NewSignal(""),
-		jwtTTL:       mgo.NewSignal("3600"),
-		jwtExtra:     mgo.NewSignal(""),
-		jwtStatus:    mgo.NewSignal(""),
+		jwtIn:         mgo.NewSignal(""),
+		jwtSecret:     mgo.NewSignal(""),
+		jwtOut:        mgo.NewSignal(""),
+		jwtErr:        mgo.NewSignal(""),
+		jwtDecoded:    mgo.NewSignal[*jwtx.Token](nil),
+		jwtSigState:   mgo.NewSignal(""),
+		jwtMode:       mgo.NewSignal(""),
+		jwtAutoPaused: mgo.NewSignal(false),
+		jwtAlg:        mgo.NewSignal(0),
+		jwtVerifyAlg:  mgo.NewSignal(0),
+		jwtClaims:     mgo.NewSignal(""),
+		jwtPriv:       mgo.NewSignal(""),
+		jwtSignOut:    mgo.NewSignal(""),
+		jwtSignErr:    mgo.NewSignal(""),
+		jwtKeyOut:     mgo.NewSignal(""),
+		jwtSub:        mgo.NewSignal(""),
+		jwtIss:        mgo.NewSignal(""),
+		jwtAud:        mgo.NewSignal(""),
+		jwtJti:        mgo.NewSignal(""),
+		jwtTTL:        mgo.NewSignal("3600"),
+		jwtExtra:      mgo.NewSignal(""),
+		jwtStatus:     mgo.NewSignal(""),
 
 		timeIn:      mgo.NewSignal(""),
 		timeOut:     mgo.NewSignal(""),
@@ -1272,7 +1282,7 @@ func (a *App) openWith(toolID, text string) {
 	case "qr":
 		a.qrIn.Set(text)
 	case "jwt":
-		a.jwtIn.Set(text)
+		a.openWithJWT(text)
 	case "time":
 		a.timeIn.Set(text)
 	case "hash":

@@ -174,6 +174,7 @@
 - [x] URL / CIDR 对标 Browserling URL Parser / CIDR.xyz / IT-Tools：输入 180 ms 自动解析与 256 KiB 暂停；URL 字段表逐项复制、解码后的 query 键值独立复制、复制全部文本；CIDR 字段表逐项复制、IPv4/IPv6 与包含检查；首页识别 openWith 立即解析；证据见 `docs/04` §4.22
 - [x] 格式转换对标 JSON Formatter JSON to YAML / ConvertJson.com / DevToys：输入 220 ms 自动按上次方向重算，合法 JSON 默认 JSON→YAML，>256 KiB 暂停；14 个方向按钮分组与当前方向主色高亮；结果上移、复制结果 + 应用到输入；示例立即转换、openWith 合法 JSON 立即出结果；证据见 `docs/04` §4.23
 - [x] 文本处理对标 WordCounter / Character Count Online / DevToys 文本分析器：实时统计改为 8 个指标小卡（桌面 4×2、手机 2×4）；19 个操作与查找替换输入变化 180 ms 自动按上次操作重算，>256 KiB 暂停，自动不写历史；当前操作主色高亮；结果上移，复制结果 / 用作输入，回填后复位当前操作；证据见 `docs/04` §4.24
+- [x] JWT 对标 jwt.io Debugger / JWTDecoder.com / OAuth Tools：粘贴令牌 180 ms 自动解码，>256 KiB 暂停，自动不写历史；Header / Payload 独立 JSON 块各自复制 + 复制全部文本；签名与有效期状态置于结果卡前，验签失败 / 超限仍保留已解码内容；验签后令牌 / 密钥 / 算法变化自动重验签，密钥清空自动回退仅解码；当前模式高亮，openWith 立即解码；证据见 `docs/04` §4.25
 - [ ] 继续逐页对标其余工具（按首屏频次 / 差距优先），每次记录标杆来源、对比结论与验证证据
 
 ## 每个里程碑的 DoD（完成定义）

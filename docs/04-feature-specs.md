@@ -70,6 +70,8 @@
 
 **哈希与密码体验升级（2026-12，见 §4.21）**：哈希输入变化 220 ms 防抖自动计算 MD5 / SHA-1 / SHA-256 / SHA-512 / CRC32，自动执行不写历史；合计 > 256 KiB 清空过期结果、暂停自动计算并提示，显式按钮仍可运行；每算法单独复制并新增「复制全部摘要」；样例一键立即计算；首页识别直达与 `openWith` 立即出结果。首次进入哈希页（侧栏 / 命令面板 / `?tool=hash` 深链接 / 首页识别直达）自动生成默认密码，已有密码或错误时不重复；长度或字符集任何改动 180 ms 防抖后自动重新生成；手动「生成密码」可立即换一批并取消待执行定时。密码强度新增 4 段主题色条（弱→Danger、一般→Warning、强/很强→Success），沿用文字强度标签与复制；切换语言会取消尚未触发的自动重生成，绝不替换用户已有密码。密码生成器前移到 MD5 反查之前，首屏更早触达。
 
+**JWT 体验升级（2026-12，见 §4.25）**：令牌输入变化 180 ms 自动解码，自动运行不写历史；令牌 > 256 KiB 清空过期结果并暂停提示，显式解码 / 验签仍可运行；Header / Payload 拆成独立 JSON 块各自复制 + 「复制全部文本」；签名状态紧跟有效期前置到结果卡之前（未校验 / 通过 / 失败），验签错误或算法不匹配时仍保留已解码 Header / Payload；点击「验签」后令牌、密钥或期望算法变化会自动重新验签（仅密钥非空时），密钥清空自动回退仅解码；当前模式按钮主色高亮；清空取消待执行自动任务并清空结果 / 模式但保留密钥；首页识别 `openWith("jwt", …)` 立即按仅解码出结构化结果。
+
 ### 4.4.1 MD5 反查（v0.5.0）
 
 MD5 在数学上不可逆，不存在一般性求逆算法。本工具提供「弱口令恢复」而非「解密」：界面与文档明确写清这一边界，不夸大能力。
@@ -298,7 +300,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、JWT、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；证书页原有清空按钮保留。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；证书页原有清空按钮保留。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -720,3 +722,40 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：真实键入多行文本后 8 个指标小卡即时显示（桌面 4×2、手机 2×4）；真实聚焦「替换文本」在某次替换后键入 `!`，替换词变为 `!A` 后不点按钮自动把结果更新为 `!A beta`；点击操作后当前按钮主色高亮；结果卡位于统计之后、操作之前；移动端无横向溢出，英文 8 个标签不截断。
 - 实际 WASM 浏览器（`?tool=text`，1440×1000）：键入 `Beta` / `alpha` / `alpha` / `Gamma` 四行后统计为 22 字符 / 19 不含空白 / 22 字节 / 4 行 / 4 非空行 / 4 单词；点击「去重」后结果 `Beta alpha Gamma` 出现在「行处理」之前；在末尾追加重复的 `alpha` 行后统计自动更新为 28 字符 / 5 行，结果无需点击自动保持 `Beta alpha Gamma`；点击「用作输入」后输入变为 3 行、结果消失、统计回到 16 字符 / 3 行且「去重」不再高亮；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,703,732 字节（约 6.39 MB）。
+
+## 4.25 体验对标：JWT 自动解码 / 重新验签与 Header·Payload 分区
+
+**调研日期**：2026-12-20。JWT 页此前每次粘贴令牌都要点「解码」，Header / Payload / 时间 / 签名状态混在一整块纯文本里，验签通过 / 失败又排在结果末尾；令牌通常一经粘贴就应立即看到结构，验签失败时应一眼看到警示且仍能检查已解码内容。按 `docs/02` §2.7 核对 jwt.io Debugger、JWTDecoder.com 与 OAuth Tools。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [jwt.io Debugger](https://www.jwt.io/)：顶部声明 Decoder / Encoder；粘贴 JWT 后即时解码（页面文案「Paste a JWT below that you'd like to decode, validate, and verify」），显示 Encoded Token、Valid JWT / Signature Verified 徽标；Decoded Header 与 Decoded Payload 各自为独立 JSON 视图，带 Copy / Claims Breakdown；签名验证为可选区，输入 Secret（支持 Base64URL Encoded 开关与 Valid secret 指示）即可查看 Signature Verified。
+- [JWTDecoder.com](https://jwtdecoder.com/)：主张「Paste a JSON Web Token to instantly inspect its header, claims, timestamps and signature — directly in your browser」，完全客户端；明确把解码、签名验证、claims 校验分成三件事；提供 RS256 / 过期 / 尚未生效 / alg none / JWE 示例、Base64URL 工具、时间戳转换、JWK/JWKS 检查、过期时间线、安全观察与 JWT 对比等。其 FAQ 说明 HS / RS / PS / ES 256·384·512 的验签范围。
+- [OAuth Tools](https://oauth.tools/)：同属 OAuth / JWT 调试工具聚合，页面可访问但抓取仅暴露标题（客户端渲染），因此不把其内部交互细节写成已核实事实。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 粘贴即解码 | jwt.io 粘贴后即时解码；JWTDecoder 宣称 instantly inspect；TOL 旧版需手动点「解码」 | 令牌输入变化 180 ms 后自动解码（无旧模式时默认仅解码）；`openWith("jwt", token)` 立即解码；示例立即按仅解码出结果；自动运行不写历史；令牌 >256 KiB 清空结果并暂停提示，解码 / 验签按钮仍可立即运行 | 消除粘贴后的第一下点击；与标杆即时体验趋同；保留大输入保护 |
+| 结果结构 / 复用 | jwt.io 把 Header / Payload 分为两个 JSON 视图并各带 Copy；JWTDecoder 同样按 header / claims / timestamps / signature 分区 | 解码结果卡拆成 Header JSON 与 Payload JSON 两块，各带独立「复制 Header / 复制 Payload」，底部保留「复制全部文本」；时间声明（exp / iat / nbf）与相对时间继续展示；不再是一整块纯文本 | 分区与复制体验追平两个核心标杆；旧版纯文本通过「复制全部文本」保留兼容 |
+| 签名状态可见性 | jwt.io 用 Valid JWT / Signature Verified 徽标；JWTDecoder 把「解码不是验签」放在显眼位置并区分三者；TOL 旧版把签名说明放在整段输出末尾 | 有效期状态与签名状态都前置到结果卡之前：未验签 → 灰色「签名未校验（仅解码）」；通过 → 绿色 alert「签名校验通过（HS256）」；失败 → 红色 alert「签名校验失败：密钥不匹配或内容被篡改（HS256）」；验签错误 / 算法不匹配时仍渲染已解码 Header / Payload 与时间 | 比旧版更不易误把「解码」当「验签」；**没有** claims Breakdown 树、iss / aud / nbf 校验或 JWE 安全观察 |
+| 自动重新验签 | jwt.io 可按密钥即时看签名徽标；JWTDecoder 独立展示签名验证 / claims 校验 | 点击「验签」后，令牌、密钥或「验签算法」任一变化 180 ms 自动重新验签；密钥清空自动回退仅解码（显示未校验且 Decode 变主按钮）；回退后需再次点「验签」才进入自动验签模式；显式解码后即使密钥仍在也保持仅解码；当前模式按钮主色高亮 | 连续改密钥 / 换令牌的调试路径更顺；仍明确区分解码与验签，不静默把解码变成验签 |
+| 签发 / 编辑 | jwt.io 有 Encoder 页；JWTDecoder 链接 JWTEncoder；TOL 已有同页签发卡（HS / RS / ES / PS、密钥对生成、表单化 Payload 与 TTL） | 保留既有签发、密钥对生成与表单编辑；本轮未改签发流程，只把解码 / 验签路径自动化和结构化；验签密钥清空 / 保留有明确规则 | 一个页面完成解码、验签、签发；**没有** Encoder 自动实时预览、Base64URL 密钥开关、JWK / JWKS |
+| 隐私 / 历史 | jwt.io 为在线调试器；JWTDecoder 宣称客户端本地；TOL 全部本地计算（含 Web WASM） | 令牌、密钥、算法与验签全部在本地进行，无网络请求；JWT 令牌 / 签名结果不写入历史（沿用 v0.4.1 规则并启动清理旧记录）；验签错误只显示本地化说明 | 隐私上不落后于 JWTDecoder 的客户端主张，离线可用；不提供在线保存 / 分享链接（有意取舍） |
+
+**有意不做 / 已知差距**：Claims Breakdown 树 / 逐 claim 解释、iss / aud / nbf 业务校验与「尚未生效」提示（当前只展示 nbf 时间与 exp 状态）、`alg:none` / 篡改 / 弱密钥等安全观察、JWE 五段令牌、JWK / JWKS / `kid` 匹配、Base64URL 编码密钥开关、过期时间线图、JWT 对比 / 大小计算、更多示例（RS256 / 过期 / 未生效）、JWE / JWS 校验器、编码器实时预览、签署后的自动回填解码、URL 分享与在线保存。签发与历史不计入本轮范围；所有令牌仍不落历史。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 `jwtDecoded *mgo.Signal[*jwtx.Token]`（结构化结果）、`jwtSigState *mgo.Signal[string]`（`valid / invalid / unverified / ""`）、`jwtMode *mgo.Signal[string]`（按钮高亮）、`jwtAutoPaused *mgo.Signal[bool]`、`jwtAutoGen int`；引入 `jwtx` 仅用于信号类型；`openWith("jwt", text)` 改为 `openWithJWT`。
+- `ui/jwt.go`：`scheduleJWT` 180 ms 防抖 + 独立 generation，自动回调在 `suppressHis` 下运行；令牌 / 密钥 / 期望算法变化都触发，令牌为空清结果不报错，>256 KiB 清空 `jwtOut / jwtErr / jwtStatus / jwtSigState / jwtDecoded` 并暂停；`runJWT` 是显式入口，取消待执行自动任务并立即执行；`runJWTNow` 统一解码 / 验签：先写入 `jwtDecoded`，再按 exp 设置有效期、按模式验签；验签错误仅清 `jwtOut` 与签名状态、保留 `jwtDecoded`；成功时生成原纯文本 `jwtOut` 供「复制全部文本」并以 `suppressHis` 外的显式动作写入历史。
+- 自动模式判定：默认 `decode`；仅当 `lastJWT == "verify"` 且验签密钥非空时自动 `verify`；密钥清空回退 `decode`，后续重新填写密钥不会自动验签，需再次点「验签」；`Decode` / `Verify` 按钮与 `jwtMode` 同步，当前模式用 `ant.Primary()`。`clearJWT` 清空令牌结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务，保留验签密钥；`openWithJWT` 重置旧模式与结果后立即按仅解码运行。
+- `jwtResultCard` 仅在 `jwtDecoded` 非空时构建：`Header` 与 `Payload` 各为标题行（右对齐复制按钮）+ `codeBlock(clip(...))`，时间行继续使用 `jwt.time_line` 与 `timex.TimeAgo`，底部仅在 `jwtOut` 非空时提供「复制全部文本」；签名状态由 `jwtSigState` 动态区独立渲染在结果卡之前，便于首屏看见。`internal/i18n/catalog_v18.go` 新增中英文自动提示、暂停标题 / 说明与分区复制 / 全部复制文案。
+
+**验收证据**：
+
+- `ui/jwt_ux_test.go`：`TestJWTAutoDecodeDefaultPauseAndErrors` 校验自动解码结构化结果 / 未校验 / 不写历史、非法令牌错误清结果、空令牌清空、>256 KiB 暂停与缩小恢复；`TestJWTAutoVerifyOnTokenSecretAndAlgorithmChanges` 校验显式验签通过、期望算法切到 RS256 后自动重新验签并报错但保留解码结果、切回 HS256 自动恢复通过、令牌变化自动重新验签且不写历史、密钥变化自动 invalid 且保留解码、密钥清空回退仅解码、回填密钥后需重新显式验签、显式解码后不自动验签；`TestJWTVerifyErrorKeepsDecodedPayload` 校验算法不匹配错误仍保留已解码 Payload；`TestJWTClearCancelsPendingAndOpenWithResets` 校验清空取消待执行任务 / 复位全部自动状态 / 保留密钥、`openWith("jwt", …)` 重置为仅解码立即出结果。既有 `TestJWTHistoryNotRecordedAndOldEntriesPurged`、`TestJWTAlgAtAndKeygenSyncsVerifyAlg` 仍通过。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：样例令牌解码后首屏可见有效期、未校验提示、Header / Payload 分区及复制按钮；签名 HS256 令牌 + `secret` 显式验签后出现绿色「签名校验通过（HS256）」；仅改密钥为 `wrong` 后不点按钮自动变为红色「签名校验失败」且已解码 Payload 仍在；深色英文标签与复制按钮不截断；390×844 下真实聚焦令牌输入并键入长令牌后无需点按钮自动出结果，分区单列无横向溢出。
+- 实际 WASM 浏览器（`?tool=jwt`，1440×1000）：粘贴样例令牌后不点按钮自动显示有效期、未校验、Header / Payload；输入错误密钥 `wrong` 并点「验签」后显示红色「签名校验失败：密钥不匹配或内容被篡改（HS256）」、Verify 高亮、已解码 Payload 仍在；清空密钥后不点按钮自动回退「签名未校验（仅解码）」、Decode 变主按钮、错误警示消失；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,710,305 字节（约 6.40 MB）。

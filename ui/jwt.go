@@ -15,6 +15,11 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/timex"
 )
 
+const (
+	jwtAutoDelay    = 180 * time.Millisecond
+	jwtAutoMaxBytes = 256 << 10
+)
+
 func jwtAlgAt(sig *mgo.Signal[int]) string {
 	idx := sig.Peek()
 	if idx < 0 || idx >= len(jwtx.Algs) {
@@ -39,13 +44,22 @@ func (a *App) jwtPage() {
 		textArea(a.jwtIn,
 			ant.Placeholder(tr("jwt.placeholder")),
 			ant.TextAreaRows(4),
-			ant.AriaLabel(tr("jwt.aria")))
+			ant.AriaLabel(tr("jwt.aria")),
+			ant.OnChange(a.scheduleJWT))
 
 		ant.Paragraph(tr("jwt.secret_label"), ant.TextStrong())
 		textArea(a.jwtSecret,
 			ant.Placeholder(tr("jwt.secret_placeholder")),
 			ant.TextAreaRows(3),
-			ant.AriaLabel(tr("jwt.secret_aria")))
+			ant.AriaLabel(tr("jwt.secret_aria")),
+			ant.OnChange(a.scheduleJWT))
+
+		ant.Paragraph(tr("jwt.live_hint", jwtAutoMaxBytes/1024), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if a.jwtAutoPaused.Get() {
+				ant.Alert(tr("jwt.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("jwt.live_paused_desc", jwtAutoMaxBytes/1024)))
+			}
+		})
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Paragraph(tr("jwt.verify_alg"), ant.TextStrong())
@@ -54,18 +68,22 @@ func (a *App) jwtPage() {
 				for i, alg := range jwtx.Algs {
 					items = append(items, ant.SelectItem[int]{Label: alg, Value: i})
 				}
-				ant.SelectOf[int](a.jwtVerifyAlg, items, ant.AriaLabel(tr("jwt.verify_alg_aria")))
+				ant.SelectOf[int](a.jwtVerifyAlg, items, ant.AriaLabel(tr("jwt.verify_alg_aria")), ant.OnChange(a.scheduleJWT))
 			})
-			ant.Button(tr("jwt.decode"), ant.Primary(), ant.OnClick(func() { a.runJWT("decode") }))
-			ant.Button(tr("jwt.verify"), ant.OnClick(func() { a.runJWT("verify") }))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtIn.Set(tr("jwt.sample")) }))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
-				a.jwtIn.Set("")
-				a.jwtOut.Set("")
-				a.jwtErr.Set("")
-				a.jwtStatus.Set("")
-				a.lastJWT = ""
+			mgo.Dynamic(func() {
+				if a.jwtMode.Get() == "verify" {
+					ant.Button(tr("jwt.decode"), ant.OnClick(func() { a.runJWT("decode") }))
+					ant.Button(tr("jwt.verify"), ant.Primary(), ant.OnClick(func() { a.runJWT("verify") }))
+				} else {
+					ant.Button(tr("jwt.decode"), ant.Primary(), ant.OnClick(func() { a.runJWT("decode") }))
+					ant.Button(tr("jwt.verify"), ant.OnClick(func() { a.runJWT("verify") }))
+				}
+			})
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+				a.jwtIn.Set(tr("jwt.sample"))
+				a.runJWT("decode")
 			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearJWT))
 		})
 
 		a.errorAlert(a.jwtErr)
@@ -79,7 +97,23 @@ func (a *App) jwtPage() {
 				ant.Paragraph(tr("jwt.status_unknown"), ant.TextSecondary())
 			}
 		})
-		a.resultCard(tr("jwt.result_title"), a.jwtOut)
+		// 签名状态紧跟有效期并放在解码卡片之前：验签通过 / 失败 / 未校验必须一眼可见。
+		mgo.Dynamic(func() {
+			state := a.jwtSigState.Get()
+			alg := ""
+			if tok := a.jwtDecoded.Get(); tok != nil {
+				alg = tok.Algorithm
+			}
+			switch state {
+			case "valid":
+				ant.Alert(tr("jwt.sig_valid", alg), ant.AlertType(ant.StatusSuccess))
+			case "invalid":
+				ant.Alert(tr("jwt.sig_invalid", alg), ant.AlertType(ant.StatusError))
+			case "unverified":
+				ant.Paragraph(tr("jwt.sig_unverified"), ant.TextSecondary())
+			}
+		})
+		a.jwtResultCard(t, tr, lang)
 
 		ant.Card(tr("jwt.sign_title"), func() {
 			ant.Paragraph(tr("jwt.sign_desc"))
@@ -116,9 +150,10 @@ func (a *App) jwtPage() {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(fn)
 			}
 			field := func(label string, sig *mgo.Signal[string]) {
+				fieldLabel := label
 				mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(1))).Children(func() {
-					ant.Paragraph(label, ant.TextStrong())
-					ant.TextInput(sig, ant.AriaLabel(label))
+					ant.Paragraph(fieldLabel, ant.TextStrong())
+					ant.TextInput(sig, ant.AriaLabel(fieldLabel))
 				})
 			}
 			row(func() {
@@ -142,37 +177,117 @@ func (a *App) jwtPage() {
 	})
 }
 
-func (a *App) runJWTForm() {
-	ttl, _ := strconv.ParseInt(strings.TrimSpace(a.jwtTTL.Peek()), 10, 64)
-	raw, err := jwtx.BuildClaims(jwtx.ClaimForm{
-		Sub:        a.jwtSub.Peek(),
-		Iss:        a.jwtIss.Peek(),
-		Aud:        a.jwtAud.Peek(),
-		Jti:        a.jwtJti.Peek(),
-		Extra:      a.jwtExtra.Peek(),
-		TTLSeconds: ttl,
-	}, time.Now())
-	if err != nil {
-		a.jwtSignErr.Set(a.errText(err))
-		a.jwtSignErrRaw = err
-		return
-	}
-	a.jwtSignErr.Set("")
-	a.jwtSignErrRaw = nil
-	a.jwtClaims.Set(raw)
+// jwtResultCard 把解码结果拆成独立的 Header / Payload JSON 块，各自复制；同时
+// 保留时间声明与「复制全部文本」。签名 / 有效期状态在卡片上方单独展示；验签
+// 出错时仍展示已解码内容。
+func (a *App) jwtResultCard(t *mgo.Theme, tr func(string, ...any) string, lang i18n.Lang) {
+	mgo.Dynamic(func() {
+		tok := a.jwtDecoded.Get()
+		if tok == nil {
+			return
+		}
+		ant.Card(tr("jwt.result_title"), func() {
+			section := func(labelKey, body, copyKey string) {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Paragraph(tr(labelKey), ant.TextStrong())
+					mgo.Box().Style(s.Grow(1))
+					ant.Button(tr(copyKey), ant.ButtonText(), ant.OnClick(func() { a.copyText(body) }))
+				})
+				a.codeBlock(a.clip(body))
+			}
+			section("jwt.header", tok.HeaderJSON, "jwt.copy_header")
+			section("jwt.payload", tok.PayloadJSON, "jwt.copy_payload")
+
+			if tok.Exp != nil || tok.Iat != nil || tok.Nbf != nil {
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+					appendTime := func(name string, ts *int64) {
+						if ts == nil {
+							return
+						}
+						when := time.Unix(*ts, 0)
+						note := " (" + timex.TimeAgo(when, lang) + ")"
+						ant.Paragraph(tr("jwt.time_line", name, when.UTC().Format("2006-01-02 15:04:05 MST"), note))
+					}
+					appendTime("exp", tok.Exp)
+					appendTime("iat", tok.Iat)
+					appendTime("nbf", tok.Nbf)
+				})
+			}
+
+			if a.jwtOut.Get() != "" {
+				ant.Button(tr("jwt.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.jwtOut.Peek()) }))
+			}
+		})
+	})
 }
 
+// scheduleJWT 在令牌 / 密钥 / 期望算法变化后自动重跑（180 ms 防抖，不写历史）：
+// 默认只解码；上次是验签且密钥非空时自动继续验签；密钥清空则回退到仅解码。
+func (a *App) scheduleJWT() {
+	a.jwtAutoGen++
+	seq := a.jwtAutoGen
+	if len(a.jwtIn.Peek()) > jwtAutoMaxBytes {
+		a.jwtOut.Set("")
+		a.jwtErr.Set("")
+		a.jwtStatus.Set("")
+		a.jwtSigState.Set("")
+		a.jwtDecoded.Set(nil)
+		a.jwtAutoPaused.Set(true)
+		return
+	}
+	a.jwtAutoPaused.Set(false)
+	time.AfterFunc(jwtAutoDelay, func() {
+		a.postUI(func() {
+			if seq != a.jwtAutoGen {
+				return
+			}
+			if strings.TrimSpace(a.jwtIn.Peek()) == "" {
+				a.jwtOut.Set("")
+				a.jwtErr.Set("")
+				a.jwtStatus.Set("")
+				a.jwtSigState.Set("")
+				a.jwtDecoded.Set(nil)
+				return
+			}
+			mode := "decode"
+			if a.lastJWT == "verify" && strings.TrimSpace(a.jwtSecret.Peek()) != "" {
+				mode = "verify"
+			}
+			oldSuppress := a.suppressHis
+			a.suppressHis = true
+			a.runJWTNow(mode)
+			a.suppressHis = oldSuppress
+		})
+	})
+}
+
+// runJWT 是显式入口：取消待执行自动任务并立即解码或验签。
 func (a *App) runJWT(mode string) {
-	token := strings.TrimSpace(a.jwtIn.Peek())
+	a.jwtAutoGen++
+	a.runJWTNow(mode)
+}
+
+func (a *App) runJWTNow(mode string) {
+	a.jwtAutoPaused.Set(false)
 	a.lastJWT = mode
+	a.jwtMode.Set(mode)
 	a.jwtErr.Set("")
 	a.jwtStatus.Set("")
+	a.jwtSigState.Set("")
+	token := strings.TrimSpace(a.jwtIn.Peek())
+	if token == "" {
+		a.jwtOut.Set("")
+		a.jwtDecoded.Set(nil)
+		return
+	}
 	tok, err := jwtx.Decode(token)
 	if err != nil {
 		a.jwtErr.Set(a.errText(err))
 		a.jwtOut.Set("")
+		a.jwtDecoded.Set(nil)
 		return
 	}
+	a.jwtDecoded.Set(&tok)
 	tr := a.t
 	lang := a.lang.Peek()
 	var b strings.Builder
@@ -212,15 +327,70 @@ func (a *App) runJWT(mode string) {
 			return
 		}
 		if ok {
+			a.jwtSigState.Set("valid")
 			b.WriteString("\n" + tr("jwt.sig_valid", tok.Algorithm) + "\n")
 		} else {
+			a.jwtSigState.Set("invalid")
 			b.WriteString("\n" + tr("jwt.sig_invalid", tok.Algorithm) + "\n")
 		}
 	} else {
+		a.jwtSigState.Set("unverified")
 		b.WriteString("\n" + tr("jwt.sig_unverified") + "\n")
 	}
 	a.jwtOut.Set(strings.TrimRight(b.String(), "\n"))
 	a.pushHistory("jwt", token)
+}
+
+// clearJWT 取消待执行自动任务并清空令牌结果 / 当前模式；验签密钥保持不丢，
+// 清理后可立刻用新令牌重试。
+func (a *App) clearJWT() {
+	a.jwtAutoGen++
+	a.jwtIn.Set("")
+	a.jwtOut.Set("")
+	a.jwtErr.Set("")
+	a.jwtStatus.Set("")
+	a.jwtSigState.Set("")
+	a.jwtDecoded.Set(nil)
+	a.jwtAutoPaused.Set(false)
+	a.lastJWT = ""
+	a.jwtMode.Set("")
+}
+
+// openWithJWT 接收首页 / 外部令牌：重置旧结果与模式，立即按仅解码出结构化结果。
+func (a *App) openWithJWT(text string) {
+	a.jwtAutoGen++
+	a.jwtIn.Set(text)
+	a.jwtOut.Set("")
+	a.jwtErr.Set("")
+	a.jwtStatus.Set("")
+	a.jwtSigState.Set("")
+	a.jwtDecoded.Set(nil)
+	a.jwtAutoPaused.Set(false)
+	a.lastJWT = "decode"
+	a.jwtMode.Set("decode")
+	if strings.TrimSpace(text) != "" {
+		a.runJWT("decode")
+	}
+}
+
+func (a *App) runJWTForm() {
+	ttl, _ := strconv.ParseInt(strings.TrimSpace(a.jwtTTL.Peek()), 10, 64)
+	raw, err := jwtx.BuildClaims(jwtx.ClaimForm{
+		Sub:        a.jwtSub.Peek(),
+		Iss:        a.jwtIss.Peek(),
+		Aud:        a.jwtAud.Peek(),
+		Jti:        a.jwtJti.Peek(),
+		Extra:      a.jwtExtra.Peek(),
+		TTLSeconds: ttl,
+	}, time.Now())
+	if err != nil {
+		a.jwtSignErr.Set(a.errText(err))
+		a.jwtSignErrRaw = err
+		return
+	}
+	a.jwtSignErr.Set("")
+	a.jwtSignErrRaw = nil
+	a.jwtClaims.Set(raw)
 }
 
 func (a *App) runJWTSign() {
