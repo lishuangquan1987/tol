@@ -252,9 +252,9 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### ID 生成（`internal/tools/idgen`）
 
-- 类型：UUID v7（RFC 9562：48 位毫秒时间戳 + 版本位 `7` + RFC 4122 变体位 `10xx` + 随机位）、ULID（26 位 Crockford Base32，48 位毫秒时间戳 + 80 位随机数，可按时间排序）、NanoID（默认 21 位 URL 安全字母表，拒绝采样避免取模偏差，长度可配 1–128）。
-- 交互：类型 / 数量（1–100）/ NanoID 长度（1–128）改动即时刷新，主按钮「生成」可重新生成一批；页面初始即有 5 条 ULID 结果，结果卡片可复制（走统一 `copyText` 带“已复制”轻提示）。
-- 验收：格式、版本 / 变体位、时间戳还原、字母表、批量唯一性与非法参数 / 随机源不足报错均有单测；切换类型到 NanoID 后结果长度随配置变化；语言切换后文案即时更新。
+- 类型：UUID v7（RFC 9562：48 位毫秒时间戳 + 版本位 `7` + RFC 4122 变体位 `10xx` + 随机位）、ULID（26 位 Crockford Base32，48 位毫秒时间戳 + 80 位随机数，可按时间排序；默认大写，可切换小写输出，`idgen.Options.Lowercase`）、NanoID（默认 21 位 URL 安全字母表，拒绝采样避免取模偏差，长度可配 1–128）。
+- 交互（2026-12 升级，见 §4.32）：页面初始即生成 5 条 ULID；类型 / 数量（1–100）/ NanoID 长度（1–128）改动与 ULID 小写复选框即时重新生成一批，主按钮「生成」可再次生成。结果卡顶部显示元信息（如「5 个 ULID · 每个 26 字符 · 时间有序」）；每个 ID 独立一行等宽字体展示并带独立复制按钮（aria 为「复制第 N 个 ID」），手机端长 ID 自动换行、复制按钮固定在右侧；底部保留「复制全部文本」（`idOut` 多行报告）。ULID 小写选项仅选 ULID 时出现，切换后整批变为小写；UUID v7 保持标准小写格式；NanoID 不受小写选项影响。
+- 验收：格式、版本 / 变体位、时间戳还原、字母表、批量唯一性与非法参数 / 随机源不足报错均有单测；`lower_test.go` 覆盖 ULID 小写选项与 UUID / NanoID 不受影响；`ui/id_ux_test.go` 覆盖结构化行、元信息、小写整批、UUID / NanoID 格式、非法数量清旧结果与恢复、NewApp 初始 5 条 ULID；切换类型到 NanoID 后结果长度随配置变化；语言切换后文案即时更新。
 
 ### 条形码（`internal/tools/barcodex`）
 
@@ -989,3 +989,40 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：默认 `#2563eb` 五行与对比度卡（`5.17 : 1` / `4.06 : 1`、AA 绿 / AA 仅大字橙）；输入 `cmyk(0%, 50%, 100%, 0%)` 得 `#FF8000`、`cmyk(0%, 50%, 100%, 0%)`、`2.52 : 1` Fail 红 / `8.34 : 1` AAA 绿；深色英文 `Color values` / `Text contrast (WCAG)` / `On white (#FFFFFF)` / `On black (#000000)` / `AA · normal text` / `AA · large text only` 不截断；手机端标签 + 复制在上、值下一行，对比度标签换行不溢出；`TestZZColorUXFirstOpenAuto` 用 Tester 时钟 `Advance(200ms)` 验证首次打开默认自动出结果且不写历史。
 - 实际 WASM 浏览器（`?tool=color`，1440×1000）：修复计时器后首次打开自动显示五行与对比度卡；把输入改为 `#FF8000` 不点按钮自动更新为橙色与 `2.52 : 1` / `8.34 : 1`；输入 `cmyk(0%, 50%, 100%, 0%)` 自动得 `#FF8000`；输入 `hsv(0, 100%, 100%)` 自动得 `#FF0000`、`4.00 : 1` AA 仅大字 / `5.25 : 1` AA；输入 `zzz` 自动报错「无法识别的颜色："zzz"（支持 #RGB、#RRGGBB、rgb(...)、hsl(...)、hsv(...)、cmyk(...)）」并清掉旧结果；点「填入示例」恢复 `#2563eb`；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 最终构建 wasm gzip 6,758,521 字节（约 6.45 MB）。
+
+## 4.32 体验对标：ID 结果结构化逐项复制、元信息与 ULID 小写输出
+
+**调研日期**：2026-12-20。ID 生成页已支持 UUID v7 / ULID / NanoID、1–100 条批量、初始 5 条 ULID 与选项改动即时刷新，但结果仍是一整块多行纯文本：只能整段复制，无法只取某一条；没有结果元信息（多少条、什么类型、每个多长、是否时间有序）；无法像 ulid.org 那样切换 ULID 小写。按 `docs/02` §2.7 核对 uuidgenerator.net、ulid.org 与 uuidtools.com。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [uuidgenerator.net](https://www.uuidgenerator.net/) 与 [Version 7 页面](https://www.uuidgenerator.net/version7)：打开即展示一条 UUID（v4 默认页 / v7 页）并带 Copy 图标；「Refresh page to generate another」；Version 1 / 4 / 7 / Nil、GUID 独立入口；Bulk 区有 How Many?、Generate、Download to a file；说明使用安全随机源、AS IS 免责声明；v7 说明其由 timestamp、counter 与 cryptographically strong random number 组成。是「打开即有、单条一键复制、可批量下载」的标杆。
+- [ulid.org](https://ulid.org/)：Result 区提供 `lower case` / `capital` 两个大小写按钮与 Generate；解释 ULID = 48 位 UNIX 毫秒时间戳 + 80 位随机数、Crockford Base32（排除 I/L/O/U）、字典序按时间排序、同一毫秒内不保证顺序；页面有 EN / 简中 / 繁中。是 ULID 大小写与时间有序说明的标杆。
+- [uuidtools.com](https://uuidtools.com/)：打开即显示一条 v4 并带 Generate new / Copy / Download .txt / Copy as JSON / Decode；支持 v4 / v7 / v1 / v3 / v5 / v6 / v8 / Nil / Max / GUID 与独立 Bulk；Options & format 可设 How many（1–1,000）、Uppercase、Hyphens、Braces `{ }`、`urn:uuid:`、Quotes、Separator，写明「Formatting is applied instantly in your browser」；说明生成在服务器端、不存储，并提供 API。是「批量 + 多种格式选项 + 下载 / JSON / 解码」的标杆。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 初始结果 | uuidgenerator.net / uuidtools.com 打开即展示一条 UUID；TOL 旧版初始 5 条 ULID 但为整块纯文本 | 打开即生成 5 条 ULID；结果卡顶部元信息「5 个 ULID · 每个 26 字符 · 时间有序」；每个 ID 独立一行等宽字体 + 独立复制图标；底部「复制全部文本」 | 保留初始即有结果；新增元信息与单条复用，展示粒度优于旧版整段文本 |
+| ULID 大小写 | ulid.org 明确提供 lower case / capital 切换；uuidtools 有 Uppercase 等格式开关；TOL 旧版固定大写 | 新增「ULID 使用小写」复选框：仅选 ULID 时出现，切换后立即重新生成整批小写（`idgen.Options.Lowercase`，纯函数处理）；UUID v7 保持标准小写、NanoID 不受影响；切到非 ULID 类型时选项隐藏、值保留 | 对齐 ulid.org 的大小写选择；**没有** uuidtools 的 Hyphens / Braces / urn:uuid / Quotes / Separator / 大写 UUID 格式化开关 |
+| 批量与刷新 | uuidgenerator bulk 有数量 + Generate + Download；uuidtools 1–1,000 条并即时套用格式；TOL 旧版 1–100 条、选项改动即刷新 | 类型 / 数量（1–100）/ NanoID 长度 / ULID 小写改动后立即重新生成整批（旧结果非空时）；主按钮「生成」再次生成；每批独立复制或全部复制 | 即时刷新体验不逊于 uuidtools 的即时格式化；数量上限 100 少于 uuidtools 的 1,000 与 uuidgenerator bulk，**没有** .txt / JSON 下载 |
+| 元信息与可读性 | uuidgenerator 提供类型 / 版本说明页；uuidtools 另设 Decode 页；TOL 旧版无结果概要 | 结果卡显示数量 + 类型 + 每字符数；UUID v7 / ULID 额外标注「时间有序」，NanoID 不标注；ID 值用等宽字体，手机端长串 `BreakAll` 自动换行、复制按钮固定右侧 | 扫读与核对数量 / 类型更直接；**没有** 独立 ID 解码 / 校验页或内嵌时间戳反解 |
+| 类型覆盖 | uuidgenerator：v1 / v4 / v7 / Nil / GUID；uuidtools：v1 / v3 / v4 / v5 / v6 / v7 / v8 / Nil / Max / GUID；ulid.org：ULID | 保留 UUID v7（RFC 9562）、ULID、NanoID（默认 21 位、可配 1–128）；新增 ULID 小写 | TOL 的 NanoID 与可配长度是差异化；但 UUID 版本覆盖远少于 uuidtools，**没有** v1 / v3 / v4 / v5 / v6 / v8 / Nil / Max / GUID |
+| 隐私 / 运行位置 | uuidgenerator / uuidtools 为在线生成（uuidtools 说明服务器端生成且不存储）；TOL 本地 | 全部在本地 / WASM 用 `crypto/rand` 生成，不上传、不存储；不生成历史记录 | 本地优先，隐私优于在线站；**没有** API / 服务端批量下载能力（有意取舍） |
+
+**有意不做 / 已知差距**：UUID v1 / v3 / v4 / v5 / v6 / v8、Nil / Max UUID 与 GUID；uuidtools 式大写 / 去连字符 / 花括号 / `urn:uuid:` / 引号 / 自定义分隔符格式化；生成数量上限提高到 1,000；Download .txt / Copy as JSON / API；独立 Decode & Validate 页面与内嵌时间戳反解；自定义 NanoID 字母表（`idgen.Options.Alpha` 已支持但 UI 未暴露）；同毫秒内 ULID 单调递增保证（当前随机位独立）。本轮聚焦「结果可逐条复用、类型 / 长度 / 时间有序一眼可见、ULID 小写可选」。
+
+**实现与边界**：
+
+- `internal/tools/idgen/idgen.go`：`Options` 新增 `Lowercase bool`；生成 ULID 后若 `Lowercase` 则 `strings.ToLower(id)`；UUID v7 与 NanoID 不受影响。新增 `lower_test.go`：同一确定性随机源下 ULID 小写结果 = 原大写结果的 `strings.ToLower` 且确实改变（非全数字）、长度 26；UUID 标准格式 / 小写不变；NanoID 长度 12 不受影响。
+- `ui/app.go`：新增 `idRows *mgo.Signal[*[]string]` 与 `idLowerULID *mgo.Signal[bool]`（默认 false）。
+- `ui/id.go`：`runID` 传入 `Lowercase`，成功时复制 `ids` 到 `idRows` 并保留 `idOut` 多行报告；失败清 `idRows` / `idOut` 并设错误；页面的 ULID 复选框动态显示、`OnChange` 在已有结果 / 错误时调用 `runID`；`idResultCard` 由 `idRows` 动态构建，计算 `kind`、首条 rune 长度并选择 `id.meta_time` 或 `id.meta_random`；`idResultRow` 用 `mgo.Text` + `Consolas, 'Courier New', monospace` + `BreakAll(true)` 等宽展示，右侧 `idCopyButton`（tooltip + `id.copy_n_aria`）；底部「复制全部文本」复制 `idOut`；`idLowerULID` 状态在类型切换后保留，仅 ULID 时显示选项。未向历史写入 ID（随机生成物无用户输入摘要价值，保持旧行为）。
+- `internal/i18n/catalog_v25.go`：覆盖 `id.desc`（说明可切换小写）并新增 `id.lower_ulid`、`id.meta_time`、`id.meta_random`、`id.copy_all`、`id.copy_n_aria` 中英文文案。
+
+**验收证据**：
+
+- `ui/id_ux_test.go`：`TestIDRowsLowercaseAndFormats` 校验默认 ULID 5→3 条均 26 位大写、`idOut` 与 `idRows` 多行报告一致；小写选项开启后每条 26 位纯小写且含 Crockford 字母、无 I/L/O/U；UUID v7 不被小写选项改坏（36 位、版本位 `7`、变体位 8/9/a/b、标准小写）；NanoID 4 条各 12 位；非法数量 `0` 报错并清旧行 / 报告，改回合法值后恢复且小写选项仍生效；ID 生成不写历史。`TestIDInitialBatchFromNewApp` 校验 NewApp 初始即有 5 条 26 位大写 ULID 与 `idOut`。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：初始 5 条 ULID 逐行等宽 + 复制；真实点击「ULID 使用小写」后复选框勾选、整批 26 位小写并重新生成；UUID v7 显示「5 个 UUID v7 · 每个 36 字符 · 时间有序」且隐藏小写选项；NanoID 显示「3 个 NanoID · 每个 12 字符」且不声称时间有序；深色英文 `ID Generator` / `Generated IDs` / `5 × ULID · 26 chars each · time-ordered` / `Lowercase ULID` / `Copy all text` 不截断；390×844 下 36 字符 ULID 单行完整显示、复制按钮固定右侧、无横向溢出。
+- 实际 WASM 浏览器（`?tool=id`，1440×1000）：打开即显示 5 条 ULID 与元信息；真实点击「ULID 使用小写」后整批变为小写（如 `01ma9h6af…`）且复选框勾选；把数量改为 `3` 后自动生成 3 条小写 ULID、元信息更新为「3 个 ULID · 每个 26 字符 · 时间有序」；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,762,434 字节（约 6.45 MB）。

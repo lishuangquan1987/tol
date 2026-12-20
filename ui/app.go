@@ -403,11 +403,13 @@ type App struct {
 	shotMsg *mgo.Signal[string]
 
 	// ID 生成
-	idKind   *mgo.Signal[string]
-	idCount  *mgo.Signal[float64]
-	idLength *mgo.Signal[float64]
-	idOut    *mgo.Signal[string]
-	idErr    *mgo.Signal[string]
+	idKind      *mgo.Signal[string]
+	idCount     *mgo.Signal[float64]
+	idLength    *mgo.Signal[float64]
+	idOut       *mgo.Signal[string]
+	idErr       *mgo.Signal[string]
+	idRows      *mgo.Signal[*[]string]
+	idLowerULID *mgo.Signal[bool]
 
 	// 条形码
 	barcodeIn     *mgo.Signal[string]
@@ -742,11 +744,13 @@ func NewApp(version string) *App {
 		vaultFNote:    mgo.NewSignal(""),
 		vaultFormErr:  mgo.NewSignal(""),
 
-		idKind:   mgo.NewSignal(string(idgen.ULID)),
-		idCount:  mgo.NewSignal(float64(5)),
-		idLength: mgo.NewSignal(float64(idgen.DefaultNanoLen)),
-		idOut:    mgo.NewSignal(""),
-		idErr:    mgo.NewSignal(""),
+		idKind:      mgo.NewSignal(string(idgen.ULID)),
+		idCount:     mgo.NewSignal(float64(5)),
+		idLength:    mgo.NewSignal(float64(idgen.DefaultNanoLen)),
+		idOut:       mgo.NewSignal(""),
+		idErr:       mgo.NewSignal(""),
+		idRows:      mgo.NewSignal[*[]string](nil),
+		idLowerULID: mgo.NewSignal(false),
 
 		barcodeIn:     mgo.NewSignal(""),
 		barcodeSym:    mgo.NewSignal(string(barcodex.Code128)),

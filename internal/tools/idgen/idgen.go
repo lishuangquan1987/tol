@@ -57,6 +57,8 @@ type Options struct {
 	Count  int
 	Length int    // 仅 NanoID 使用；0 表示默认 21
 	Alpha  string // 仅 NanoID 使用；空表示默认 URL 安全字母表
+	// Lowercase 为 true 时把 ULID 输出转为小写（NanoID 字母表与 UUID v7 已自带大小写，不受影响）。
+	Lowercase bool
 }
 
 // Generate 用系统加密随机源生成一批标识。
@@ -98,6 +100,9 @@ func GenerateAt(opt Options, now time.Time, r io.Reader) ([]string, error) {
 			id, err = uuidV7(ms, r)
 		case ULID:
 			id, err = ulid(ms, r)
+			if err == nil && opt.Lowercase {
+				id = strings.ToLower(id)
+			}
 		case NanoID:
 			id, err = nanoID(length, alpha, r)
 		}
