@@ -68,23 +68,24 @@ type App struct {
 	shotOpen bool // 截图覆盖层是否已打开（只在 UI 线程读写）
 
 	// 桌面端设置：全局快捷键与托盘（Web 端不提供设置入口，信号仅用于共享页面编译）
-	shotKeySig     *mgo.Signal[mgo.KeyShortcut]
-	wakeKeySig     *mgo.Signal[mgo.KeyShortcut]
-	shotKeyErr     *mgo.Signal[string]
-	wakeKeyErr     *mgo.Signal[string]
-	trayErr        *mgo.Signal[string]
-	trayClose      *mgo.Signal[bool] // 关闭窗口时隐藏到托盘
-	trayMin        *mgo.Signal[bool] // 最小化窗口时隐藏到托盘
-	shotHideMain   *mgo.Signal[bool] // 截图时隐藏主窗口（微信默认隐藏；可关闭）
-	tray           *mygo.Tray
-	shotHotkeyAcc  string // 当前选择的截图快捷键（加速键写法），仅 UI 线程读写
-	wakeHotkeyAcc  string
-	appliedShotAcc string // 当前实际注册成功的快捷键
-	appliedWakeAcc string
-	shotKeyFail    string // 最近一次注册失败的原始错误，按语言本地化到 shotKeyErr
-	wakeKeyFail    string
-	recordingKeys  bool // 快捷键录制中，暂时注销全局快捷键
-	quitting       bool // 正在退出，允许关闭主窗口
+	shotKeySig        *mgo.Signal[mgo.KeyShortcut]
+	wakeKeySig        *mgo.Signal[mgo.KeyShortcut]
+	shotKeyErr        *mgo.Signal[string]
+	wakeKeyErr        *mgo.Signal[string]
+	trayErr           *mgo.Signal[string]
+	settingsResetDone *mgo.Signal[bool]
+	trayClose         *mgo.Signal[bool] // 关闭窗口时隐藏到托盘
+	trayMin           *mgo.Signal[bool] // 最小化窗口时隐藏到托盘
+	shotHideMain      *mgo.Signal[bool] // 截图时隐藏主窗口（微信默认隐藏；可关闭）
+	tray              *mygo.Tray
+	shotHotkeyAcc     string // 当前选择的截图快捷键（加速键写法），仅 UI 线程读写
+	wakeHotkeyAcc     string
+	appliedShotAcc    string // 当前实际注册成功的快捷键
+	appliedWakeAcc    string
+	shotKeyFail       string // 最近一次注册失败的原始错误，按语言本地化到 shotKeyErr
+	wakeKeyFail       string
+	recordingKeys     bool // 快捷键录制中，暂时注销全局快捷键
+	quitting          bool // 正在退出，允许关闭主窗口
 
 	homeIn              *mgo.Signal[string]
 	homeRev             *mgo.Signal[int]
@@ -588,14 +589,15 @@ func NewApp(version string) *App {
 		recentRev:  mgo.NewSignal(0),
 		navOpen:    mgo.NewSignal(false),
 
-		shotKeySig:   mgo.NewSignal(mgo.KeyShortcut{}),
-		wakeKeySig:   mgo.NewSignal(mgo.KeyShortcut{}),
-		shotKeyErr:   mgo.NewSignal(""),
-		wakeKeyErr:   mgo.NewSignal(""),
-		trayErr:      mgo.NewSignal(""),
-		trayClose:    mgo.NewSignal(trayCloseInit),
-		trayMin:      mgo.NewSignal(trayMinInit),
-		shotHideMain: mgo.NewSignal(shotHideMainInit),
+		shotKeySig:        mgo.NewSignal(mgo.KeyShortcut{}),
+		wakeKeySig:        mgo.NewSignal(mgo.KeyShortcut{}),
+		shotKeyErr:        mgo.NewSignal(""),
+		wakeKeyErr:        mgo.NewSignal(""),
+		trayErr:           mgo.NewSignal(""),
+		settingsResetDone: mgo.NewSignal(false),
+		trayClose:         mgo.NewSignal(trayCloseInit),
+		trayMin:           mgo.NewSignal(trayMinInit),
+		shotHideMain:      mgo.NewSignal(shotHideMainInit),
 
 		homeIn:              mgo.NewSignal(""),
 		homeRev:             mgo.NewSignal(0),
@@ -1146,7 +1148,7 @@ func (a *App) root() {
 
 // toolKeywords 是命令面板的跨语言检索关键词（中文名、英文名、拼音、别名）。
 var toolKeywords = map[string]string{
-	"home":    "home 首页 总览 粘贴 识别 paste detect zonglan shibie",
+	"home":    "home 首页 总览 粘贴 识别 历史 记录 搜索 清理 history search recent paste detect zonglan shibie lishi jilu",
 	"json":    "json 格式化 压缩 校验 jq 结构体 接口 format minify validate struct typescript geshihua",
 	"escape":  "escape unescape 转义 去转义 编码 解码 base64 url html zhuan yi bian ma",
 	"convert": "convert 转换 格式 yaml csv sql 互转 zhuanhuan geshi",
@@ -1156,7 +1158,7 @@ var toolKeywords = map[string]string{
 	"regex":   "regex 正则 匹配 替换 match replace zhengze",
 	"naming":  "naming case 命名 风格 下划线 驼峰 snake camel pascal kebab mingming",
 	"net":     "url cidr 解析 子网 掩码 ip 网段 链接 query lianjie ziwang",
-	"github":  "github 加速 镜像 ghproxy clone release 下载 hosts gitclone jiasu jingxiang mirror",
+	"github":  "github 加速 镜像 ghproxy clone release 下载 hosts 搜索 仓库 分页 api token gitclone jiasu jingxiang mirror sousuo cangku",
 	"qr":      "qr qrcode 二维码 扫码 erweima",
 	"jwt":     "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
 	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
@@ -1172,7 +1174,7 @@ var toolKeywords = map[string]string{
 	"unit":    "unit converter 单位 换算 长度 重量 温度 面积 存储 danwei huansuan",
 	"color":   "color hex rgb hsl hsv 颜色 色值 调色 取色 yanse sezhi",
 	"image":   "image 图片 压缩 缩放 favicon ico jpeg png resize compress tupian yasuo",
-	"shot":    "screenshot 截图 截屏 标注 抓屏 微信式 jietu jieping",
+	"shot":    "screenshot 截图 截屏 标注 抓屏 微信式 快捷键 热键 hotkey jietu jieping kuaijiejian",
 }
 
 // commandPalette 挂载 Ctrl/Cmd+K 命令面板：工具跳转、当前工具主操作（Ctrl/Cmd+Enter）、

@@ -18,6 +18,14 @@ import (
 	"github.com/lishuangquan1987/tol/internal/platform"
 )
 
+// 全局快捷键注册 / 注销入口：默认直连 mygo；单测替换为桩，避免真实占用系统热键。
+var (
+	registerGlobalHotkey = func(acc string, opts mygo.GlobalShortcutOptions, fn func()) error {
+		return mygo.GlobalShortcut.RegisterWith(acc, opts, fn)
+	}
+	unregisterGlobalHotkey = func(acc string) { mygo.GlobalShortcut.Unregister(acc) }
+)
+
 // initDesktop 注册桌面端专属能力：托盘、主窗口关闭/最小化到托盘、全局快捷键。
 func (a *App) initDesktop(win *mygo.Window) {
 	a.loadHotkeySettings()
@@ -91,11 +99,11 @@ func (a *App) loadHotkey(key, fallback string, sig *mgo.Signal[mgo.KeyShortcut],
 // unregisterAppliedHotkeys 注销当前已注册成功的快捷键。
 func (a *App) unregisterAppliedHotkeys() {
 	if a.appliedShotAcc != "" {
-		mygo.GlobalShortcut.Unregister(a.appliedShotAcc)
+		unregisterGlobalHotkey(a.appliedShotAcc)
 		a.appliedShotAcc = ""
 	}
 	if a.appliedWakeAcc != "" {
-		mygo.GlobalShortcut.Unregister(a.appliedWakeAcc)
+		unregisterGlobalHotkey(a.appliedWakeAcc)
 		a.appliedWakeAcc = ""
 	}
 }
@@ -112,7 +120,7 @@ func (a *App) applyHotkeys() {
 
 	if k := a.shotKeySig.Peek(); !k.IsZero() {
 		acc := k.Accelerator()
-		err := mygo.GlobalShortcut.RegisterWith(acc, mygo.GlobalShortcutOptions{
+		err := registerGlobalHotkey(acc, mygo.GlobalShortcutOptions{
 			ID:          "tol-screenshot",
 			Description: "TOL screenshot",
 		}, a.startShot)
@@ -125,7 +133,7 @@ func (a *App) applyHotkeys() {
 	}
 	if k := a.wakeKeySig.Peek(); !k.IsZero() {
 		acc := k.Accelerator()
-		err := mygo.GlobalShortcut.RegisterWith(acc, mygo.GlobalShortcutOptions{
+		err := registerGlobalHotkey(acc, mygo.GlobalShortcutOptions{
 			ID:          "tol-wake",
 			Description: "Show TOL window",
 		}, a.showMainWindow)
@@ -203,6 +211,31 @@ func (a *App) resetHotkeys() {
 	a.shotKeySig.Set(shot)
 	a.wakeKeySig.Set(wake)
 	a.applyHotkeys()
+}
+
+// resetAllSettings 恢复快捷键与托盘 / 截图行为的默认值并重新应用快捷键；
+// MD5 API key 与历史记录等用户数据不在本操作范围内。
+func (a *App) resetAllSettings() {
+	a.resetHotkeys()
+	a.trayClose.Set(true)
+	a.trayMin.Set(true)
+	a.shotHideMain.Set(true)
+	_ = platform.StoreSet("tray.close", "true")
+	_ = platform.StoreSet("tray.min", "true")
+	_ = platform.StoreSet("shot.hideMain", "true")
+	a.settingsResetDone.Set(true)
+}
+
+// hotkeyStatusText 给出录制器下方的状态：未绑定 / 已生效 / 注册失败（错误详情另见 Alert）。
+func hotkeyStatusText(k mgo.KeyShortcut, failed bool, tr func(string, ...any) string) string {
+	switch {
+	case k.IsZero():
+		return tr("settings.hotkey_status_unbound")
+	case failed:
+		return tr("settings.hotkey_status_failed")
+	default:
+		return tr("settings.hotkey_status_active")
+	}
 }
 
 // createTray 创建系统托盘图标：左键显示主窗口，右键弹出菜单（显示 / 截图 / 退出）。
@@ -307,6 +340,13 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 			// 快捷键行：桌面端标签在左、录制器占满右侧剩余宽度（除“清除”小按钮外撑满整行）；
 			// 移动端上下堆叠，录制器占满整行。
 			recorderRow := func(labelKey string, sig *mgo.Signal[mgo.KeyShortcut], other *mgo.Signal[mgo.KeyShortcut], errSig *mgo.Signal[string]) {
+				status := func() {
+					mgo.Dynamic(func() {
+						k := sig.Get()
+						failed := errSig.Get() != ""
+						ant.Paragraph(hotkeyStatusText(k, failed, tr), ant.TextSecondary())
+					})
+				}
 				recorder := func() {
 					mgo.ShortcutRecorder(sig).
 						Label(tr(labelKey)).
@@ -324,6 +364,7 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 						ant.Paragraph(tr(labelKey), ant.TextStrong())
 						recorder()
 						a.errorAlert(errSig)
+						status()
 					})
 					return
 				}
@@ -334,6 +375,7 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 					mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
 						recorder()
 						a.errorAlert(errSig)
+						status()
 					})
 				})
 			}
@@ -365,16 +407,44 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 		})
 	})
 
+	ant.Card(tr("settings.reset_card"), func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			ant.Paragraph(tr("settings.reset_desc"), ant.TextSecondary())
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("settings.reset_all"), ant.OnClick(a.resetAllSettings))
+			})
+			mgo.Dynamic(func() {
+				if a.settingsResetDone.Get() {
+					ant.Alert(tr("settings.reset_done"), ant.AlertType(ant.StatusSuccess))
+				}
+			})
+		})
+	})
+
 	// MD5 在线反查（md5decrypt.net）免费 key：本地偏好存储，仅桌面端。
 	ant.Card(tr("settings.md5key_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 			ant.Paragraph(tr("settings.md5key_desc"), ant.TextSecondary())
-			ant.TextInput(a.md5decryptKey,
-				ant.Placeholder(tr("settings.md5key_ph")),
-				ant.AriaLabel(tr("settings.md5key_aria")),
-				ant.OnChange(func() {
-					_ = platform.StoreSet("md5decrypt.key", a.md5decryptKey.Peek())
+			a.inlineFieldRow(t, func() {
+				ant.TextInput(a.md5decryptKey,
+					ant.Placeholder(tr("settings.md5key_ph")),
+					ant.AriaLabel(tr("settings.md5key_aria")),
+					ant.OnChange(func() {
+						_ = platform.StoreSet("md5decrypt.key", a.md5decryptKey.Peek())
+					})).Style(s.Width(s.Fill))
+			}, func() {
+				ant.Button(tr("settings.md5_clear"), ant.ButtonText(), ant.OnClick(func() {
+					a.md5decryptKey.Set("")
+					_ = platform.StoreSet("md5decrypt.key", "")
 				}))
+			})
+			mgo.Dynamic(func() {
+				if a.md5decryptKey.Get() != "" {
+					ant.Paragraph(tr("settings.md5_saved"), ant.TextSecondary())
+				} else {
+					ant.Paragraph(tr("settings.md5_empty"), ant.TextSecondary())
+				}
+			})
 			ant.Paragraph(tr("settings.md5key_hint"), ant.TextSecondary())
 		})
 	})

@@ -1351,3 +1351,39 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：首屏显示 180 ms 提示、「识别当前输入」、共 3 条记录、历史时间与搜索框；点击「填入示例」自动出现识别结果 + 多视角；超大输入显示「已暂停自动识别 / 当前输入超过 256 KiB…」并隐藏识别卡；点「识别当前输入」出现统计与「文本较长，编码类视图已省略」；清空复位保留历史；按「哈希」筛选只留哈希行并显示「共 3 条 · 匹配 1 条」，无匹配显示「没有匹配「zzz-not-found」的记录」；点击无障碍名「删除记录：哈希与生成」删掉单条并变「共 2 条记录」；清空弹出「确认清空全部 2 条历史？此操作不可撤销。」，取消保留、确认清空显示「还没有处理记录」；切暗色英文后 `Paste & Detect` / `Analyze current input` / `Detection result` / `Same text, multiple views` / `Recent activity` / `3 items` / `Recorded …` / `Clear history` / `Reopen` / `Delete` 完整；手机端历史改为 Tag / 预览 + 时间 / 操作按钮纵向堆叠，预览与时间不再逐字换行。
 - 实际 WASM 浏览器（`http://127.0.0.1:18517/`，1440×1000）：首屏 180 ms 提示 + 历史空态；点击「填入示例」不点分析即出「识别结果（JSON）→ 在 JSON 工作台打开」与多视角（原文统计 / JSON 格式化等）；从识别动作进入 JSON 工作台并点「格式化」后返回首页，历史区出现 2 条带工具 Tag、预览、`记录于 2026-12-20 23:27` 与复制 / 重新打开 / 删除的记录；在历史搜索框输入不匹配词显示「共 2 条 · 匹配 0 条」「没有匹配「…」的记录」与「清空筛选」；清空筛选后点「清空历史」显示「确认清空 / 取消」与 Warning「确认清空全部 2 条历史？此操作不可撤销。」；点取消保留 2 条；390×844 视口 `scrollWidth=390` 无横向溢出，长等宽结果在手机端自动换行。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,812,050 字节（约 6.50 MB）。
+
+## 4.42 体验对标：设置页快捷键生效 / 失败 / 未绑定状态、恢复默认、API key 清理、Web 端可用设置与命令面板关键词
+
+**调研日期**：2026-12-20。设置页此前：只显示录制的快捷键值与注册失败 Alert——成功注册时没有任何「已生效」确认；「恢复默认快捷键」只重置两个快捷键，托盘 / 最小化 / 截图隐藏主窗口三项无法一键恢复默认；MD5 反查 API key 输入框一直明文显示、每键写偏好，但没有「已保存 / 未填写」反馈与清除按钮；Web 端设置页只有「此功能仅在桌面端可用」Alert + 下载链接，成为死路；桌面设置页描述在 Web 仍写「桌面端全局快捷键与托盘行为设置」。命令面板关键词对首页新增的历史 / 搜索、GitHub 搜索 / 仓库 / 分页 / API、截图快捷键等新能力覆盖不足。Snipaste 官网把「Hot keys、Detailed functionality options、Theme color / interface font / tray icon 等自定义」作为核心卖点；DevToys 提供亮暗主题、可自定义 Smart Detection 行为等设置；CopyQ 提供完全可定制外观与系统级快捷键。本轮仅改设置页与命令面板关键词，不改桌面截图原生覆盖层。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [Snipaste 官网](https://www.snipaste.com/)：简单但强大的截图工具 + 置顶贴图；F1 截图、F3 贴图，支持 Auto detect UI elements、pixel-level control、color picker、history play back（`,` / `.`）、多屏与 HiDPI；标注有 Rectangle / Ellipse / Linestrip / Arrow / Pencil / Marker pen / Text、Mosaic / Gaussian blur / Eraser、Undo & redo；贴图支持缩放 / 旋转 / 翻转 / 透明度 / 鼠标穿透 / 编辑 / 缩略图 / 分组 / 自动备份恢复；Customization 明列「Theme color, interface font, tray icon, and more」「Hot keys」「Detailed functionality options」。对照 TOL：快捷键可在设置页录制并显示生效状态、托盘 / 截图行为可配置并一键恢复默认；但自定义项远少于 Snipaste，截图本身也没有历史回放、高斯模糊 / 橡皮 / 荧光笔、贴图缩放旋转翻转透明度 / 穿透 / 分组 / 自动备份。
+- [DevToys 官网](https://devtoys.app/)：亮暗主题、可自定义的 Smart Detection 行为、搜索栏、Rich code editor、紧凑悬浮窗、CLI 与声明式设置；本工具设置页仅包含全局快捷键、托盘 / 截图行为与 MD5 key，没有 DevToys 式的富编辑器 / 全工具偏好设置。
+- [CopyQ 官网](https://hluk.github.io/CopyQ/)：Fully customizable appearance、System-wide shortcuts with customizable commands、脚本 / 命令行、多标签页、备注 / 标签、拖拽排序等；TOL 设置只做少量全局快捷键与托盘开关，API key 仅保存 / 清除，不做快捷键命令式扩展或外观定制。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核对） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 快捷键生效反馈 | Snipaste 以 Hot keys 自定义为核心；TOL 旧版仅注册失败时给 Alert，成功时无状态 | 每个录制器下新增动态状态：`已生效，可在后台或隐藏到托盘时使用` / `未绑定，点击上方录制器设置` / `注册失败，请查看上方错误并换一个组合`；注册失败仍保留 Alert 详情；录制器清除成空后立即显示未绑定；恢复默认成功后立即回到已生效 | 成功 / 未绑定 / 失败三态可见；**仍没有** 注册冲突的实时预检（当前仍只做两快捷键互相重复校验 + 系统注册失败提示）、快捷键占用检测 API |
+| 一键恢复默认 | Snipaste / DevToys 设置项可逐项调整并有默认值；TOL 旧版仅恢复两个快捷键 | 新增「恢复默认设置」卡片：`resetAllSettings` 恢复默认截图 / 唤醒快捷键、关闭窗口最小化到托盘、最小化窗口隐藏到托盘、截图隐藏 TOL 主窗口（三项默认开启），把偏好写回并重新应用快捷键；成功后显示 `已恢复默认快捷键与托盘 / 截图行为设置。`；明确说明不清除 MD5 API key 与历史记录 | 一键回到可用默认值且不误删用户数据；**没有** 选择性分区重置、恢复默认后撤销、外观 / 语言 / 密度重置（仍由顶栏 / 命令面板即时切换） |
+| API key 管理 | 设置页应明确保存 / 清空反馈并降低暴露风险；TOL 旧版无保存提示、无清除按钮 | MD5 key 输入旁新增「清除 key」；输入非空显示 `key 已保存在本机偏好，仅本设备使用。`，为空显示 `未填写 key：在线查询只使用免 key 渠道。`；清除同时清信号与本地偏好；帮助链接保留 | 明确可逆、状态可见；**未做** 密码遮罩 / 显示切换、格式校验、连通性测试、加密存储（仅本机偏好）、恢复默认保留 key（有意取舍） |
+| Web 端设置体验 | DevToys / Snipaste / CopyQ 均面向桌面；Squoosh 类 Web 工具在浏览器内也能调整可用偏好；TOL 旧版 Web 设置只有桌面专属 Alert | 新增「Web 端可用设置」卡片：`切换主题（亮 / 暗）`、`切换语言（简体中文 / English）`、`切换密度（标准 / 紧凑）`、`去首页管理历史` 均可直接操作；Web 描述改为 `浏览器端可切换主题、语言、密度并管理处理历史；全局快捷键与系统托盘仅在桌面端可用。`；桌面专属 Alert 与下载链接仍保留 | Web 设置不再是死路，三项偏好即时生效并持久化；**仍没有** Web 端快捷键 / 托盘（平台不可用，明确降级）；Web 设置页也没有独立本地存储管理 / 导出 |
+| 命令面板可发现性 | 文档要求新增 / 调整入口必须跨语言关键词可搜到；TOL 旧版首页 / GitHub / 截图的关键词未覆盖新功能 | `toolKeywords` 更新：home 增加 `历史 / 记录 / 搜索 / 清理 / history / search / recent / lishi / jilu`；github 增加 `搜索 / 仓库 / 分页 / api / token / sousuo / cangku`；shot 增加 `快捷键 / 热键 / hotkey / kuaijiejian`；settings 条目继续保持 `settings preferences hotkey tray 设置 偏好 快捷键 热键 托盘 唤醒` | 中英文 / 拼音均可搜到新能力；**未做** 用户自定义命令 / 自定义快捷键绑定到命令、最近执行命令排序、面板内联预览 |
+
+**有意不做 / 已知差距**：设置页搜索 / 分区锚点；备份 / 导出 / 导入 / 跨设备同步设置；开机自启、托盘图标样式 / 字体 / 主题色等外观定制（主题与密度在顶栏 / 命令面板）；界面字体与语言逐项配置；快捷键命令扩展 / 多套方案 / 冲突占用检测 / 录制时实时冲突提示；MD5 key 遮罩 / 校验 / 测试连接 / 加密存储；恢复默认包含主题 / 语言 / 密度 / MD5 key / 历史的选择；恢复默认撤销；Web 端全局快捷键与托盘（平台限制）；命令面板自定义扩展；`?tool=settings` 深链接（设置不属于 registry 工具，仍需从侧栏 / 菜单 / 命令面板进入）。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 `settingsResetDone *mgo.Signal[bool]`（初始化 false），保持状态为布尔而非本地化字符串，切语言时由 `tr` 实时重建文案；更新 `toolKeywords` 的 home / github / shot 条目。
+- `ui/settings.go`：Web 分支改用 `settings.web_page_desc`，新增「Web 端可用设置」卡片（主题 / 语言 / 密度按钮调用既有 `toggleTheme` / `toggleLanguage` / `toggleDensity`，历史按钮 `navigate(pageHome)`）；桌面分支继续 `settingsBody`。
+- `ui/settings_desktop.go`：新增可替换注册 / 注销入口 `registerGlobalHotkey` / `unregisterGlobalHotkey`（默认直连 `mygo.GlobalShortcut.RegisterWith` / `Unregister`，单测替换为桩避免占用真实系统热键）；`applyHotkeys` 与 `unregisterAppliedHotkeys` 改走入口；新增 `resetAllSettings`（调用 `resetHotkeys`，恢复三项布尔偏好并写回 `tray.close` / `tray.min` / `shot.hideMain`，置 `settingsResetDone=true`）；新增 `hotkeyStatusText(k, failed, tr)` 三态文案；录制器行下方加入动态状态（读快捷键信号与错误信号）；托卡片后新增「恢复默认设置」卡片与成功 Alert；MD5 卡片改为输入 + 清除按钮、保存 / 未填写动态提示，保留原帮助链接。
+- `internal/i18n/catalog_v35.go`：新增快捷键三态、恢复默认卡片 / 描述 / 按钮 / 完成、MD5 清除 / 已保存 / 未填写、Web 页面描述 / 卡片 / 描述 / 历史按钮文案，中英文占位符一致。
+
+**验收证据**：
+
+- `ui/settings_ux_test.go`（`//go:build !js`；`PathUserData` 临时隔离；注册 / 注销替换为桩）：覆盖默认快捷键注册成功与 `applied` 一致、`hotkeyStatusText` 三态；注册失败时错误文案、`shotKeyFail` 保留、`applied` 清空且另一项仍生效；`resetAllSettings` 恢复默认快捷键、重新注册、三项行为布尔与偏好写回 true、`settingsResetDone=true`、注销旧绑定、保留 MD5 key。`ui/command_keywords_test.go` 校验每个 registry 工具均有非空关键词，home / github / shot 新增中英文 / 拼音关键词及 `nav:settings` 条目关键词均存在。
+- MyGo Tester 桌面端实测（1440×1000 与 390×844 手机布局，中文浅色 / 英文深色；注册使用桩）：默认显示两项 `已生效…`、恢复默认卡片、MD5 未填写提示；桩失败显示 Alert `全局快捷键注册失败：hotkey busy` + 失败状态，另一项仍显示已生效；清除快捷键显示未绑定；把三项行为设为关闭后点击「一键恢复默认设置」恢复三项开启、默认快捷键、已生效与成功 Alert；输入 `test-key-123` 显示已保存并写入偏好，点击「清除 key」后回未填写且偏好清空；暗色英文 `Settings` / `Active — works in the background or while hidden in the tray` / `Restore default settings` / `Restore defaults now` / `Clear key` / `Key saved in local preferences; used only on this device.` / `Default shortcuts and tray / capture behavior restored.` 完整；手机端快捷键、托盘、恢复默认与 MD5 卡片纵向排布、无横向溢出。**说明**：本轮未启动真实桌面窗口占用系统全局快捷键，注册 / 注销路径通过桩与 Tester 验证；平台真实注册仍沿用既有 `mygo.GlobalShortcut` 逻辑。
+- 实际 WASM 浏览器（Web，1440×1000）：从侧栏进入「设置」，显示 Web 专用描述、桌面专属 Warning 与「Web 端可用设置」卡片；点击「切换主题（亮 / 暗）」当页变暗；点击「切换语言」当页变英文（`Settings` / `Settings available on the web` / `Toggle theme (light / dark)` / `Switch language (简体中文 / English)` / `Toggle density (comfortable / compact)` / `Manage history on Home`）；点击密度按钮顶栏变 `Compact` 且布局收紧；重新打开站点后英文 / 暗色 / Compact 偏好保持；点击 `Manage history on Home` 正确进入首页；390×844 通过移动菜单滚动到 Settings 打开，页面 `scrollWidth=390`，Web 卡片按钮纵向排列无溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,814,502 字节（约 6.50 MB）。
