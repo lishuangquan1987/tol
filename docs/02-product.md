@@ -84,6 +84,7 @@ JSON 格式化 + jq、转义 / 去转义、Base64 / URL、时间戳、正则测�
 | 证书解析 | SSL Shopper Certificate Decoder、SSLChecker、CertLogik | PEM 证书 / 证书链输入 200 ms 自动解析（自动不写历史，>256 KiB 暂停并提示）；每张证书独立分区，状态置顶并区分颜色（有效绿 / 过期红 / 尚未生效黄）；主题 / 颁发者 / 序列号 / 时间 / SAN / 算法 / CA / 自签名 / SHA-1·SHA-256 指纹逐项可复制，底部复制全部文本；桌面同排、手机标签与值上下排；首页识别立即解析；清空取消任务并复位结构化结果 |
 | 命名风格 | ConvertCase Universal Case Converter、TextCaseConverter、stringcase.org / jawira Case Converter | 输入变化 160 ms 自动同时生成 snake_case / camelCase / PascalCase / kebab-case / CONSTANT_CASE / dot.case 六种结果（不写历史，>256 KiB 暂停并提示）；六行逐项可复制 + 复制全部文本；桌面标签定宽同排、手机上下排；不再需要先选风格 / 点转换，显式「转换」仍可立即运行；示例与首页识别直达立即出六种结果 |
 | 单位换算 | UnitConverters.net、RapidTables Unit Conversion、OnlineConversion | 数值 / 类别 / 输入单位变化 160 ms 自动换算（自动不写历史，>256 KiB 暂停并提示）；首次打开默认 100 米自动出结果；结果顶部原值表达式、同类别每个目标单位独立成行且逐项复制 + 复制全部文本；桌面标签定宽同排、手机上下排；非法值自动报错并清旧结果；清空取消任务并复位（保留类别与输入单位）；首页识别立即按当前类别换算 |
+| 进制转换 | RapidTables Base Converter、BinaryHexConverter | 2–36 任意输入进制在 UI 全部可选（自动识别 0x/0b/0o 与十进制）；数字 / 输入进制变化 140 ms 自动换算（自动不写历史，>256 KiB 暂停并提示）；五种常用进制结果改为结构化行、逐项复制 + 复制全部文本；桌面标签定宽同排、手机上下排；非法数字自动报错并清旧结果；清空取消任务并复位（保留输入进制）；首页识别立即换算并复位输入进制为自动 |
 | 正则 | regex101、DevToys | 修改表达式 / 文本 / 选项即自动重算；输入上高亮命中并区分当前匹配；捕获组表格含命名组、位置与未参与状态；i / m / s 标志在两种引擎和代码生成一致；复制当前 / 捕获组 / 全部；超长输入有截断提示与超时保护 |
 | 文本 diff | Diffchecker、VS Code diff、Beyond Compare | 桌面端双栏 / 移动端单列逐行着色：删除浅红、新增浅绿、行内深色词级片段、两侧独立行号与空位占位；输入 / 选项变化 220 ms 自动比较（合计 >256 KiB 暂停并明示）；交换左右、样例即出结果、忽略空白 / 大小写即时刷新；行级 / 词级 / unified 文本结果可复制；超多行或大输入省略着色预览并提示 |
 | 二维码 | 草料二维码、QRCode Monkey | 参数改动实时预览；下载 PNG / SVG 清晰可扫 |

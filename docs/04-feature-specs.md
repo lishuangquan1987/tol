@@ -304,7 +304,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）；进制转换使用专用 `clearBase` 清空数字 / 文本结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -341,10 +341,10 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 进制转换（`internal/tools/basex` + `ui/base.go`）
 
-- 输入进制下拉：自动识别（默认）、2、8、10、16、36；自动模式下 `0x` / `0b` / `0o` 前缀按对应进制解析，否则按十进制。
+- 输入进制下拉：自动识别（默认）与全部 2–36 进制（后端 `basex` 原本支持任意 2–36，此前 UI 仅列 0/2/8/10/16/36，现补齐 3、5、7、12 等全部可选）；自动模式下 `0x` / `0b` / `0o` 前缀按对应进制解析，否则按十进制；`openWith("base", text)` 与「填入示例」会把输入进制复位为自动识别。
 - 输入支持正负号、空格 / 制表符 / 下划线分隔（如 `0b1010_1010`、`1 000 000`），显式进制与匹配前缀可同时使用；数字长度上限 4096 位。
-- 使用 `math/big` 精确解析与输出，不受 64 位限制；结果实时并列显示二进制 / 八进制 / 十进制 / 十六进制 / 三十六进制（字母大写）。
-- 错误给出可理解提示：空输入、进制越界（2–36）、缺数字、非法字符（指出第几个字符及字符本身）、超长；支持“填入示例”（`0x2A`）与一键清空。
+- 使用 `math/big` 精确解析与输出，不受 64 位限制；数字或输入进制变化后 140 ms 自动换算（自动不写历史），结果以结构化卡片逐行展示二进制 / 八进制 / 十进制 / 十六进制 / 三十六进制（字母大写），每行独立复制 + 底部「复制全部文本」（旧版多行报告兼容）；桌面标签定宽同排、手机标签 + 复制在上 / 值下一行；自动输入 >256 KiB 清空过期结果并暂停提示，显式「转换」仍可立即运行；显式转换 / 示例写一次历史。
+- 错误给出可理解提示：空输入、进制越界（2–36）、缺数字、非法字符（指出第几个字符及字符本身）、超长；非法输入清空结构化结果；支持“填入示例”（`0x2A`）与专用 `clearBase` 清空数字 / 结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）。
 
 ### 加密工具（`internal/tools/cryptox` + `ui/crypto.go`）
 
@@ -913,3 +913,39 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：长度 100 米结构化行与逐项复制、温度 100°C 两行结果、面积类别中文及英文最长标签 `Square kilometer (km²)` 经加宽标签列后不换行；深色英文标题 / 字段 / 结果 / 复制按钮不截断；手机端标签 + 复制在上、值下一行且无横向溢出；`TestZZUnitUXFirstOpenAuto` 实测首次打开默认 `100 米` 自动出结果且不写历史。
 - 实际 WASM 浏览器（`?tool=unit`，1440×1000）：首次打开即自动显示 `100 米 (m) =` 与 8 行结果；把数值改为 `2500` 后不点按钮自动变为 `2500 米 (m) =`、`km=2.5`、`cm=250000`、`mi=1.553428` 等；改为 `abc` 后不点按钮自动显示「请输入有效数字："abc"」并清掉旧结果；点「填入示例」立即恢复；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,739,129 字节（约 6.43 MB）。
+
+## 4.30 体验对标：任意 2–36 输入进制、自动换算与结构化逐项复制
+
+**调研日期**：2026-12-20。进制页虽已实时显示五种结果，但存在两处明显落差：输入进制下拉只列自动 / 2 / 8 / 10 / 16 / 36（后端 `basex.Parse` 其实支持任意 2–36，UI 却选不到 3、5、7、12、32 等）；结果是一整块多行纯文本，长二进制 / 十进制只能整段复制，不能像标杆那样逐项复制。按 `docs/02` §2.7 核对 RapidTables Base Converter、BinaryHexConverter，并沿用 §4.14 已记录的 it-tools Integer base converter 参照。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [RapidTables — Base Converter](https://www.rapidtables.com/convert/number/base-converter.html)：明确写「Convert a number from any base to any base from 2 to 36, including fractions and negative numbers, with calculation steps」；Number 输入、From base 快捷 2/8/10/16、⇅ Swap、To base 快捷 2/8/10/16；示例含 `255₁₀→16`、`1F4₁₆→10`、`777₈→2`、`64₁₀→3`、`ZZ₃₆→10`；提供 Group digits 选项；Convert / Reset 按钮；结果分 Base 16 / Decimal / Binary / Octal / Hex 四行，每行带复制图标；下方给出逐步计算过程与小数循环说明。是进制转换的核心标杆。
+- [BinaryHexConverter](https://www.binaryhexconverter.com/)：以成对转换页（Binary↔Hex / Decimal / Octal / Ascii、Hex↔Decimal / Ascii 等）组织，首页写明 2026-04 新增浮点数小数转换、2026-03 新增负数补码 / Unsigned 转换，另有 padding 选项与 swap 链接；内容还配对照表与说明。代表「成对转换 + 补码 / 填充 / ASCII 文本」路线。
+- it-tools Integer base converter（沿用 §4.14 已记录参照）：支持 2–36 任意进制大整数与 0x/0b/0o 自动识别；TOL 后端已对齐，但此前 UI 只开放 5 个预设，属于本轮补齐的入口落差。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 输入进制 | RapidTables 宣称 2–36 任意进制，表单给 2/8/10/16 快捷按钮；it-tools 支持 2–36；TOL 旧版只能选 0/2/8/10/16/36 | 下拉列出自动识别 + 全部 2–36（共 36 个选项）；自动模式按 0x / 0b / 0o 前缀或十进制；手动可选 3、5、7、12、32 等任意进制；`openWith` / 示例复位为自动识别 | 关闭「后端支持 2–36 但 UI 选不到」的真实缺口；下拉选项多于 RapidTables 快捷按钮，长列表可滚动；**没有** ⇅ Swap 快捷交换与目标进制单选 |
+| 触发方式 | RapidTables 为 Convert 按钮（Reset 复位）；TOL 旧版仅在输入时即时换算、无暂停保护 | 数字或输入进制变化后 140 ms 自动换算；显式「转换」仍可立即运行并写一次历史；自动不写历史；示例立即换算并写历史；`openWith("base", text)` 立即换算且不写历史 | 从「即时」升级为有防抖 / 代次保护的自动；比 RapidTables 少点一次，同时保留显式入口 |
+| 结果结构 | RapidTables 结果按 Base 16 / Decimal / Binary / Octal / Hex 分行并带复制图标，可选 Group digits，另有逐步计算过程；TOL 旧版是一整块 `标签：值` 多行文本，只能整段复用 | 五种结果（二进制 / 八进制 / 十进制 / 十六进制 / 三十六进制）各占一行：标签 + 值 + 复制图标；底部「复制全部文本」保留旧版多行报告；桌面标签定宽同排，手机标签 + 复制在上 / 值下一行 | 逐项复制粒度对齐 RapidTables，并保留多出的三十六进制输出；**没有** Group digits、逐步计算过程或分页 / 目标单选 |
+| 数值范围 | RapidTables 支持 2–36 与小数、负数、步骤；BinaryHexConverter 支持浮点小数转换、负数补码、padding 与 ASCII 文本；TOL 旧版整数大数、正负号、分隔符、前缀、4096 位上限 | 保留整数精确大数（`math/big`，4096 位上限）、正负号、空格 / 制表符 / 下划线、0x / 0b / 0o 前缀与匹配前缀组合；**不支持** 小数 / 循环小数、补码、padding、ASCII 文本 | 大整数精度与简洁本地体验是强项；小数、补码、填充与 ASCII 明确落后于标杆，列入未做 |
+| 错误 / 大输入 | RapidTables 对非法输入给校验；TOL 旧版错误已定位到第几个字符；无自动暂停 | 非法数字自动报错（如手动 3 进制输入 `G`：「不是有效的 3 进制数：第 1 个字符 "G" 不合法」）并清旧结构化结果；数字 >256 KiB 清空过期结果并暂停提示，显式「转换」可运行；4096 位上限错误保持 | 错误反馈清晰且不残留旧结果；大输入有界 |
+| 历史 / 清空 / 隐私 | 在线标杆无本地历史；TOL 旧版进制页不记录历史 | 自动不写历史，显式转换 / 示例写历史；专用 `clearBase` 清空数字 / 结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）；全部本地计算 | 隐私与复用平衡；清空行为与命名 / 单位 / 证书页一致 |
+
+**有意不做 / 已知差距**：小数 / 无限循环小数转换与精度控制；逐步计算过程展示；Group digits 分组显示开关；From / To 双向单选与 ⇅ Swap；补码 / Unsigned 负数视图、位宽 padding、ASCII 文本互转；可选输出进制自定义列表（当前固定五种）；二进制位运算或基数计算器（RapidTables 另有 Base calculator / Hex calculator 等）。TOL 当前面向整数大数精确互转与日常开发者进制查看。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 `baseRows *mgo.Signal[*[]baseRow]`、`baseAutoPaused *mgo.Signal[bool]` 与 `baseAutoGen int`；`openWith("base", text)` 改为 `openWithBase`。
+- `ui/base.go`：`baseChoices` 改为 `0` + 2–36 全部整数；`baseRow{NameKey, Value}`；`scheduleBase` 140 ms 防抖 + 独立 generation，自动回调 `runBaseNow(false)`；输入 >256 KiB 清空 `baseOut / baseErr / baseRows` 并暂停；`runBase()` 为显式入口（写历史），`runBaseNow(record)` 调 `basex.Convert`，构建五条 `baseRows` 与兼容多行报告 `baseOut`；`clearBase` 取消任务并复位数字 / 结果 / 结构化行 / 错误 / 暂停但保留输入进制；`openWithBase` 复位输入进制为 0（自动识别）并立即按不写历史换算；示例与 `openWith` 同样复位来源进制，避免延续旧进制误读新数字。
+- 视图：数字 `TextInput` 与输入进制 `SelectOf` 的 `OnChange` 接 `scheduleBase`；新增提示行、暂停 Alert、主按钮「转换」、示例、清空；结果卡 `baseResultCard` 仅在 `baseRows` 非空时构建，`baseResultRow` 桌面标签宽 `t.Space(28)` 不收缩，手机上下排；复制按钮带 `common.copy` tooltip 与 `base.copy_field_aria`；`internal/i18n/catalog_v23.go` 覆盖 `base.desc` 并新增转换 / 自动 / 暂停 / 复制文案。
+
+**验收证据**：
+
+- `ui/base_ux_test.go`：`TestBaseAutoRowsAnyInputBaseAndHistory` 校验 `0xFF` 自动给出五行（二进制 `11111111`、八进制 `377`、十进制 `255`、十六进制 `FF`、三十六进制 `73`）与多行报告、自动不写历史；手动 3 进制 `2101` 得十进制 `64` / 二进制 `1000000` / 八进制 `100` / 十六进制 `40` / 三十六进制 `1S` 且不写历史；36 进制 `-ZZ` 得 `-1295`；16 进制非法 `G` 报错并清旧结果、改回 `ff` 自动恢复；显式 `runBase` 写一次历史，后续自动转换不追加。`TestBasePauseClearAndOpenWith` 校验 >256 KiB 暂停并清结果、缩小恢复；清空取消待执行任务并复位数字 / 结果 / 错误 / 暂停但保留输入进制；显式空输入不报错；`openWith("base", "  0xFF  ")` 复位输入进制为 0、立即得 `dec=255` / `bin=11111111` 且不写历史。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：`0xFF` 五行结构化结果与复制、手动选择 3 进制后 `3 进制` 标签与 `64` 结果正确；深色英文标题 `Converted values`、`Binary (2)` / `Decimal (10)` / `Hex (16)` / `Base 36` 与 `Copy all text` 不截断；390×844 下 128 位十六进制输入的二进制 / 十进制长值自动换行、标签 + 复制在上、值下一行且无横向溢出。
+- 实际 WASM 浏览器（`?tool=base`，1440×1000）：键入 `0xFF` 不点按钮自动显示五行；打开输入进制下拉可见自动识别与 2–36 全部选项，真实点选「3 进制」并把数字改为 `2101` 后自动显示 `1000000 / 100 / 64 / 40 / 1S`；在 3 进制下输入 `G` 不点按钮自动显示「不是有效的 3 进制数：第 1 个字符 "G" 不合法」并清旧结果；点「填入示例」恢复到自动识别与 `0x2A → 42`；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,744,027 字节（约 6.43 MB）。

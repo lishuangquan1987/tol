@@ -434,10 +434,12 @@ type App struct {
 	textAutoPaused *mgo.Signal[bool]
 
 	// 进制转换
-	baseIn   *mgo.Signal[string]
-	baseFrom *mgo.Signal[int]
-	baseOut  *mgo.Signal[string]
-	baseErr  *mgo.Signal[string]
+	baseIn         *mgo.Signal[string]
+	baseFrom       *mgo.Signal[int]
+	baseOut        *mgo.Signal[string]
+	baseErr        *mgo.Signal[string]
+	baseRows       *mgo.Signal[*[]baseRow]
+	baseAutoPaused *mgo.Signal[bool]
 
 	// HMAC 与 AES-256-GCM
 	cryptoHmacMsg    *mgo.Signal[string]
@@ -478,6 +480,7 @@ type App struct {
 	certAutoGen       int
 	nameAutoGen       int
 	unitAutoGen       int
+	baseAutoGen       int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int
@@ -817,10 +820,12 @@ func NewApp(version string) *App {
 		textOp:         mgo.NewSignal(""),
 		textAutoPaused: mgo.NewSignal(false),
 
-		baseIn:   mgo.NewSignal(""),
-		baseFrom: mgo.NewSignal(0),
-		baseOut:  mgo.NewSignal(""),
-		baseErr:  mgo.NewSignal(""),
+		baseIn:         mgo.NewSignal(""),
+		baseFrom:       mgo.NewSignal(0),
+		baseOut:        mgo.NewSignal(""),
+		baseErr:        mgo.NewSignal(""),
+		baseRows:       mgo.NewSignal[*[]baseRow](nil),
+		baseAutoPaused: mgo.NewSignal(false),
 
 		cryptoHmacMsg:    mgo.NewSignal(""),
 		cryptoHmacKey:    mgo.NewSignal(""),
@@ -1292,8 +1297,7 @@ func (a *App) openWith(toolID, text string) {
 	case "convert":
 		a.openWithConvert(text)
 	case "base":
-		a.baseIn.Set(strings.TrimSpace(text))
-		a.runBase()
+		a.openWithBase(text)
 	case "text":
 		a.openWithText(text)
 	case "crypto":
