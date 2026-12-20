@@ -417,15 +417,17 @@ type App struct {
 	idLowerULID *mgo.Signal[bool]
 
 	// 条形码
-	barcodeIn     *mgo.Signal[string]
-	barcodeSym    *mgo.Signal[string]
-	barcodeModule *mgo.Signal[float64]
-	barcodeHeight *mgo.Signal[float64]
-	barcodeOut    *mgo.Signal[string]
-	barcodeErr    *mgo.Signal[string]
-	barcodePNG    []byte
-	barcodePNGSig *mgo.Signal[int]
-	barcodeMsg    *mgo.Signal[string]
+	barcodeIn         *mgo.Signal[string]
+	barcodeSym        *mgo.Signal[string]
+	barcodeModule     *mgo.Signal[float64]
+	barcodeHeight     *mgo.Signal[float64]
+	barcodeOut        *mgo.Signal[string]
+	barcodeErr        *mgo.Signal[string]
+	barcodeMeta       *mgo.Signal[string]
+	barcodeAutoPaused *mgo.Signal[bool]
+	barcodePNG        []byte
+	barcodePNGSig     *mgo.Signal[int]
+	barcodeMsg        *mgo.Signal[string]
 
 	// 证书解析
 	certIn         *mgo.Signal[string]
@@ -495,6 +497,7 @@ type App struct {
 	compAutoGen       int
 	qrAutoGen         int
 	qrDecAutoGen      int
+	barcodeAutoGen    int
 	mockAutoGen       int
 	lastConvOp        string
 	lastRegex         string
@@ -763,14 +766,16 @@ func NewApp(version string) *App {
 		idRows:      mgo.NewSignal[*[]string](nil),
 		idLowerULID: mgo.NewSignal(false),
 
-		barcodeIn:     mgo.NewSignal(""),
-		barcodeSym:    mgo.NewSignal(string(barcodex.Code128)),
-		barcodeModule: mgo.NewSignal(float64(2)),
-		barcodeHeight: mgo.NewSignal(float64(80)),
-		barcodeOut:    mgo.NewSignal(""),
-		barcodeErr:    mgo.NewSignal(""),
-		barcodePNGSig: mgo.NewSignal(0),
-		barcodeMsg:    mgo.NewSignal(""),
+		barcodeIn:         mgo.NewSignal(""),
+		barcodeSym:        mgo.NewSignal(string(barcodex.Code128)),
+		barcodeModule:     mgo.NewSignal(float64(2)),
+		barcodeHeight:     mgo.NewSignal(float64(80)),
+		barcodeOut:        mgo.NewSignal(""),
+		barcodeErr:        mgo.NewSignal(""),
+		barcodeMeta:       mgo.NewSignal(""),
+		barcodeAutoPaused: mgo.NewSignal(false),
+		barcodePNGSig:     mgo.NewSignal(0),
+		barcodeMsg:        mgo.NewSignal(""),
 
 		certIn:         mgo.NewSignal(""),
 		certOut:        mgo.NewSignal(""),
@@ -1055,6 +1060,7 @@ func (a *App) refreshOutputs() {
 		a.runID()
 	}
 	if a.barcodeOut.Peek() != "" || a.barcodeErr.Peek() != "" {
+		a.barcodeAutoGen++
 		a.renderBarcode(false)
 	}
 	if a.certOut.Peek() != "" || a.certErr.Peek() != "" {
@@ -1349,7 +1355,7 @@ func (a *App) openWith(toolID, text string) {
 		a.hashIn.Set(text)
 		a.runHash()
 	case "barcode":
-		a.barcodeIn.Set(text)
+		a.openWithBarcode(text)
 	case "cert":
 		a.openWithCert(text)
 	case "regex":

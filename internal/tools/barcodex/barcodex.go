@@ -23,6 +23,10 @@ const (
 	EAN13 Symbology = "ean13"
 )
 
+// MaxCode128Bytes 是 Code 128 内容的字节上限。Code 128 不适合承载超长文本：
+// 过长内容既难被普通扫码枪可靠识别，也会让位图宽度与内存暴涨。
+const MaxCode128Bytes = 512
+
 // Symbologies 返回全部制式（界面下拉顺序）。
 var Symbologies = []Symbology{Code128, EAN13}
 
@@ -121,6 +125,9 @@ func digitRun(s string) int {
 func encodeCode128(s string) (Pattern, error) {
 	if s == "" {
 		return Pattern{}, i18n.E("err.barcode.empty")
+	}
+	if len(s) > MaxCode128Bytes {
+		return Pattern{}, i18n.E("err.barcode.too_long", MaxCode128Bytes, len(s))
 	}
 	for i := 0; i < len(s); i++ {
 		if s[i] < 32 || s[i] > 126 {
@@ -268,6 +275,9 @@ func normalizeSize(module, height int) (int, int) {
 	}
 	return module, height
 }
+
+// NormalizeSize 暴露实际生效的模块宽度 / 高度，供界面元信息与真实输出保持一致。
+func NormalizeSize(module, height int) (int, int) { return normalizeSize(module, height) }
 
 // barRuns 把模块序列按连续的 1/0 分段，返回每段的起始模块与长度以及是否为黑条。
 func barRuns(p Pattern) []struct {

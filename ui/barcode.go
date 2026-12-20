@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
@@ -10,6 +11,11 @@ import (
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/barcodex"
+)
+
+const (
+	barcodeAutoDelay    = 180 * time.Millisecond
+	barcodeAutoMaxBytes = 256 << 10
 )
 
 func barcodeLabel(sym string) string {
@@ -31,11 +37,19 @@ func (a *App) barcodePage() {
 		ant.Title(tr("barcode.title"), ant.H3)
 		ant.Paragraph(tr("barcode.desc"))
 
-		ant.Card(tr("barcode.title"), func() {
+		ant.Card(tr("barcode.card"), func() {
 			ant.Paragraph(tr("barcode.input_label"), ant.TextStrong())
 			ant.TextInput(a.barcodeIn,
 				ant.Placeholder(tr("barcode.placeholder")),
-				ant.AriaLabel(tr("barcode.aria"))).Style(s.Width(s.Fill))
+				ant.AriaLabel(tr("barcode.aria")),
+				ant.OnChange(a.scheduleBarcode)).Style(s.Width(s.Fill))
+			mgo.Dynamic(func() {
+				if barcodex.Symbology(a.barcodeSym.Get()) == barcodex.EAN13 {
+					ant.Paragraph(tr("barcode.hint_ean13"), ant.TextSecondary())
+				} else {
+					ant.Paragraph(tr("barcode.hint_code128"), ant.TextSecondary())
+				}
+			})
 
 			field := func(labelKey string, children func()) {
 				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
@@ -51,7 +65,7 @@ func (a *App) barcodePage() {
 					}
 					ant.SelectOf[string](a.barcodeSym, items,
 						ant.AriaLabel(tr("barcode.symbology")),
-						ant.OnChange(a.refreshBarcode)).Style(s.Width(s.Fill))
+						ant.OnChange(a.scheduleBarcode)).Style(s.Width(s.Fill))
 				})
 			}
 			moduleField := func() {
@@ -59,14 +73,14 @@ func (a *App) barcodePage() {
 					ant.NumberRange(1, 8),
 					ant.NumberStep(1),
 					ant.AriaLabel(tr("barcode.module")),
-					ant.OnChange(a.refreshBarcode)).Style(s.Width(s.Fill))
+					ant.OnChange(a.scheduleBarcode)).Style(s.Width(s.Fill))
 			}
 			heightField := func() {
 				ant.NumberInput(a.barcodeHeight,
 					ant.NumberRange(24, 240),
 					ant.NumberStep(10),
 					ant.AriaLabel(tr("barcode.height")),
-					ant.OnChange(a.refreshBarcode)).Style(s.Width(s.Fill))
+					ant.OnChange(a.scheduleBarcode)).Style(s.Width(s.Fill))
 			}
 			if a.isMobile() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
@@ -85,20 +99,19 @@ func (a *App) barcodePage() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("barcode.generate"), ant.Primary(), ant.OnClick(a.runBarcode))
 				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillBarcodeSample))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
-					a.barcodeIn.Set("")
-					a.barcodeOut.Set("")
-					a.barcodeErr.Set("")
-					a.barcodeMsg.Set("")
-					a.barcodePNG = nil
-					a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
-				}))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearBarcode))
 				mgo.Dynamic(func() {
 					_ = a.barcodePNGSig.Get()
 					has := len(a.barcodePNG) > 0
 					ant.Button(tr("barcode.save_png"), ant.Disabled(!has), ant.OnClick(a.saveBarcodePNG))
 					ant.Button(tr("barcode.save_svg"), ant.Disabled(!has), ant.OnClick(a.saveBarcodeSVG))
 				})
+			})
+			ant.Paragraph(tr("barcode.live_hint", barcodeAutoMaxBytes/1024), ant.TextSecondary())
+			mgo.Dynamic(func() {
+				if a.barcodeAutoPaused.Get() {
+					ant.Alert(tr("barcode.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("barcode.live_paused_desc", barcodeAutoMaxBytes/1024)))
+				}
 			})
 			a.errorAlert(a.barcodeErr)
 			mgo.Dynamic(func() {
@@ -111,8 +124,17 @@ func (a *App) barcodePage() {
 		ant.Card(tr("barcode.preview_title"), func() {
 			mgo.Dynamic(func() {
 				_ = a.barcodePNGSig.Get()
+				_ = a.barcodeAutoPaused.Get()
+				errText := a.barcodeErr.Get()
 				if len(a.barcodePNG) == 0 {
-					ant.Paragraph(tr("barcode.empty"), ant.TextSecondary())
+					switch {
+					case a.barcodeAutoPaused.Get():
+						ant.Paragraph(tr("barcode.live_paused_title"), ant.TextSecondary())
+					case errText != "":
+						ant.Paragraph(tr("barcode.preview_error"), ant.TextSecondary())
+					default:
+						ant.Paragraph(tr("barcode.empty"), ant.TextSecondary())
+					}
 					return
 				}
 				if bm, err := mgo.DecodeBitmap(a.barcodePNG); err == nil {
@@ -121,59 +143,170 @@ func (a *App) barcodePage() {
 			})
 		})
 
-		a.resultCard(tr("barcode.svg_title"), a.barcodeOut)
+		a.barcodeResultCard(t, tr)
 	})
 }
 
-func (a *App) runBarcode() { a.renderBarcode(true) }
+// barcodeResultCard 显示当前生效参数 / 校验位元信息、SVG 源码与复制结果。
+func (a *App) barcodeResultCard(t *mgo.Theme, tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		svg := a.barcodeOut.Get()
+		if strings.TrimSpace(svg) == "" {
+			return
+		}
+		ant.Card(tr("barcode.svg_title"), func() {
+			if meta := a.barcodeMeta.Get(); meta != "" {
+				ant.Paragraph(meta, ant.TextSecondary())
+			}
+			a.codeBlock(a.clip(svg))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.barcodeOut.Peek()) }))
+			})
+		})
+	})
+}
 
-func (a *App) refreshBarcode() {
-	if a.barcodeIn.Peek() == "" {
+func (a *App) barcodeMetaText(content string, sym barcodex.Symbology, module, height int) string {
+	m, h := barcodex.NormalizeSize(module, height)
+	if sym == barcodex.EAN13 {
+		first12 := content
+		if len(content) == 13 {
+			first12 = content[:12]
+		}
+		check, err := barcodex.EAN13CheckDigit(first12)
+		if err != nil {
+			return ""
+		}
+		return a.t("barcode.meta_ean13", check, m, h)
+	}
+	return a.t("barcode.meta_code128", len([]rune(content)), m, h)
+}
+
+// runBarcode 是显式入口：取消待执行自动任务并立即生成，成功时写一次历史。
+func (a *App) runBarcode() {
+	a.barcodeAutoGen++
+	a.barcodeAutoPaused.Set(false)
+	a.renderBarcode(true)
+}
+
+// scheduleBarcode 在内容 / 制式 / 模块宽度 / 高度变化后 180 ms 自动生成（不写
+// 历史）；>256 KiB 清空过期结果并暂停。窗口上下文用 MyGo 引擎计时器，单测回退。
+func (a *App) scheduleBarcode() {
+	a.barcodeAutoGen++
+	seq := a.barcodeAutoGen
+	if len(a.barcodeIn.Peek()) > barcodeAutoMaxBytes {
+		a.barcodeOut.Set("")
+		a.barcodeErr.Set("")
+		a.barcodeMeta.Set("")
+		a.barcodeMsg.Set("")
+		a.barcodePNG = nil
+		a.barcodeAutoPaused.Set(true)
+		a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
 		return
 	}
-	if a.barcodeOut.Peek() != "" || a.barcodeErr.Peek() != "" {
+	a.barcodeAutoPaused.Set(false)
+	run := func() {
+		if seq != a.barcodeAutoGen {
+			return
+		}
+		if strings.TrimSpace(a.barcodeIn.Peek()) == "" {
+			a.barcodeOut.Set("")
+			a.barcodeErr.Set("")
+			a.barcodeMeta.Set("")
+			a.barcodeMsg.Set("")
+			a.barcodePNG = nil
+			a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
+			return
+		}
 		a.renderBarcode(false)
 	}
+	if ctx := currentUIContext(); ctx != nil {
+		ctx.After(barcodeAutoDelay, run)
+		return
+	}
+	time.AfterFunc(barcodeAutoDelay, func() { a.postUI(run) })
 }
 
 func (a *App) renderBarcode(record bool) {
 	a.barcodeErr.Set("")
 	a.barcodeMsg.Set("")
 	content := a.barcodeIn.Peek()
+	clear := func() {
+		a.barcodeOut.Set("")
+		a.barcodeMeta.Set("")
+		a.barcodePNG = nil
+		a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
+	}
+	if strings.TrimSpace(content) == "" {
+		clear()
+		if record {
+			a.barcodeErr.Set(a.t("err.barcode.empty"))
+		}
+		return
+	}
 	sym := barcodex.Symbology(a.barcodeSym.Peek())
 	module := int(a.barcodeModule.Peek())
 	height := int(a.barcodeHeight.Peek())
 	svg, err := barcodex.SVG(content, sym, module, height)
 	if err != nil {
-		a.barcodeOut.Set("")
-		a.barcodePNG = nil
-		a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
+		clear()
 		a.barcodeErr.Set(a.errText(err))
 		return
 	}
 	pngData, err := barcodex.PNG(content, sym, module, height)
 	if err != nil {
-		a.barcodeOut.Set("")
-		a.barcodePNG = nil
-		a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
+		clear()
 		a.barcodeErr.Set(a.errText(err))
 		return
 	}
 	a.barcodeOut.Set(svg)
 	a.barcodePNG = pngData
+	a.barcodeMeta.Set(a.barcodeMetaText(content, sym, module, height))
 	a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
 	if record {
 		a.pushHistory("barcode", content)
 	}
 }
 
+// clearBarcode 取消待执行自动生成并清空输入 / SVG / PNG / 元信息 / 错误 / 保存提示 / 暂停。
+func (a *App) clearBarcode() {
+	a.barcodeAutoGen++
+	a.barcodeIn.Set("")
+	a.barcodeOut.Set("")
+	a.barcodeErr.Set("")
+	a.barcodeMeta.Set("")
+	a.barcodeMsg.Set("")
+	a.barcodeAutoPaused.Set(false)
+	a.barcodePNG = nil
+	a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
+}
+
+// fillBarcodeSample 按当前制式填入对应示例并立即生成预览（不写历史）。
 func (a *App) fillBarcodeSample() {
 	key := "barcode.sample"
 	if barcodex.Symbology(a.barcodeSym.Peek()) == barcodex.EAN13 {
 		key = "barcode.sample_ean"
 	}
+	a.barcodeAutoGen++
+	a.barcodeAutoPaused.Set(false)
 	a.barcodeIn.Set(a.t(key))
-	a.renderBarcode(true)
+	a.renderBarcode(false)
+}
+
+// openWithBarcode 接收首页 / 外部内容：重置旧结果与暂停状态并立即自动生成（不写历史）。
+func (a *App) openWithBarcode(text string) {
+	a.barcodeAutoGen++
+	a.barcodeIn.Set(text)
+	a.barcodeOut.Set("")
+	a.barcodeErr.Set("")
+	a.barcodeMeta.Set("")
+	a.barcodeMsg.Set("")
+	a.barcodePNG = nil
+	a.barcodeAutoPaused.Set(false)
+	a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
+	if strings.TrimSpace(text) != "" {
+		a.renderBarcode(false)
+	}
 }
 
 func (a *App) saveBarcodePNG() {

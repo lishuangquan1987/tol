@@ -185,6 +185,7 @@
 - [x] Compose ↔ docker run 对标 Composerize / Decomposerize / Composeverter：输入 220 ms 自动识别方向并双向转换，自动不写历史、>256 KiB 暂停；结果标题区分 docker run 命令 / Compose 文件并上移到按钮前；复制结果 / 用作输入（回填复位方向）；当前方向主色高亮；示例 / openWith 立即转换；清空取消任务；证据见 `docs/04` §4.33
 - [x] Mock 假数据对标 Mockaroo / generatedata.com / Faker.js：首次打开自动生成；参数变化 180 ms 自动重生成（不写历史）；结果元信息（条数 / 语言 / 格式 / 种子）；数量与种子校验报错及自动恢复；新增「换一批（种子 +1）」、复制结果；证据见 `docs/04` §4.34
 - [x] 二维码对标草料二维码 / QRCode Monkey / QR Code Generator：内容 / 纠错级别 / 配色 200 ms 自动生成并刷新带色预览（自动不写历史、>256 KiB 暂停）；模板字段自动填入；新增保存 SVG；批量 ZIP 沿用级别 / 配色 / Logo；粘贴 Base64 自动解码（>256 KiB 暂停）并可回填再生成；证据见 `docs/04` §4.35
+- [x] 条形码对标 TEC-IT Barcode Generator / free-barcode-generator.net / Barcodes Inc：内容 / 制式 / 模块宽度 / 高度 180 ms 自动生成预览（不写历史、>256 KiB 暂停）；制式输入提示、结果元信息（字符数 / EAN-13 校验位 / 实际尺寸）；Code 128 512 字符上限与非法输入本地化错误、清旧结果和禁用保存；示例自动生成；证据见 `docs/04` §4.36
 - [ ] 继续逐页对标其余工具（按首屏频次 / 差距优先），每次记录标杆来源、对比结论与验证证据
 
 ## 每个里程碑的 DoD（完成定义）
