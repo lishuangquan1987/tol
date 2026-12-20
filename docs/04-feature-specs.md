@@ -306,7 +306,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、时间戳（一并清空复用同一输入的多时区结果）、哈希、正则、文本对比；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）；进制转换使用专用 `clearBase` 清空数字 / 文本结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）；颜色转换使用专用 `clearColor` 清空颜色输入 / 文本报告 / 结构化行 / 对比度 / 错误 / 暂停并取消待执行自动换算；Compose ↔ docker run 使用专用 `clearCompose` 清空输入 / 结果 / 错误 / 当前方向 / 暂停并取消待执行自动转换；二维码主区使用专用 `clearQR` 清空输入 / SVG / PNG 缓存 / 错误 / 保存提示 / 暂停并取消待执行自动生成，反向解码区使用 `clearQRDecode` 清空 Base64 / 解码结果 / 错误 / 暂停并取消自动解码；条形码使用专用 `clearBarcode` 清空输入 / SVG / PNG / 元信息 / 错误 / 保存提示 / 暂停并取消待执行自动生成。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、时间戳（一并清空复用同一输入的多时区结果）、哈希、正则、文本对比；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）；进制转换使用专用 `clearBase` 清空数字 / 文本结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）；颜色转换使用专用 `clearColor` 清空颜色输入 / 文本报告 / 结构化行 / 对比度 / 错误 / 暂停并取消待执行自动换算；Compose ↔ docker run 使用专用 `clearCompose` 清空输入 / 结果 / 错误 / 当前方向 / 暂停并取消待执行自动转换；二维码主区使用专用 `clearQR` 清空输入 / SVG / PNG 缓存 / 错误 / 保存提示 / 暂停并取消待执行自动生成，反向解码区使用 `clearQRDecode` 清空 Base64 / 解码结果 / 错误 / 暂停并取消自动解码；条形码使用专用 `clearBarcode` 清空输入 / SVG / PNG / 元信息 / 错误 / 保存提示 / 暂停并取消待执行自动生成；图片压缩 / 缩放使用专用 `clearImage` 清空原图 / 结果 / 信息 / 错误 / 保存提示 / 暂停并取消待执行自动处理（保留输出选项）。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -1209,3 +1209,38 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - Tester 桌面截图（1440×1000，临时隔离配置，中文浅色 / 英文深色）：创建页弱主口令强度条与不足提示；解锁后的双条目列表（带文字复制 / 显隐按钮、计数）；显示密码状态；搜索无匹配 + 清空筛选；条目内删除确认（danger 按钮）；英文深色 `Password Vault` / `2 items` / `Copy username` / `Show password` / `Copy password` / `Copy URL` / `Delete “GitHub”? This cannot be undone.` / `Confirm delete` / `Cancel` 完整不截断。
 - 实际 WASM 浏览器（`?tool=vault`，1440×1000 / 390×844）：Web 构建显示「此功能仅在桌面端可用（Web 端受浏览器限制）」与本地加密说明，不出现可点的无效解锁 / 创建按钮；390×844 `scrollWidth=390`，无横向溢出。桌面端密码箱流程由隔离临时目录的 Tester 测试覆盖；未在真实用户配置目录创建或修改任何密码箱文件。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,787,762 字节（约 6.47 MB）。
+
+## 4.38 体验对标：图片自动处理、压缩收益元信息、参数校验与大图护栏
+
+**调研日期**：2026-12-20。图片压缩 / 缩放页此前：载入图片后必须点「压缩 / 缩放」才出结果；输出格式 / JPEG 质量 / 最大宽高都没有 `OnChange`；示例只载入原图不出结果；原图与结果信息都按原始「字节」显示，结果只有「格式 + 字节数」，不显示结果尺寸、也不说明比原图变小还是变大；JPEG 质量非数字时静默回退 82、超界 1–100 自动夹紧，PNG 输出时仍显示「JPEG 质量」且无提示；最大宽高非法 / 负数静默当作不限；没有移除图片入口；没有大图 / 高像素保护。按 `docs/02` §2.7 核对 Squoosh、TinyPNG 与 iLoveIMG。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [Squoosh](https://squoosh.app/)：打开图片、检查前后差异后保存；可调整设置进一步缩小文件；提供多种示例图（Photos、Artwork、Device screen、SVG icon 等）；首页明确「images never leave your device since Squoosh does all the work locally」，源在 GitHub（GoogleChromeLabs/squoosh）。抓取文本未逐项列编解码器 / 尺寸选项，不据此断言具体格式数量。
+- [TinyPNG（Tinify）](https://tinypng.com/)：拖入图片，页面写明「Up to 20 images, max 5 MB each.」「Convert my images automatically」；支持 AVIF / JPEG XL / WebP / PNG / JPEG 压缩；提供原图 / 压缩图对比滑块，宣称可减少 80% 以上体积；有 Web Pro / Ultra、CDN、API、WordPress 插件等在线与付费能力；问句提及压缩 / 格式 / 隐私等，正文未逐一展开。
+- [iLoveIMG](https://www.iloveimg.com/compress-image)：Compress IMAGE 支持 JPG / PNG / SVG / GIF，可一次上传多张、从 Google Drive / Dropbox 选图或拖入；宣称以最佳质量 / 体积比压缩；同站另有 Resize、Crop、Convert、Upscale、Watermark、Remove background 等工具；为在线云端服务。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核对） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 载入即处理 / 即时反馈 | Squoosh 打开图片即可检查差异并调设置；TinyPNG 拖入即自动转换；iLoveIMG 选择 / 拖入后压缩；TOL 旧版载入示例后仍要手点「压缩 / 缩放」 | 载入图片（文件 / 剪贴板 / 示例）及输出格式、JPEG 质量、最大宽、最大高变化后 260 ms 自动处理并刷新结果；自动不写历史；显式「压缩 / 缩放」仍写一次历史；空输入显式处理仍提示先选图；「移除图片」取消待执行任务并复位原图 / 结果 / 错误 / 保存提示 / 暂停（保留输出选项） | 输入与参数即见结果，对齐自动压缩标杆；**没有** 拖拽整页投放 / 多图批量 / 自动检测格式的最优编码 |
+| 压缩结果可解释 | TinyPNG 用对比滑块展示原图 / 压缩图并说明体积减少；Squoosh 展示前后差异与设置；TOL 旧版结果只有「格式 + 字节」 | 原图信息「原图：PNG · 320×200 · 1.4 KB」；结果元信息「JPEG · 160×100 · 2.2 KB · 较原图增大 50%」/「较原图节省 N%」/「与原图大小相同」，同时显示实际格式、宽高、可读单位体积与增减百分比；保留原图 / 结果双预览。示例 PNG 保持原格式重编码显示「与原图大小相同」，转 JPEG 时明确显示「较原图增大 193%」，不虚报压缩收益 | 比旧版透明，可立即判断转换是否值得；**没有** 拖动对比滑块 / 像素级差异热图 / 目标体积反推质量 |
+| 参数含义与校验 | Squoosh / TinyPNG 按输出编码展示质量等参数；TOL 旧版静默回退非法质量、负数宽高当不限，PNG 输出仍标 JPEG 质量 | 新增提示「JPEG 质量仅输出 JPEG 时生效；PNG / favicon 会忽略此值」；质量仅在有效输出为 JPEG 时校验 1–100 整数，PNG 输出时忽略质量文本；最大宽 / 高必须为空或 ≥0 整数；非法值本地化报错（如「最大宽度需为不小于 0 的整数（0 表示不限）」）并清空旧结果 / 元信息、禁用保存，修正后自动恢复；不再静默夹紧或回退 | 参数语义与错误可解释；**没有** 滑块 / 自动最优质量 / 固定比例 / 精确像素尺寸 / 裁剪 / 旋转 |
+| 大图与稳健性 | TinyPNG 限 20 张、单张 5 MB 上限；iLoveIMG 为云端上传；TOL 旧版本地读取上限 64 MiB 但选图后需手动处理 | 自动处理设置上限：原图 >8 MiB 或 >1600 万像素时清空过期结果并暂停自动处理，显示「已暂停自动处理」提示；显式「压缩 / 缩放」仍立即运行；换回小图自动恢复；TOL 本地在 64 MiB 读取上限内不受 TinyPNG 5 MB / 20 张限制 | 有界降级且可手动继续；大图显式处理仍可能占用 CPU，未做分块 / 后台线程，不虚报性能 |
+| 格式 / 功能广度与隐私 | Squoosh 多编码器；TinyPNG 支持 AVIF / JPEG XL / WebP / PNG / JPEG、20 张批量、5 MB 限制，云端 / API / CDN；iLoveIMG 批量 + Drive / Dropbox + 裁剪 / 旋转 / 放大 / 水印等；TOL 仅 PNG / JPEG 输出 + 原格式输入（GIF / ICO 等可读）与 ICO favicon，本地单张 | 保留 PNG（无损）/ JPEG（1–100）/ 保持原格式与多尺寸 ICO favicon；本地处理、无上传、无图片数量 / 账号限制、桌面与 Web 都可用；新增移除图片与结果收益提示 | 本地隐私、无账号、免费且 ICO favicon 为特色；**没有** WebP / AVIF / JPEG XL / GIF 动画 / SVG 输出、批量 / 压缩包、拖拽、裁剪 / 旋转 / 水印 / 放大 / 对比滑块 / 云盘导入 |
+
+**有意不做 / 已知差距**：WebP / AVIF / JPEG XL / GIF 动画 / SVG 输出、PNG 有损量化 / 调色板、自动选最优编码或目标体积、质量与尺寸滑块、固定比例 / 精确宽高 / 裁剪 / 旋转 / 翻转 / 放大 / 水印 / 去除背景；批量多图、拖拽整页、ZIP 打包、文件夹导入、Google Drive / Dropbox；云处理 / CDN / API / 账号；原图 / 压缩图对比滑块与像素差异热图、EXIF 查看 / 移除 / 色彩配置；后台线程处理与进度条（WASM 单线程，显式大图可能短暂占用界面）；TIFF / BMP / HEIC 等输入。Web 端文件选择与桌面端保存沿用平台能力；不宣称与 Squoosh / TinyPNG 的编码器广度或压缩率持平。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 `imgAutoPaused *mgo.Signal[bool]`、`imgAutoGen int` 与 `imgResW` / `imgResH int`（实际输出尺寸）。
+- `ui/image.go`：新增 `imageAutoDelay=260ms`、`imageAutoMaxBytes=8<<20`、`imageAutoMaxPixels=16_000_000`、`imageSizeText`（B / KB / MB / GB，1 位小数）；`setImageBytes` 先递增 generation 取消旧任务、清暂停 / 结果 / 尺寸，读取 `imgx.Info` 成功后 `scheduleImage()`；`scheduleImage` 对空图直接返回，对 >8 MiB 或 >1600 万像素清空结果 / 元信息并置 `imgAutoPaused`，否则用 `currentUIContext().After`（单测回退 `postUI + timer`）防抖调用 `runImageNow("process", false)`；`runImage` 是显式入口（取消防抖 / 暂停、`runImageNow(op, true)` 写历史）；`runImageNow` 校验最大宽高为非负整数、仅在有效输出为 JPEG 时校验质量 1–100，错误走 `imageFail` 清旧结果 / 元信息并刷新；成功后从 `imgx.Info` 取输出宽高、格式与扩展名；`favicon` 结果宽高置 0 并显示 `ICO · 大小`；`refreshImageInfo` 按可读单位 + 尺寸 + 节省 / 增大 / 相同生成元信息；`clearImage` 取消任务并复位（保留选项）；`imageFail` 集中清结果与元信息。页面给格式 Segmented、质量 / 最大宽 / 最大高 TextInput 全部挂 `OnChange(scheduleImage)`，新增移除图片按钮、质量语义提示、自动提示、暂停 Alert。
+- `internal/i18n/catalog_v31.go`：更新 `image.desc`、`image.info`、`image.result`，新增 `result_saved` / `result_larger` / `result_same`、`live_hint` / 暂停标题与说明、`quality_hint`、`image.clear`、`err.image.quality` / `err.image.maxw` / `err.image.maxh` 中英文。
+
+**验收证据**：
+
+- `ui/image_ux_test.go`：`TestImageSizeText` 校验 0 / 1023 / 1024 / 1536 / 1 MiB / 5 MiB / 1 GiB 的可读单位。`TestImageAutoMetaValidationPauseAndHistory` 校验示例载入自动处理不写历史；原图 / 结果元信息（尺寸 + 大小 + 节省 / 增大 / 相同之一）；默认保持尺寸与格式；切 JPEG + 质量 50 自动得到 `output.jpg` 且历史不变；最大宽自动等比缩小、元信息尺寸一致；负宽 / 非数字高分别报对应错误并清结果 / 元信息，修正后恢复；质量 0 在 JPEG 下报错并清结果，PNG 输出时忽略非法质量，切回 JPEG 即生效；显式处理写一次历史、后续自动不追加；favicon 显式生成 `ICO · …` 并写历史、随后参数自动刷新回普通结果且不追加；>8 MiB 与 >1600 万像素两条暂停路径清结果并暂停，换回示例自动恢复；移除图片取消待执行任务并复位全部状态、保留历史；示例按钮自动处理且不写历史。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：首屏文案与空状态；点击「填入示例」后 `Advance(350ms)` 自动出原图 + 结果元信息「PNG · 320×200 · 1.4 KB · 与原图大小相同」且不写历史；点击 JPEG 自动变 `JPEG · …`，转 JPEG 后清楚显示「较原图增大 193%」；改质量从 Tester 外触发防抖后元信息更新；最大宽 `-1` 显示中文错误、清结果与元信息、保存禁用；恢复后重新出结果；点击 favicon 显示 `ICO · 726 B`；英文深色 `Choose image` / `Load sample` / `Remove image` / `Compress / resize` / `Original: PNG · …` / `same size as original` 等完整；手机端字段纵向堆叠与预览无溢出。
+- 实际 WASM 浏览器（`?tool=image`，1440×1000）：点击「填入示例」后不点处理即显示原图「PNG · 320×200 · 1.4 KB」与结果「PNG · 320×200 · 1.4 KB · 与原图大小相同」；点击 JPEG 自动出 `JPEG` 结果；在最大宽度输入 `160` 后不点按钮自动显示「JPEG · 160×100 · 2.2 KB · 较原图增大 50%」；输入 `-1` 后错误 Alert「最大宽度需为不小于 0 的整数（0 表示不限）」、旧结果与元信息消失、保存按钮置灰；改回 `0` 自动恢复；点击「生成 favicon（ICO）」得到「ICO · 726 B」；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,794,394 字节（约 6.48 MB）。

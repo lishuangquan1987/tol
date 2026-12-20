@@ -381,25 +381,28 @@ type App struct {
 	colorAutoPaused *mgo.Signal[bool]
 
 	// 图片处理
-	imgInfo      *mgo.Signal[string]
-	imgResInfo   *mgo.Signal[string]
-	imgMsg       *mgo.Signal[string]
-	imgErr       *mgo.Signal[string]
-	imgFmt       *mgo.Signal[int]
-	imgQuality   *mgo.Signal[string]
-	imgMaxW      *mgo.Signal[string]
-	imgMaxH      *mgo.Signal[string]
-	imgRev       *mgo.Signal[int]
-	imgBytes     []byte
-	imgName      string
-	imgResult    []byte
-	imgResName   string
-	imgOrigFmt   string
-	imgOrigW     int
-	imgOrigH     int
-	imgOrigBytes int
-	imgResFmt    string
-	imgResFav    bool
+	imgInfo       *mgo.Signal[string]
+	imgResInfo    *mgo.Signal[string]
+	imgMsg        *mgo.Signal[string]
+	imgErr        *mgo.Signal[string]
+	imgFmt        *mgo.Signal[int]
+	imgQuality    *mgo.Signal[string]
+	imgMaxW       *mgo.Signal[string]
+	imgMaxH       *mgo.Signal[string]
+	imgAutoPaused *mgo.Signal[bool]
+	imgRev        *mgo.Signal[int]
+	imgBytes      []byte
+	imgName       string
+	imgResult     []byte
+	imgResName    string
+	imgOrigFmt    string
+	imgOrigW      int
+	imgOrigH      int
+	imgOrigBytes  int
+	imgResFmt     string
+	imgResFav     bool
+	imgResW       int
+	imgResH       int
 
 	// diff 保护提示
 	diffNote *mgo.Signal[string]
@@ -499,6 +502,7 @@ type App struct {
 	qrAutoGen         int
 	qrDecAutoGen      int
 	barcodeAutoGen    int
+	imgAutoGen        int
 	mockAutoGen       int
 	lastConvOp        string
 	lastRegex         string
@@ -873,15 +877,16 @@ func NewApp(version string) *App {
 		cryptoAesMode:    mgo.NewSignal(""),
 		cryptoAesPaused:  mgo.NewSignal(false),
 
-		imgInfo:    mgo.NewSignal(""),
-		imgResInfo: mgo.NewSignal(""),
-		imgMsg:     mgo.NewSignal(""),
-		imgErr:     mgo.NewSignal(""),
-		imgFmt:     mgo.NewSignal(0),
-		imgQuality: mgo.NewSignal("82"),
-		imgMaxW:    mgo.NewSignal("0"),
-		imgMaxH:    mgo.NewSignal("0"),
-		imgRev:     mgo.NewSignal(0),
+		imgInfo:       mgo.NewSignal(""),
+		imgResInfo:    mgo.NewSignal(""),
+		imgMsg:        mgo.NewSignal(""),
+		imgErr:        mgo.NewSignal(""),
+		imgFmt:        mgo.NewSignal(0),
+		imgQuality:    mgo.NewSignal("82"),
+		imgMaxW:       mgo.NewSignal("0"),
+		imgMaxH:       mgo.NewSignal("0"),
+		imgAutoPaused: mgo.NewSignal(false),
+		imgRev:        mgo.NewSignal(0),
 
 		diffNote: mgo.NewSignal(""),
 		shotErr:  mgo.NewSignal(""),
