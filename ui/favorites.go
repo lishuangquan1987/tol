@@ -304,11 +304,7 @@ func (a *App) runPrimary() {
 		if strings.TrimSpace(a.compIn.Peek()) == "" {
 			return
 		}
-		op := a.lastCompOp
-		if op == "" {
-			op = "to_run"
-		}
-		a.runCompose(op)
+		a.runCompose(a.resolveComposeOp(a.compIn.Peek()))
 	case "unit":
 		a.runUnit()
 	case "color":

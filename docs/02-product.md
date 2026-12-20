@@ -87,6 +87,7 @@ JSON 格式化 + jq、转义 / 去转义、Base64 / URL、时间戳、正则测�
 | 进制转换 | RapidTables Base Converter、BinaryHexConverter | 2–36 任意输入进制在 UI 全部可选（自动识别 0x/0b/0o 与十进制）；数字 / 输入进制变化 140 ms 自动换算（自动不写历史，>256 KiB 暂停并提示）；五种常用进制结果改为结构化行、逐项复制 + 复制全部文本；桌面标签定宽同排、手机上下排；非法数字自动报错并清旧结果；清空取消任务并复位（保留输入进制）；首页识别立即换算并复位输入进制为自动 |
 | 颜色转换 | RapidTables Color Converter、WebAIM Contrast Checker、WCAG 2.x 对比度规范 | 支持 hex / rgb() / hsl() / hsv() / cmyk() 输入与实时预览；新增 CMYK 输出与 HSV / CMYK 回读；颜色变化 140 ms 自动换算（自动不写历史，首次打开默认 #2563eb 自动出结果，>256 KiB 暂停并提示）；HEX / RGB / HSL / HSV / CMYK 五行逐项复制 + 复制全部文本；额外提供相对白 / 黑背景的 WCAG 对比度与 AA / AAA 等级标签；桌面标签定宽同排、手机上下排；非法颜色自动报错并清旧结果；清空取消任务并复位；首页识别立即出结果 |
 | ID 生成 | uuidgenerator.net、ulid.org、uuidtools.com | 初始即生成 5 条 ULID；类型 / 数量 / NanoID 长度改动与 ULID 小写复选框即时重新生成一批；结果卡元信息（数量 / 类型 / 字符数 / 是否时间有序）；每个 ID 独立一行等宽字体 + 独立复制按钮 + 复制全部文本；ULID 默认大写、可切换小写，UUID v7 保持标准小写，NanoID 不受影响；桌面 / 手机响应布局；全部本地 `crypto/rand` |
+| Compose ↔ docker run | Composerize、Decomposerize、Composeverter | 粘贴输入后 220 ms 自动识别方向（docker run 命令 / Compose YAML）并双向转换（自动不写历史，>256 KiB 暂停并提示）；结果标题标明形态；结果卡上移到方向按钮上方，支持复制结果 / 用作输入（回填并清结果与方向，避免立即反向转换）；当前方向按钮主色高亮；填入示例按上次方向立即转换；首页识别立即自动转换；清空取消任务并复位 |
 | 正则 | regex101、DevToys | 修改表达式 / 文本 / 选项即自动重算；输入上高亮命中并区分当前匹配；捕获组表格含命名组、位置与未参与状态；i / m / s 标志在两种引擎和代码生成一致；复制当前 / 捕获组 / 全部；超长输入有截断提示与超时保护 |
 | 文本 diff | Diffchecker、VS Code diff、Beyond Compare | 桌面端双栏 / 移动端单列逐行着色：删除浅红、新增浅绿、行内深色词级片段、两侧独立行号与空位占位；输入 / 选项变化 220 ms 自动比较（合计 >256 KiB 暂停并明示）；交换左右、样例即出结果、忽略空白 / 大小写即时刷新；行级 / 词级 / unified 文本结果可复制；超多行或大输入省略着色预览并提示 |
 | 二维码 | 草料二维码、QRCode Monkey | 参数改动实时预览；下载 PNG / SVG 清晰可扫 |

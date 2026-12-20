@@ -351,10 +351,12 @@ type App struct {
 	mockRan    bool
 
 	// Compose ↔ docker run
-	compIn     *mgo.Signal[string]
-	compOut    *mgo.Signal[string]
-	compErr    *mgo.Signal[string]
-	lastCompOp string
+	compIn         *mgo.Signal[string]
+	compOut        *mgo.Signal[string]
+	compErr        *mgo.Signal[string]
+	compDir        *mgo.Signal[string]
+	compAutoPaused *mgo.Signal[bool]
+	lastCompOp     string
 
 	// 单位换算
 	unitCat        *mgo.Signal[int]
@@ -487,6 +489,7 @@ type App struct {
 	unitAutoGen       int
 	baseAutoGen       int
 	colorAutoGen      int
+	compAutoGen       int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int
@@ -803,9 +806,11 @@ func NewApp(version string) *App {
 		mockOut:    mgo.NewSignal(""),
 		mockErr:    mgo.NewSignal(""),
 
-		compIn:  mgo.NewSignal(""),
-		compOut: mgo.NewSignal(""),
-		compErr: mgo.NewSignal(""),
+		compIn:         mgo.NewSignal(""),
+		compOut:        mgo.NewSignal(""),
+		compErr:        mgo.NewSignal(""),
+		compDir:        mgo.NewSignal(""),
+		compAutoPaused: mgo.NewSignal(false),
 
 		unitCat:        mgo.NewSignal(0),
 		unitFrom:       mgo.NewSignal(0),
@@ -1342,7 +1347,7 @@ func (a *App) openWith(toolID, text string) {
 	case "diff":
 		a.diffA.Set(text)
 	case "compose":
-		a.compIn.Set(text)
+		a.openWithCompose(text)
 	case "unit":
 		a.openWithUnit(text)
 	case "color":

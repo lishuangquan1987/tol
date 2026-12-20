@@ -182,6 +182,7 @@
 - [x] 进制转换对标 RapidTables Base Converter / BinaryHexConverter：UI 输入进制从 5 个预设扩为 2–36 全部可选；数字 / 输入进制 140 ms 自动换算，不写历史、>256 KiB 暂停；五种结果改为结构化行逐项复制 + 复制全部文本；非法数字自动报错并清旧结果；桌面 / 手机响应布局；openWith / 示例复位自动识别；证据见 `docs/04` §4.30
 - [x] 颜色转换对标 RapidTables Color Converter / WebAIM Contrast Checker / WCAG 2.x：新增 CMYK 输出、HSV / CMYK 输入回读；颜色变化 140 ms 自动换算与首次打开自动出结果，不写历史、>256 KiB 暂停；HEX / RGB / HSL / HSV / CMYK 结构化行逐项复制 + 复制全部文本；额外 WCAG 白 / 黑背景对比度与 AA / AAA 标签；桌面 / 手机响应布局；证据见 `docs/04` §4.31
 - [x] ID 生成对标 uuidgenerator.net / ulid.org / uuidtools.com：新增 ULID 小写输出选项（整批即时重生成）；结果改为元信息 + 每个 ID 独立等宽行逐项复制 + 复制全部文本；初始 5 条 ULID、选项改动即时刷新；桌面 / 手机响应布局；证据见 `docs/04` §4.32
+- [x] Compose ↔ docker run 对标 Composerize / Decomposerize / Composeverter：输入 220 ms 自动识别方向并双向转换，自动不写历史、>256 KiB 暂停；结果标题区分 docker run 命令 / Compose 文件并上移到按钮前；复制结果 / 用作输入（回填复位方向）；当前方向主色高亮；示例 / openWith 立即转换；清空取消任务；证据见 `docs/04` §4.33
 - [ ] 继续逐页对标其余工具（按首屏频次 / 差距优先），每次记录标杆来源、对比结论与验证证据
 
 ## 每个里程碑的 DoD（完成定义）

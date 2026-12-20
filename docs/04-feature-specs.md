@@ -306,7 +306,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）；进制转换使用专用 `clearBase` 清空数字 / 文本结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）；颜色转换使用专用 `clearColor` 清空颜色输入 / 文本报告 / 结构化行 / 对比度 / 错误 / 暂停并取消待执行自动换算。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）；进制转换使用专用 `clearBase` 清空数字 / 文本结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）；颜色转换使用专用 `clearColor` 清空颜色输入 / 文本报告 / 结构化行 / 对比度 / 错误 / 暂停并取消待执行自动换算；Compose ↔ docker run 使用专用 `clearCompose` 清空输入 / 结果 / 错误 / 当前方向 / 暂停并取消待执行自动转换。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -1026,3 +1026,39 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：初始 5 条 ULID 逐行等宽 + 复制；真实点击「ULID 使用小写」后复选框勾选、整批 26 位小写并重新生成；UUID v7 显示「5 个 UUID v7 · 每个 36 字符 · 时间有序」且隐藏小写选项；NanoID 显示「3 个 NanoID · 每个 12 字符」且不声称时间有序；深色英文 `ID Generator` / `Generated IDs` / `5 × ULID · 26 chars each · time-ordered` / `Lowercase ULID` / `Copy all text` 不截断；390×844 下 36 字符 ULID 单行完整显示、复制按钮固定右侧、无横向溢出。
 - 实际 WASM 浏览器（`?tool=id`，1440×1000）：打开即显示 5 条 ULID 与元信息；真实点击「ULID 使用小写」后整批变为小写（如 `01ma9h6af…`）且复选框勾选；把数量改为 `3` 后自动生成 3 条小写 ULID、元信息更新为「3 个 ULID · 每个 26 字符 · 时间有序」；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,762,434 字节（约 6.45 MB）。
+
+## 4.33 体验对标：Compose ↔ docker run 方向自动识别、结果上移与回填
+
+**调研日期**：2026-12-20。Compose 页此前必须先点「Compose → docker run」或「docker run → Compose」；输入变化不会自动转换；「填入示例」只填入不转换；结果卡位于方向按钮下方，是一整块只读文本、只能整段复制，不能回填继续处理；当前方向没有视觉高亮。按 `docs/02` §2.7 核对 Composerize、Decomposerize 与 Composeverter 的官方资料。
+
+**网上调研（实际访问并核对的页面 / 官方资料）**：
+
+- [Composerize — GitHub 仓库](https://github.com/composerize/composerize)：官方 README 写明「Turns `docker run` commands into `compose.yaml` files and even merge with existing `compose.yaml`!」；CLI 示例 `composerize docker run -p 80:80 -v /var/run/docker.sock:/tmp/docker.sock:ro --restart always --log-opt max-size=1g nginx`；支持 Compose v2 / v3 / latest 与自定义缩进；并在 README 指向反向工具 Decomposerize 与 Composeverter。`www.composerize.com` 抓取文本仅返回应用标题（SPA），据此不臆测其页面控件，能力按 README 核对。
+- [Decomposerize — GitHub 仓库](https://github.com/composerize/decomposerize)：官方 README 写明「Turns docker-compose file into `docker run` commands!」；CLI、Node API；API 配置含 `command`（`docker run` / `docker create` / `docker container run`）、`rm`（追加 `--rm`）、`detach`、`multiline`、`long-args`、`arg-value-separator`（空格或 `=`）。`decomposerize.com` 抓取连接中断、未据此作页面断言。
+- [Composeverter](https://www.composeverter.com/)（由 Composerize / Decomposerize README 指向）：定位为转换 Docker Compose 文件格式（compose 版本格式互转）；抓取文本仅返回标题，具体支持范围未据此断言。它与 Composerize、Decomposerize 共同构成「compose 格式互转 / compose ↔ run」工具矩阵参照。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核对） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 方向选择 | Composerize 专做 docker run → compose；Decomposerize 专做 compose → docker run；用户需自行选对站点；TOL 旧版需先点两个方向按钮之一 | 用户粘贴任意一种输入后 220 ms 自动识别方向并转换（`composex.DetectDirection`：`docker [container] run` → `from_run`，`services:` / `version:` / `name:` YAML → `to_run`，无法判断沿用上次方向 / 默认 to_run）；当前方向按钮主色高亮；显式方向按钮仍可立即运行 | **超越单一方向站点的选择成本**：同一页自动分流；明确保留手动覆盖 |
+| 即时反馈与安全 | 官方 README 展示 CLI / 一次性转换，未声明自动防抖与大输入保护；TOL 旧版仅手动 | 输入变化 220 ms 防抖自动转换；自动不写历史；输入 >256 KiB 清空过期结果并暂停提示，方向按钮仍可立即运行；空输入清空不报错；非法输入（如 `hello world`）给出本地化 YAML / 命令错误并清旧结果，修正后自动恢复 | 即时性与有界降级补齐；自动不记录潜在含密钥 / 环境变量的输入（显式按钮 / 示例才写历史） |
+| 结果位置与复用 | Composerize / Decomposerize README 体现输出为 compose.yaml / docker run 命令；具体网页复制 / 回填控件未从抓取文本核实，不臆测；TOL 旧版结果在按钮下方、纯文本整段复制 | 结果卡上移到方向按钮之前；标题随方向变为「docker run 命令」或「Compose 文件」；保留「复制结果」，新增「用作输入」：回填为输入、清空结果 / 错误 / 方向 / 上次方向，避免对刚回填的格式立即自动反向转换；用户随后编辑输入会重新自动识别并转换；当前示例按上次方向填入并立即转换 | 结果更早可见、复用路径更顺；**没有** 与现有 compose.yaml 合并、下载文件或保存 |
+| 转换选项 | Composerize README：Compose v2 / v3 / latest、缩进可选、可合并已有 compose.yaml；Decomposerize：输出 `docker run` / `docker create` / `docker container run`、`--rm`、detach、multiline、长参数、参数分隔符 | 保留 `composex` 既有 Compose→docker run（多服务、ports / volumes / env / labels / restart / network / caps / entrypoint / command 等映射）与 docker run→Compose（多命令、续行、引号、常见 flag）；**未增加** compose 版本 / 缩进 / 合并 / 输出命令类型 / `--rm` / multiline / long-args 选项 | 核心双向转换与自动识别到位；高级格式 / 生成选项明显少于 Composerize / Decomposerize API，差距明示 |
+| 入口 / 大输入 / 隐私 | Composerize / Decomposerize 提供 CLI 与在线页面；TOL 旧版 CLI `tol compose to_run|from_run -i` 已有，页面手动 | 页面 `openWith` 立即自动识别转换（不写历史）；`Ctrl/Cmd+Enter` 与收藏快捷键改为自动识别方向后运行；示例立即转换；清空取消任务并清输入 / 结果 / 错误 / 方向 / 暂停；全部本地 / WASM 解析，无上传 | 页面入口与本地隐私优于在线站点；CLI 仍保留显式 `to_run` / `from_run` 参数（未加自动检测） |
+
+**有意不做 / 已知差距**：Composerize 式「与现有 compose.yaml 合并」、Compose 版本 / 缩进选项、输出格式选择；Decomposerize 式 `docker create` / `docker container run` 输出、`--rm` / detach / multiline / long-args / 参数分隔符选项；compose 版本互转（Composeverter 类）；完整 Docker CLI flag 覆盖审计、compose 文件校验 / 规范化、secret 脱敏提示、下载 / 保存文件、分享链接；自动转换不写历史（有意），CLI 尚无自动方向识别。
+
+**实现与边界**：
+
+- `internal/tools/composex/detect.go`：`DetectDirection(src string) string` 纯函数（忽略空行 / 注释，识别 docker / docker container 命令与 compose YAML；无法判断返回 `""`）；`detect_test.go` 覆盖 compose、带 version / name、run、前置注释、续行、`docker container run`、CRLF、未知文本、空与仅注释等 12 种输入。
+- `ui/app.go`：新增 `compDir *mgo.Signal[string]`、`compAutoPaused *mgo.Signal[bool]` 与 `compAutoGen int`；`openWith("compose", text)` 改为 `openWithCompose`。
+- `ui/compose.go`：`composeResultCard` 标题随 `compDir` 显示「docker run 命令」/「Compose 文件」，结果位于方向按钮之前，提供「复制结果」与「用作输入」；`resolveComposeOp` 按 `DetectDirection` → 上次方向 → `to_run` 解析；`scheduleCompose` 220 ms 防抖 + generation，自动回调 `runComposeNow(resolveComposeOp(src), false)`（不写历史），>256 KiB 清空 `compOut / compErr` 并暂停；在 Web / 桌面窗口用 `currentUIContext().After` 引擎计时器，无窗口单元测试回退 `postUIHook + time.AfterFunc`；`runCompose(op)` 为显式入口（写历史）；`applyComposeResult` 回填并清结果 / 方向 / 上次方向；`clearCompose` 取消任务并复位全部状态；`openWithCompose` 重置旧结果并立即自动识别（不写历史）。示例按上次方向填对应样例并立即转换；`ui/favorites.go` 的 `Ctrl/Cmd+Enter` 改为 `runCompose(resolveComposeOp(input))`。
+- `internal/i18n/catalog_v26.go`：覆盖 `compose.desc`，新增自动提示、暂停标题 / 说明、两种结果标题、`compose.apply_input`、`compose.copy_result` 中英文文案（保留 `compose.to_run` / `from_run` / `sample_*` / `result_title` 兼容）。
+
+**验收证据**：
+
+- `ui/compose_ux_test.go`：`TestComposeAutoDetectBothDirectionsAndHistory` 校验 Compose YAML 自动识别 `to_run` 得 `docker run` 命令、docker run 自动识别 `from_run` 得 `services:` / `web:` YAML 且均不写历史；显式 `to_run` 写一次历史、后续自动不追加；无法识别文本沿用上次方向报错并清旧结果、改为合法 docker run 自动恢复；显式空输入清结果 / 错误 / 方向且不报错。`TestComposePauseClearApplyAndOpenWith` 校验 >256 KiB 暂停并清结果、缩小恢复；`applyComposeResult` 回填输入并清结果 / 方向 / 上次方向、不触发自动反向转换、随后编辑自动恢复；`clearCompose` 取消待执行任务并清输入 / 结果 / 错误 / 方向 / 上次方向 / 暂停；`openWith` 传入 docker run 与 Compose YAML 均立即按正确方向转换且不写历史。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：Compose→docker run 结果标题「docker run 命令」、复制 / 用作输入按钮、to_run 高亮；docker run→Compose 标题「Compose 文件」、from_run 高亮；非法输入显示本地化错误并清结果；深色英文 `Compose file` / `Use as input` / `Copy result` / `docker run → Compose` 不截断；手机端标题、结果卡、按钮与示例 / 清空布局无溢出；`TestZZComposeUXTypingAuto` 用 `Focus + Type` 真实键入 `docker run --name demo nginx:alpine` 后 `Tester.Advance(300ms)` 自动出现 `Compose 文件` 与 `demo:`。
+- 实际 WASM 浏览器（`?tool=compose`，1440×1000）：点「填入示例」立即把 Compose 示例转为两条 `docker run` 命令（`# redis` / `# web`）；把输入替换为 `docker run -d --name demo -p 9000:80 nginx:alpine` 后不点按钮自动识别为 `docker run → Compose`，结果标题「Compose 文件」且 from_run 按钮高亮；点「用作输入」后输入变为生成的 YAML、旧结果消失且未立即反向转换；在回填 YAML 末尾追加空格后不点按钮自动转回 `docker run` 命令（to_run 高亮）；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,769,995 字节（约 6.46 MB）。
