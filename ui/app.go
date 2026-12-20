@@ -418,6 +418,8 @@ type App struct {
 	textFind       *mgo.Signal[string]
 	textRepl       *mgo.Signal[string]
 	textIgnoreCase *mgo.Signal[bool]
+	textOp         *mgo.Signal[string]
+	textAutoPaused *mgo.Signal[bool]
 
 	// 进制转换
 	baseIn   *mgo.Signal[string]
@@ -451,6 +453,7 @@ type App struct {
 	urlAutoGen   int
 	cidrAutoGen  int
 	convAutoGen  int
+	textAutoGen  int
 	lastConvOp   string
 	lastRegex    string
 	regexAutoGen int
@@ -777,6 +780,8 @@ func NewApp(version string) *App {
 		textFind:       mgo.NewSignal(""),
 		textRepl:       mgo.NewSignal(""),
 		textIgnoreCase: mgo.NewSignal(false),
+		textOp:         mgo.NewSignal(""),
+		textAutoPaused: mgo.NewSignal(false),
 
 		baseIn:   mgo.NewSignal(""),
 		baseFrom: mgo.NewSignal(0),
@@ -1250,7 +1255,7 @@ func (a *App) openWith(toolID, text string) {
 		a.baseIn.Set(strings.TrimSpace(text))
 		a.runBase()
 	case "text":
-		a.textIn.Set(text)
+		a.openWithText(text)
 	case "crypto":
 		a.cryptoHmacMsg.Set(text)
 		a.runHMAC()

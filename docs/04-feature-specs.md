@@ -298,7 +298,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、JWT、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上三者视觉仍为统一「清空」按钮）；证书页原有清空按钮保留。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、JWT、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；证书页原有清空按钮保留。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -323,13 +323,15 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 文本处理（`internal/tools/textx` + `ui/text.go`）
 
-- 输入文本实时显示统计卡片：字符数、不含空白字符数、UTF-8 字节数、行数（末尾换行不额外算一行）、非空行数、英文 / 数字单词数、汉字数、按中文 300 字/分 + 单词 200/分估算的阅读秒数。
+- 输入文本实时显示 8 个统计指标小卡：字符数、不含空白字符数、UTF-8 字节数、行数（末尾换行不额外算一行）、非空行数、英文 / 数字单词数、汉字数、按中文 300 字/分 + 单词 200/分估算的阅读秒数；桌面 4×2、手机 2×4。
 - 行处理：去空行、去重（保留首次出现）、忽略大小写去重、升序 / 降序 / 按长度排序（同长度按字典序）、反转行序；行操作统一换行并在原文本以换行结尾时保留结尾换行。
 - 空白与符号：去首尾空白、去行尾空格、合并行内空白、去除 UTF-8 BOM、全角 → 半角（U+FF01–FF5E 与 U+3000）、半角 → 全角。
 - 大小写与换行：全部大写 / 小写、标题格式（按单词首字母大写，中文等非拉丁字符不受影响）、反转文本（按 rune）、CRLF → LF、LF → CRLF。
 - 查找与替换：普通替换默认区分大小写，可勾选忽略大小写（`(?i)` 字面量匹配，`$` 等替换字符按字面量处理）；空查找或空输入时不产生结果。
 - 结果卡片提供“复制结果”和“用作输入”（把输出回填输入并清空结果，继续串行处理）；清空按钮同时清空输入、结果、查找 / 替换文本与忽略大小写选项；操作与替换会写入历史记录，可重新打开恢复输入。
 - 首页“粘贴即识别”的纯文本动作增加“文本处理”（`openWith("text", …)` 带入内容）。
+
+**体验升级（2026-12，见 §4.24）**：统计改为 8 个 `ant.Statistic` 指标小卡（主题 `SurfacePressed` 底、`Border` 描边），桌面 4×2 / 手机 2×4；文本、查找词、替换词、忽略大小写任一变化后 180 ms 自动按上次操作重算，自动不写历史，主文本 >256 KiB 时清空结果并暂停提示；当前操作主色高亮；结果卡上移到操作卡片之前；「用作输入」回填后清空结果并复位当前操作（不再悄悄重复应用去重等变换）；`openWith` 重置旧操作与结果。未做句子 / 段落 / 唯一词 / 关键词密度 / 语法检查 / PDF·TXT 导出，见 §4.24 差距记录。
 
 ### 进制转换（`internal/tools/basex` + `ui/base.go`）
 
@@ -681,3 +683,40 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：真实聚焦「转换输入」键入合法 JSON 后不点按钮自动出现 YAML 结果，结果卡位于方向按钮之前；点击「YAML → JSON」后输出更新为 JSON 且该按钮成为主色高亮；点击「应用到输入」后输入变为结果文本、结果消失、方向复位为 JSON→YAML 默认；390×844 下输入、结果卡与分组按钮单列无横向溢出；英文最长按钮「Query string → JSON」不截断。
 - 实际 WASM 浏览器（`?tool=convert`，1440×1000）：键入 `{"id":1,"name":"tol","tags":["json","yaml"]}` 后不点按钮自动出现 YAML 结果卡；点击「YAML → JSON」输出 JSON 并将该方向高亮；把输入替换为 `id: 9` / `name: changed` 后不点按钮自动按 YAML→JSON 更新结果；点击「应用到输入」后输入变为 JSON、结果卡消失、方向复位；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,693,912 字节（约 6.38 MB）。
+
+## 4.24 体验对标：文本统计小卡、操作自动重算与替换即时反馈
+
+**调研日期**：2026-12-20。文本处理页此前已有实时统计 + 19 个行 / 空白 / 大小写操作 + 查找替换，但统计挤在一行长句里，操作与替换都要手动点击、结果在全部卡片之后，连续编辑同一段文本时重复点击较多。按 `docs/02` §2.7 核对 WordCounter、Character Count Online 与 DevToys 文本分析器。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [WordCounter](https://wordcounter.net/)：编辑器顶部实时显示字数 / 字符数，「as you type, delete, and edit them」；Case 菜单含 Sentence case / Title Case / UPPERCASE / lowercase；Details 列出 Words、Unique Words、Characters、Characters (no spaces)、Sentences、Longest / Shortest / Avg. Sentence、Avg. Word Length、Paragraphs、Pages、Syllables、Lines、Reading Level / Reading Time、Speaking Time 等；另有 Keyword Density、Grammar & Spell Check、Thesaurus、Auto-Save 与 Text as .pdf / .txt 导出。属于写作场景的全功能标杆。
+- [Character Count Online](https://www.charactercountonline.com/)：明确说明「All results are immediately shown」，以独立统计卡显示 Characters、words、sentences、paragraphs、Spaces；提供 Word density（关键词密度）与可配置停用词 / 多语言界面。属于轻量即时计数标杆。
+- [DevToys](https://devtoys.app/)（2.0）：离线文本分析器与文本工具（字符 / 单词 / 行 / 阅读时间、去重排序、全半角等），强调本地隐私。是「本地完成 + 结果继续复用」的参照；§4.14 已做过初始对标。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 统计即时性 / 可读性 | WordCounter 顶部实时字数 + Details 指标列表；Character Count Online 独立统计卡并强调即时显示；TOL 旧版已有实时统计，但 8 个数字挤成一行句子 | 实时统计改为 8 个独立 `ant.Statistic` 小卡：字符、不含空白、字节、行、非空行、单词、汉字、预计阅读；桌面 4×2、手机 2×4；仅输入非空时构建；主题底色 + 边框 | 扫读与移动端可读性明显提升；统计仍为即时（无需点击） |
+| 统计覆盖 | WordCounter 额外有句子 / 段落 / 唯一词 / 平均句长 / 朗读时间 / 关键词密度；Character Count 有句子 / 段落 / 空格；TOL 旧版 8 项 | 保留 8 项并拆卡：包含 UTF-8 字节、无空白字符、非空行、汉字、预计阅读；**没有**句子 / 段落 / 唯一词 / 平均句长 / 朗读 / 手写时间 / 页数 / 音节 / 阅读级别 / 关键词密度 / 停用词 | 本地开发者常用指标清晰；写作向深度指标仍落后，明确列为未做 |
+| 操作触发与方向 | WordCounter 通过 Case 菜单切换大小写、其它编辑需手动操作；DevToys 文本工具需选择 / 点击；TOL 旧版 19 个操作按钮均需点击、无当前状态提示 | 输入 / 查找词 / 替换词 / 忽略大小写任一变化后 180 ms 按上次操作自动重算；无上次操作不自动默认、不误报；显式按钮取消待执行定时并立即执行；当前操作按钮主色高亮；自动运行不写历史 | 连续改写同一文本时少点多次；高亮让「上次操作」可见；不擅自替用户选择首个操作 |
+| 替换即时反馈 | WordCounter / Character Count 的密度 / 统计随输入即时更新；TOL 旧版替换文本或查找词改动后需重新点「替换全部」 | 「查找与替换」加入同一个自动机制：修改查找词、替换词或忽略大小写后 180 ms 自动更新结果；查找词清空则清掉替换结果；真实键入替换字符即可看到结果变化 | 补齐替换工作流的即时反馈；**没有**替换次数提示、正则替换、逐处确认 / 撤销栈 |
+| 结果位置与接续 | WordCounter 支持 PDF / TXT 导出与 Auto-Save；TOL 旧版结果卡在全部操作和替换卡之后 | 结果卡上移到统计之后、操作卡片之前；保留「复制结果」与「用作输入」；回填后清空结果并复位当前操作，避免对回填内容悄悄重复去重 / 大写；`openWith` 重置旧操作与结果；示例保留当前操作并自动重算 | 结果更早被看到，串联更安全；**没有** PDF / TXT 导出、自动保存、跨会话恢复草稿 |
+| 大输入 / 隐私 | WordCounter / Character Count 为在线服务（WordCounter 有 Auto-Save）；DevToys 本地离线 | 主文本 >256 KiB 清空过期结果并暂停自动重算，操作 / 替换按钮仍可立即运行；自动重算不写历史；全部统计与变换在本地完成、无上传 | 浏览器大输入不卡死且提示明确；隐私上是本地优先优势；不声称支持超大文本流式统计 |
+
+**有意不做 / 已知差距**：句子 / 段落 / 唯一词 / 平均句长 / 最长最短句统计、朗读 / 手写时间、页数 / 音节 / 阅读级别、关键词密度与停用词、语法拼写 / 同义词 / 改写、PDF / TXT 导出、自动保存与跨会话草稿恢复、正则替换与替换次数、逐处替换确认 / 撤销栈、多语言写作规则。当前单词统计仍以简单分词为主，不具备 WordCounter 级别的英文语言学分析；汉字以小卡单独计数。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 `textOp *mgo.Signal[string]`（当前操作或 `replace`，供按钮高亮与自动重算判断）、`textAutoPaused *mgo.Signal[bool]`、`textAutoGen int`；`openWith("text", text)` 改为调用 `openWithText`，清空旧结果、当前操作与暂停状态。
+- `ui/text.go`：用 `textActionGroups` 描述 3 组 19 个操作（行处理 / 空白与符号 / 大小写与换行）；`scheduleText` 180 ms 防抖 + 独立 generation，自动回调在 `suppressHis` 下运行，无当前操作直接返回，空输入清结果，>256 KiB 清结果并暂停；`applyText` / `applyReplace` 是显式入口，取消待执行定时；`applyTextNow` / `applyReplaceNow` 是共享计算体；`clearText` / `fillTextSample` / `applyTextResult` / `openWithText` 复位相关状态。
+- 统计卡动态区按 `a.isMobile()` 选 4 列或 2 列，逐行 `mgo.Row` + `s.Grow(1)` 等宽；每个指标用 `mgo.Column`（`SurfacePressed` 背景、`Border` 描边、`t.Space` 间距）包 `ant.Statistic`，格式化器输出整数、阅读时间用后缀「秒 / s」。
+- 结果卡在统计之后、操作之前，只有 `textOut` 非空时构建；各操作按钮位于只读 `textOp.Get()` 的 `mgo.Dynamic` 内，当前操作与「替换全部」用 `ant.Primary()`；其余无特殊颜色。`internal/i18n/catalog_v17.go` 新增中英文实时提示、暂停标题 / 说明、8 个统计标签与阅读单位。
+
+**验收证据**：
+
+- `ui/text_ux_test.go`：`TestTextAutoRunsLastOperationAndReplace` 校验无上次操作不自动默认、显式大写后输入变化自动大写且不写历史、替换后通过替换词 / 忽略大小写变化自动替换且不写历史、查找词清空清结果；`TestTextAutoPauseClearAndApplyResult` 校验 >256 KiB 暂停清结果、缩小恢复、回填后结果 / 操作清空且不再自动重跑旧操作、清空取消待执行任务并复位全部字段；`TestTextOpenWithAndSampleReuseLastOp` 校验 `openWith` 清旧操作与结果、填入示例沿用当前操作自动出结果。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：真实键入多行文本后 8 个指标小卡即时显示（桌面 4×2、手机 2×4）；真实聚焦「替换文本」在某次替换后键入 `!`，替换词变为 `!A` 后不点按钮自动把结果更新为 `!A beta`；点击操作后当前按钮主色高亮；结果卡位于统计之后、操作之前；移动端无横向溢出，英文 8 个标签不截断。
+- 实际 WASM 浏览器（`?tool=text`，1440×1000）：键入 `Beta` / `alpha` / `alpha` / `Gamma` 四行后统计为 22 字符 / 19 不含空白 / 22 字节 / 4 行 / 4 非空行 / 4 单词；点击「去重」后结果 `Beta alpha Gamma` 出现在「行处理」之前；在末尾追加重复的 `alpha` 行后统计自动更新为 28 字符 / 5 行，结果无需点击自动保持 `Beta alpha Gamma`；点击「用作输入」后输入变为 3 行、结果消失、统计回到 16 字符 / 3 行且「去重」不再高亮；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,703,732 字节（约 6.39 MB）。
