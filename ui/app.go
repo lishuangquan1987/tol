@@ -433,38 +433,46 @@ type App struct {
 	baseErr  *mgo.Signal[string]
 
 	// HMAC 与 AES-256-GCM
-	cryptoHmacMsg  *mgo.Signal[string]
-	cryptoHmacKey  *mgo.Signal[string]
-	cryptoHmacAlgo *mgo.Signal[int]
-	cryptoHmacOut  *mgo.Signal[string]
-	cryptoPass     *mgo.Signal[string]
-	cryptoAesIn    *mgo.Signal[string]
-	cryptoAesOut   *mgo.Signal[string]
-	cryptoAesErr   *mgo.Signal[string]
+	cryptoHmacMsg    *mgo.Signal[string]
+	cryptoHmacKey    *mgo.Signal[string]
+	cryptoHmacAlgo   *mgo.Signal[int]
+	cryptoHmacOut    *mgo.Signal[string]
+	cryptoHmacHex    *mgo.Signal[string]
+	cryptoHmacB64    *mgo.Signal[string]
+	cryptoHmacErr    *mgo.Signal[string]
+	cryptoHmacPaused *mgo.Signal[bool]
+	cryptoPass       *mgo.Signal[string]
+	cryptoAesIn      *mgo.Signal[string]
+	cryptoAesOut     *mgo.Signal[string]
+	cryptoAesErr     *mgo.Signal[string]
+	cryptoAesMode    *mgo.Signal[string]
+	cryptoAesPaused  *mgo.Signal[bool]
 
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
-	lastJSONOp   string
-	jsonAutoGen  int
-	timeAutoGen  int
-	snowAutoGen  int
-	cronAutoGen  int
-	dateAutoGen  int
-	diffAutoGen  int
-	lastEscOp    string
-	escAutoGen   int
-	queryAutoGen int
-	hashAutoGen  int
-	pwAutoGen    int
-	urlAutoGen   int
-	cidrAutoGen  int
-	convAutoGen  int
-	textAutoGen  int
-	jwtAutoGen   int
-	lastConvOp   string
-	lastRegex    string
-	regexAutoGen int
-	lastJWT      string
-	suppressHis  bool
+	lastJSONOp        string
+	jsonAutoGen       int
+	timeAutoGen       int
+	snowAutoGen       int
+	cronAutoGen       int
+	dateAutoGen       int
+	diffAutoGen       int
+	lastEscOp         string
+	escAutoGen        int
+	queryAutoGen      int
+	hashAutoGen       int
+	pwAutoGen         int
+	urlAutoGen        int
+	cidrAutoGen       int
+	convAutoGen       int
+	textAutoGen       int
+	jwtAutoGen        int
+	cryptoHmacAutoGen int
+	cryptoAesAutoGen  int
+	lastConvOp        string
+	lastRegex         string
+	regexAutoGen      int
+	lastJWT           string
+	suppressHis       bool
 }
 
 // NewApp 构造应用状态。语言取自 MyGo 的应用 Locale（系统语言 / 上次选择）。
@@ -798,14 +806,20 @@ func NewApp(version string) *App {
 		baseOut:  mgo.NewSignal(""),
 		baseErr:  mgo.NewSignal(""),
 
-		cryptoHmacMsg:  mgo.NewSignal(""),
-		cryptoHmacKey:  mgo.NewSignal(""),
-		cryptoHmacAlgo: mgo.NewSignal(0),
-		cryptoHmacOut:  mgo.NewSignal(""),
-		cryptoPass:     mgo.NewSignal(""),
-		cryptoAesIn:    mgo.NewSignal(""),
-		cryptoAesOut:   mgo.NewSignal(""),
-		cryptoAesErr:   mgo.NewSignal(""),
+		cryptoHmacMsg:    mgo.NewSignal(""),
+		cryptoHmacKey:    mgo.NewSignal(""),
+		cryptoHmacAlgo:   mgo.NewSignal(0),
+		cryptoHmacOut:    mgo.NewSignal(""),
+		cryptoHmacHex:    mgo.NewSignal(""),
+		cryptoHmacB64:    mgo.NewSignal(""),
+		cryptoHmacErr:    mgo.NewSignal(""),
+		cryptoHmacPaused: mgo.NewSignal(false),
+		cryptoPass:       mgo.NewSignal(""),
+		cryptoAesIn:      mgo.NewSignal(""),
+		cryptoAesOut:     mgo.NewSignal(""),
+		cryptoAesErr:     mgo.NewSignal(""),
+		cryptoAesMode:    mgo.NewSignal(""),
+		cryptoAesPaused:  mgo.NewSignal(false),
 
 		imgInfo:    mgo.NewSignal(""),
 		imgResInfo: mgo.NewSignal(""),
@@ -1267,8 +1281,7 @@ func (a *App) openWith(toolID, text string) {
 	case "text":
 		a.openWithText(text)
 	case "crypto":
-		a.cryptoHmacMsg.Set(text)
-		a.runHMAC()
+		a.openWithCrypto(text)
 	case "naming":
 		a.nameIn.Set(text)
 	case "recipe":

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
@@ -9,6 +10,12 @@ import (
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/tools/cryptox"
+)
+
+const (
+	cryptoHmacDelay    = 160 * time.Millisecond
+	cryptoAesDelay     = 200 * time.Millisecond
+	cryptoAutoMaxBytes = 256 << 10
 )
 
 func (a *App) cryptoPage() {
@@ -21,7 +28,7 @@ func (a *App) cryptoPage() {
 		ant.Title(tr("crypto.title"), ant.H3)
 		ant.Paragraph(tr("crypto.desc"))
 
-		// HMAC 签名：算法 / 密钥 / 消息变化时实时重算。
+		// HMAC 签名：算法 / 密钥 / 消息变化后 160 ms 防抖自动重算（不写历史）。
 		ant.Card(tr("crypto.hmac_title"), func() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
 				selectStyle := s.Width(t.Space(36))
@@ -38,14 +45,14 @@ func (a *App) cryptoPage() {
 					}
 					ant.SelectOf[int](a.cryptoHmacAlgo, items,
 						ant.AriaLabel(tr("crypto.hmac_algo")),
-						ant.OnChange(a.runHMAC)).Style(s.Width(s.Fill))
+						ant.OnChange(a.scheduleHMAC)).Style(s.Width(s.Fill))
 				})
 				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("crypto.hmac_key"), ant.TextStrong())
 					ant.TextInput(a.cryptoHmacKey,
 						ant.Placeholder(tr("crypto.hmac_key_ph")),
 						ant.AriaLabel(tr("crypto.hmac_key_aria")),
-						ant.OnChange(a.runHMAC))
+						ant.OnChange(a.scheduleHMAC))
 				})
 			})
 
@@ -55,28 +62,39 @@ func (a *App) cryptoPage() {
 					ant.Placeholder(tr("crypto.hmac_msg_ph")),
 					ant.TextAreaRows(4),
 					ant.AriaLabel(tr("crypto.hmac_msg_aria")),
-					ant.OnChange(a.runHMAC))
+					ant.OnChange(a.scheduleHMAC))
 			})
 
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				a.clearButton(a.cryptoHmacKey, a.cryptoHmacMsg, a.cryptoHmacOut)
+			ant.Paragraph(tr("crypto.hmac_live_hint", cryptoAutoMaxBytes/1024), ant.TextSecondary())
+			mgo.Dynamic(func() {
+				if a.cryptoHmacPaused.Get() {
+					ant.Alert(tr("crypto.hmac_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("crypto.hmac_paused_desc", cryptoAutoMaxBytes/1024)))
+				}
 			})
-			a.resultCard(tr("crypto.hmac_result"), a.cryptoHmacOut)
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("crypto.hmac_run"), ant.ButtonText(), ant.OnClick(a.runHMAC))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearHMAC))
+			})
+			a.errorAlert(a.cryptoHmacErr)
+			a.hmacResultCard(t, tr)
 		})
 
-		// AES-256-GCM：口令经 SHA-256 派生 256 位密钥，随机 nonce。
+		// AES-256-GCM：口令经 SHA-256 派生 256 位密钥，随机 nonce。首次需显式选
+		// 加密或解密方向；之后输入 / 口令变化自动沿用上次方向重算。
 		ant.Card(tr("crypto.aes_title"), func() {
 			a.inlineFieldRow(t, func() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("crypto.aes_pass"), ant.TextStrong())
 					ant.TextInput(a.cryptoPass,
 						ant.Placeholder(tr("crypto.aes_pass_ph")),
-						ant.AriaLabel(tr("crypto.aes_pass_aria")))
+						ant.AriaLabel(tr("crypto.aes_pass_aria")),
+						ant.OnChange(a.scheduleAES))
 				})
 			}, func() {
 				ant.Button(tr("crypto.gen_key"), ant.ButtonText(), ant.OnClick(func() {
 					if key, err := cryptox.NewRandomKey(); err == nil {
 						a.cryptoPass.Set(key)
+						a.scheduleAES()
 					}
 				}))
 			})
@@ -87,31 +105,124 @@ func (a *App) cryptoPage() {
 					ant.Placeholder(tr("crypto.aes_input_ph")),
 					ant.TextAreaRows(5),
 					ant.AriaLabel(tr("crypto.aes_input_aria")),
-					ant.OnChange(func() {
-						if a.cryptoAesErr.Peek() != "" {
-							a.cryptoAesErr.Set("")
-						}
-					}))
+					ant.OnChange(a.scheduleAES))
 			})
 			ant.Paragraph(tr("crypto.aes_hint"), ant.TextSecondary())
-
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("crypto.encrypt"), ant.Primary(), ant.OnClick(func() { a.runAES("encrypt") }))
-				ant.Button(tr("crypto.decrypt"), ant.OnClick(func() { a.runAES("decrypt") }))
-				a.clearButton(a.cryptoPass, a.cryptoAesIn, a.cryptoAesOut, a.cryptoAesErr)
+			ant.Paragraph(tr("crypto.aes_live_hint", cryptoAutoMaxBytes/1024), ant.TextSecondary())
+			mgo.Dynamic(func() {
+				if a.cryptoAesPaused.Get() {
+					ant.Alert(tr("crypto.aes_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("crypto.aes_paused_desc", cryptoAutoMaxBytes/1024)))
+				}
 			})
-
 			a.errorAlert(a.cryptoAesErr)
-			a.resultCard(tr("crypto.aes_result"), a.cryptoAesOut)
+			a.aesResultCard(t, tr)
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				mgo.Dynamic(func() {
+					if a.cryptoAesMode.Get() == "decrypt" {
+						ant.Button(tr("crypto.encrypt"), ant.OnClick(func() { a.runAES("encrypt") }))
+						ant.Button(tr("crypto.decrypt"), ant.Primary(), ant.OnClick(func() { a.runAES("decrypt") }))
+					} else {
+						ant.Button(tr("crypto.encrypt"), ant.Primary(), ant.OnClick(func() { a.runAES("encrypt") }))
+						ant.Button(tr("crypto.decrypt"), ant.OnClick(func() { a.runAES("decrypt") }))
+					}
+				})
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearAES))
+			})
+		})
+	})
+}
+
+// hmacResultCard 把 HEX 与 Base64 分成两个可独立复制的代码块；cryptoHmacOut
+// 保留拼接文本，供「复制全部文本」与旧行为兼容。
+func (a *App) hmacResultCard(t *mgo.Theme, tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		hexDigest := a.cryptoHmacHex.Get()
+		b64Digest := a.cryptoHmacB64.Get()
+		if hexDigest == "" && b64Digest == "" {
+			return
+		}
+		ant.Card(tr("crypto.hmac_result"), func() {
+			section := func(labelKey, copyKey, body string) {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Paragraph(tr(labelKey), ant.TextStrong())
+					mgo.Box().Style(s.Grow(1))
+					ant.Button(tr(copyKey), ant.ButtonText(), ant.OnClick(func() { a.copyText(body) }))
+				})
+				a.codeBlock(a.clip(body))
+			}
+			if hexDigest != "" {
+				section("crypto.hmac_hex", "crypto.copy_hex", hexDigest)
+			}
+			if b64Digest != "" {
+				section("crypto.hmac_base64", "crypto.copy_base64", b64Digest)
+			}
+			ant.Button(tr("crypto.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.cryptoHmacOut.Peek()) }))
+		})
+	})
+}
+
+// aesResultCard 标题直接标明「加密结果（Base64 密文）」或「解密结果（明文）」，
+// 结果位于加解密按钮之前，并提供复制与「用作输入」。
+func (a *App) aesResultCard(t *mgo.Theme, tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		out := a.cryptoAesOut.Get()
+		if strings.TrimSpace(out) == "" {
+			return
+		}
+		titleKey := "crypto.aes_result"
+		if a.cryptoAesMode.Get() == "encrypt" {
+			titleKey = "crypto.aes_encrypt_result"
+		} else if a.cryptoAesMode.Get() == "decrypt" {
+			titleKey = "crypto.aes_decrypt_result"
+		}
+		ant.Card(tr(titleKey), func() {
+			a.codeBlock(a.clip(out))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.cryptoAesOut.Peek()) }))
+				ant.Button(tr("crypto.apply_input"), ant.ButtonText(), ant.OnClick(a.applyAESResult))
+			})
+		})
+	})
+}
+
+// scheduleHMAC 在算法 / 密钥 / 消息变化后 160 ms 自动重算；超过 256 KiB 清空
+// 过期结果并暂停，显式「重新计算」仍可运行。HMAC 计算不写历史。
+func (a *App) scheduleHMAC() {
+	a.cryptoHmacAutoGen++
+	seq := a.cryptoHmacAutoGen
+	if len(a.cryptoHmacMsg.Peek()) > cryptoAutoMaxBytes {
+		a.cryptoHmacOut.Set("")
+		a.cryptoHmacHex.Set("")
+		a.cryptoHmacB64.Set("")
+		a.cryptoHmacErr.Set("")
+		a.cryptoHmacPaused.Set(true)
+		return
+	}
+	a.cryptoHmacPaused.Set(false)
+	time.AfterFunc(cryptoHmacDelay, func() {
+		a.postUI(func() {
+			if seq != a.cryptoHmacAutoGen {
+				return
+			}
+			a.runHMACNow()
 		})
 	})
 }
 
 func (a *App) runHMAC() {
-	a.cryptoHmacOut.Set("")
+	a.cryptoHmacAutoGen++
+	a.runHMACNow()
+}
+
+func (a *App) runHMACNow() {
+	a.cryptoHmacPaused.Set(false)
+	a.cryptoHmacErr.Set("")
 	msg := a.cryptoHmacMsg.Peek()
 	key := a.cryptoHmacKey.Peek()
 	if msg == "" || key == "" {
+		a.cryptoHmacOut.Set("")
+		a.cryptoHmacHex.Set("")
+		a.cryptoHmacB64.Set("")
 		return
 	}
 	idx := a.cryptoHmacAlgo.Peek()
@@ -120,13 +231,85 @@ func (a *App) runHMAC() {
 	}
 	hexDigest, b64Digest, err := cryptox.HMACResult(cryptox.HMACAlgos[idx], key, msg)
 	if err != nil {
-		a.cryptoHmacOut.Set(a.errText(err))
+		a.cryptoHmacErr.Set(a.errText(err))
+		a.cryptoHmacOut.Set("")
+		a.cryptoHmacHex.Set("")
+		a.cryptoHmacB64.Set("")
 		return
 	}
+	a.cryptoHmacHex.Set(hexDigest)
+	a.cryptoHmacB64.Set(b64Digest)
 	a.cryptoHmacOut.Set(a.t("crypto.hex_line", hexDigest) + "\n" + a.t("crypto.base64_line", b64Digest))
 }
 
+// clearHMAC 取消待执行自动计算并清空消息 / 密钥 / 结果 / 错误 / 暂停；算法保留。
+func (a *App) clearHMAC() {
+	a.cryptoHmacAutoGen++
+	a.cryptoHmacKey.Set("")
+	a.cryptoHmacMsg.Set("")
+	a.cryptoHmacOut.Set("")
+	a.cryptoHmacHex.Set("")
+	a.cryptoHmacB64.Set("")
+	a.cryptoHmacErr.Set("")
+	a.cryptoHmacPaused.Set(false)
+}
+
+// openWithCrypto 接收首页 / 外部文本：清空旧结果与旧密钥（避免用陈旧密钥悄悄
+// 签名新文本）；密钥由用户重新填写后自动计算。
+func (a *App) openWithCrypto(text string) {
+	a.cryptoHmacAutoGen++
+	a.cryptoHmacKey.Set("")
+	a.cryptoHmacMsg.Set(text)
+	a.cryptoHmacOut.Set("")
+	a.cryptoHmacHex.Set("")
+	a.cryptoHmacB64.Set("")
+	a.cryptoHmacErr.Set("")
+	a.cryptoHmacPaused.Set(false)
+}
+
+// scheduleAES 在口令 / 输入变化后 200 ms 自动按上次方向重算；尚未选择方向时
+// 不自动默认（避免把密文误加密）。>256 KiB 清空过期结果并暂停。
+func (a *App) scheduleAES() {
+	a.cryptoAesAutoGen++
+	seq := a.cryptoAesAutoGen
+	if len(a.cryptoAesIn.Peek()) > cryptoAutoMaxBytes {
+		a.cryptoAesOut.Set("")
+		a.cryptoAesErr.Set("")
+		a.cryptoAesPaused.Set(true)
+		return
+	}
+	a.cryptoAesPaused.Set(false)
+	time.AfterFunc(cryptoAesDelay, func() {
+		a.postUI(func() {
+			if seq != a.cryptoAesAutoGen {
+				return
+			}
+			mode := a.cryptoAesMode.Peek()
+			if mode == "" {
+				return
+			}
+			if strings.TrimSpace(a.cryptoAesIn.Peek()) == "" {
+				a.cryptoAesOut.Set("")
+				a.cryptoAesErr.Set("")
+				return
+			}
+			oldSuppress := a.suppressHis
+			a.suppressHis = true
+			a.runAESNow(mode)
+			a.suppressHis = oldSuppress
+		})
+	})
+}
+
+// runAES 是显式入口：取消待执行自动任务并立即按所选方向运行。
 func (a *App) runAES(mode string) {
+	a.cryptoAesAutoGen++
+	a.runAESNow(mode)
+}
+
+func (a *App) runAESNow(mode string) {
+	a.cryptoAesPaused.Set(false)
+	a.cryptoAesMode.Set(mode)
 	a.cryptoAesErr.Set("")
 	if strings.TrimSpace(a.cryptoAesIn.Peek()) == "" {
 		a.cryptoAesOut.Set("")
@@ -151,4 +334,30 @@ func (a *App) runAES(mode string) {
 		return
 	}
 	a.cryptoAesOut.Set(out)
+}
+
+// clearAES 取消待执行自动任务并清空口令 / 输入 / 结果 / 错误 / 当前方向 / 暂停。
+func (a *App) clearAES() {
+	a.cryptoAesAutoGen++
+	a.cryptoPass.Set("")
+	a.cryptoAesIn.Set("")
+	a.cryptoAesOut.Set("")
+	a.cryptoAesErr.Set("")
+	a.cryptoAesMode.Set("")
+	a.cryptoAesPaused.Set(false)
+}
+
+// applyAESResult 把结果回填为输入并清空结果 / 当前方向，便于接续处理（例如
+// 加密后把密文用作输入，再点「解密」验证往返）；不写历史。
+func (a *App) applyAESResult() {
+	out := a.cryptoAesOut.Peek()
+	if out == "" {
+		return
+	}
+	a.cryptoAesAutoGen++
+	a.cryptoAesIn.Set(out)
+	a.cryptoAesOut.Set("")
+	a.cryptoAesErr.Set("")
+	a.cryptoAesMode.Set("")
+	a.cryptoAesPaused.Set(false)
 }

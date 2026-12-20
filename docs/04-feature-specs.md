@@ -300,7 +300,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；证书页原有清空按钮保留。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书页原有清空按钮保留。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -344,10 +344,12 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 加密工具（`internal/tools/cryptox` + `ui/crypto.go`）
 
-- HMAC 签名：算法 SHA-256（默认）/ SHA-512 / SHA-1 / MD5；密钥与消息内容填写后实时输出 HEX 与 Base64 两种摘要，支持清空；算法切换即时重算。
-- AES-256-GCM：口令任意字符串，本地经 SHA-256 派生 256 位密钥；加密使用 `crypto/rand` 随机 12 字节 nonce，输出 Base64（nonce + 密文 + 认证标签），相同明文每次密文不同；解密对错误口令、非法 Base64、过短密文或篡改数据统一提示“解密失败：密文格式无效、口令错误或数据被篡改”。
-- “生成随机口令”按钮生成 32 字节随机密钥（URL-safe Base64）；提供“加密”（主按钮，`Ctrl/Cmd+Enter` 执行）、“解密”与清空按钮；页面说明所有运算在本地完成，不上传输入或密钥。加密输入不写入历史记录，避免把密钥 / 明文留在历史摘要中。
-- 说明与取舍：不复刻过时的 DES / 3DES / RC4 / ECB 等弱算法，避免给出错误的安全示范。
+- HMAC 签名：算法 SHA-256（默认）/ SHA-512 / SHA-1 / MD5；算法、密钥或消息变化后 160 ms 防抖自动重算；HEX 与 Base64 拆成独立代码块各自复制，底部保留「复制全部文本」；消息 >256 KiB 清空过期结果并暂停自动计算，点「重新计算」仍可立即运行；空密钥或空消息不产生结果也不报错；自动重算不写历史。
+- AES-256-GCM：口令任意字符串，本地经 SHA-256 派生 256 位密钥；加密使用 `crypto/rand` 随机 12 字节 nonce，输出 Base64（nonce + 密文 + 认证标签），相同明文每次密文不同；解密对错误口令、非法 Base64、过短密文或篡改数据统一提示“解密失败：密文格式无效、口令错误或数据被篡改”。首次使用需显式选择「加密」或「解密」；之后明文 / 密文、口令或「生成随机口令」变化 200 ms 自动按上次方向重算；输入 >256 KiB 清空过期结果并暂停，按钮仍可立即运行。结果标题明确「加密结果（Base64 密文）」或「解密结果（明文）」，结果位于按钮之前，提供复制结果与「用作输入」（回填并复位方向，避免对回填结果自动重复旧方向）。
+- “生成随机口令”按钮生成 32 字节随机密钥（URL-safe Base64，43 字符）；提供“加密”（主按钮，`Ctrl/Cmd+Enter` 执行）、“解密”与清空按钮；当前生效方向按钮用主色高亮；清空取消待执行任务并复位口令 / 输入 / 结果 / 错误 / 方向 / 暂停；页面说明所有运算在本地完成，不上传输入或密钥。加密输入不写入历史记录，避免把密钥 / 明文留在历史摘要中。`openWith("crypto", text)` 带入消息时清空旧密钥 / 旧结果，避免用陈旧密钥悄悄签名新文本。
+- 说明与取舍：不复刻过时的 DES / 3DES / RC4 / ECB 等弱算法，避免给出错误的安全示范；也不提供可随意选择密钥编码 / IV / 认证标签长度等容易误用的低层旋钮，固定 AES-256-GCM + SHA-256 口令派生 + 每次随机 nonce，优先给出安全默认。
+
+**加密工具体验升级（2026-12，见 §4.26）**：HMAC 从即时整段文本改为 160 ms 防抖 + 256 KiB 暂停、HEX / Base64 分区复制 + 全部复制；AES 从只能手动点按钮改为「首次显式选方向、之后自动按上次方向重算」，模式按钮高亮、结果标题区分明文 / 密文、结果上移并支持复制 / 用作输入、回填后复位方向。未做 HMAC 校验已有 MAC、密钥 Hex/Base64 解码、AES-128/192 与 CBC/CTR/ECB、IV 自定义等，见 §4.26 差距记录。
 
 ### 工具深链接（`internal/platform` `SetURLParam` + `ui/app.go`）
 
@@ -759,3 +761,41 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：样例令牌解码后首屏可见有效期、未校验提示、Header / Payload 分区及复制按钮；签名 HS256 令牌 + `secret` 显式验签后出现绿色「签名校验通过（HS256）」；仅改密钥为 `wrong` 后不点按钮自动变为红色「签名校验失败」且已解码 Payload 仍在；深色英文标签与复制按钮不截断；390×844 下真实聚焦令牌输入并键入长令牌后无需点按钮自动出结果，分区单列无横向溢出。
 - 实际 WASM 浏览器（`?tool=jwt`，1440×1000）：粘贴样例令牌后不点按钮自动显示有效期、未校验、Header / Payload；输入错误密钥 `wrong` 并点「验签」后显示红色「签名校验失败：密钥不匹配或内容被篡改（HS256）」、Verify 高亮、已解码 Payload 仍在；清空密钥后不点按钮自动回退「签名未校验（仅解码）」、Decode 变主按钮、错误警示消失；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,710,305 字节（约 6.40 MB）。
+
+## 4.26 体验对标：HMAC 分区复制、AES 自动重算与结果回填
+
+**调研日期**：2026-12-20。加密页此前 HMAC 已在输入时即时重算，但结果是一整段平滑文本、HEX / Base64 不能分别复制，消息很大时也无暂停；AES 每次改明文 / 口令 / 密文都要重新点按钮，结果在按钮之后且标题只写「AES 结果」，复制 / 再处理路径不够顺。按 `docs/02` §2.7 核对 FreeFormatter HMAC Generator、DevGlan HMAC / AES 与 it-tools 的加密工具入口。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [FreeFormatter — HMAC Generator](https://www.freeformatter.com/hmac-generator.html)：Message 支持文本或文件；Secret key 支持 Text (UTF-8) / Hex / Base64 格式；Digest algorithm 列出 MD5、SHA-1、SHA-224/256/384/512、SHA-512/256、SHA3-256/384/512、Keccak-256、RIPEMD-160、BLAKE2b-512、BLAKE2s-256；Output 可选 Hex (lowercase) / Hex (uppercase) / Base64，结果可 Copy，并可「Check an HMAC you received here」；页面声明全部在浏览器内完成。
+- [DevGlan — HMAC-SHA256 Generator](https://www.devglan.com/online-tools/hmac-sha256-online)：分「Generate HMAC」与「Verify HMAC」两块；Hash function SHA-256 / SHA-384 / SHA-512；Result 可切 Hex / Base64，提供 Copy / Download / Clear / Send to verification；密钥按 UTF-8 文本读取（页面说明不把 Hex / Base64 输入解码为二进制）；页面明确说明在线 Generate 与 Verify 会把输入发送到服务器，并给出本地示例。
+- [DevGlan — AES Encryption and Decryption](https://www.devglan.com/online-tools/aes-encryption-decryption)：支持 AES-128/192/256、ECB/CBC/CTR/GCM、Padding、认证标签位数；Secret key / IV 支持 UTF-8 · Hex · Base64，可 Generate key / IV；输出 Base64 或 Hex，提供 Copy / Download / Clear / Send to Decryption；页面强调 GCM 推荐、ECB 不安全、不要用 AES 存密码，并建议 PBKDF2 派生。it-tools 的 Encrypt/decrypt、HMAC generator 与独立 URL 作为工具聚合参照，§4.14 已记录，本轮未把其客户端渲染细节当作已核实事实。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| HMAC 触发与即时性 | FreeFormatter / DevGlan 均需点击 Generate；TOL 旧版已即时，但每输入一次直接算 | 算法、密钥、消息任一变化后 160 ms 防抖自动重算，仍无需点击；消息 >256 KiB 清空过期结果并暂停提示，点「重新计算」仍立即运行；自动不写历史、空密钥 / 空消息不误报 | 保留并细化旧版即时优势；大消息有界降级；比两个标杆少一步点击 |
+| HMAC 结果复用 | FreeFormatter 输出可选小写 / 大写 Hex 或 Base64 并 Copy；DevGlan 可切 Hex / Base64 并 Copy / Download / Send to verification | 同时给出 HEX 与 Base64 两个独立代码块，各自「复制 HEX / 复制 Base64」，底部「复制全部文本」保留旧格式；结果卡与操作按钮同屏 | 小步超过「单选一种格式」的标杆：两种结果同时可见、可分别复制；**没有**大写 Hex、Download、发送到独立验签面板或校验已有 MAC |
+| HMAC 算法 / 密钥覆盖 | FreeFormatter 支持十余种摘要与 UTF-8 / Hex / Base64 密钥、文件消息；DevGlan 支持 SHA-256/384/512、UTF-8 密钥与文件/下载 | 沿用 SHA-256 / SHA-512 / SHA-1 / MD5 与 UTF-8 文本密钥 / 消息；保持纯 Go 标准库、零新依赖；不声称支持 SHA-3 / BLAKE2 等或二进制密钥 | 覆盖常见开发场景但明显窄于 FreeFormatter；差距明示；本地零上传相对 DevGlan 的在线计算是优势 |
+| AES 触发与方向 | DevGlan 需先填参数再点 Encrypt / Decrypt，两块面板通过 Send to Decryption 串联；TOL 旧版每次都要重点按钮 | 首次使用必须显式点「加密」或「解密」；之后明文 / 密文、口令或「生成随机口令」变化 200 ms 自动按上次方向重算；当前方向按钮主色高亮；输入 >256 KiB 清空过期结果并暂停，按钮仍可立即运行 | 调试连续修改场景少点多次；首次不擅自默认，避免把密文误当明文加密 |
+| AES 密文 / 明文区分 | DevGlan 分 Encrypt / Decrypt 两个面板与 Output；TOL 旧版两者都叫「AES 结果」 | 结果标题直接写明「加密结果（Base64 密文）」或「解密结果（明文）」；口令错误 / 篡改时自动解密显示「解密失败…」且清掉旧结果；每次加密新随机 nonce，提示说明密文会不同 | 语义更清楚；**没有** 独立双面板、发送到另一侧 / Download / 输出 Hex |
+| AES 结果接手 | DevGlan 提供 Copy / Download / Clear / Send to Decryption；TOL 旧版只有整段复制 | 结果卡上移到按钮之前；保留「复制结果」并新增「用作输入」：回填为输入、清空结果 / 错误、复位当前方向，避免自动把刚解出的明文又当密文解密；之后点「解密」可完成加密→解密往返 | 往返验证路径更顺；**没有** Download / 上传文件 / 加密后自动切到解密 |
+| 安全默认与边界 | DevGlan 暴露 AES-128/192/256、ECB/CBC/CTR/GCM、IV / 认证标签长度 / 密钥编码，并警告弱口令与 PBKDF2；TOL 固定 AES-256-GCM + 随机 12 字节 nonce | 不增加不安全的 ECB 或自定义 IV 旋钮，避免错误示范；但仍使用单次 SHA-256(pass) 快速派生，**不是** PBKDF2 / Argon2 等抗暴力破解 KDF，弱口令风险仍在，明确记录 | 「安全默认 + 少旋钮」是有意取舍；KDF 强度仍落后于 DevGlan 的 PBKDF2 指引，不宣称达到密码存储级安全 |
+| 隐私 / 历史 | DevGlan HMAC 页面明确在线 Generate / Verify 会把输入发送到服务器；FreeFormatter 声明浏览器内处理 | TOL 全部在本地 / WASM 内完成，无上传；HMAC 与 AES 输入不写历史，避免密钥 / 明文进入历史摘要；`openWith("crypto", text)` 清空旧密钥与旧结果，避免用陈旧密钥悄悄签名 | 隐私优于明确上传的在线工具；不提供云保存 / 分享（有意取舍）；历史不可回看加密内容 |
+
+**有意不做 / 已知差距**：HMAC 校验已有 MAC（Hex / Base64 输入、常数时间比较）、Hex / Base64 二进制密钥、Hex 大写输出、SHA-224/384、SHA-3 / Keccak / RIPEMD / BLAKE2 等算法、文件消息与下载；AES-128 / AES-192、CBC / CTR / ECB、自定义 IV / nonce 输入、密钥 Hex / Base64 编码、Hex 密文输出、认证标签长度可配、文件上传 / 下载 / 流式处理；PBKDF2 / Argon2 等抗暴力派生（当前仅 SHA-256(pass) 快速派生）；AES 首次自动默认方向（有意要求先选）；加密 / 解密独立双面板；把结果自动送入另一方向（改由「用作输入」+ 手动选方向，避免错用）；保存 / 分享 / 自动恢复草稿。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 HMAC 结构化信号 `cryptoHmacHex / cryptoHmacB64 / cryptoHmacErr / cryptoHmacPaused`、AES `cryptoAesMode / cryptoAesPaused` 与 `cryptoHmacAutoGen / cryptoAesAutoGen`；`openWith("crypto", text)` 改为 `openWithCrypto`，清旧密钥 / 结果 / 错误 / 暂停后写入消息。
+- `ui/crypto.go`：`scheduleHMAC` 160 ms 防抖、`scheduleAES` 200 ms 防抖，自动回调在 `suppressHis` 下运行（两者本就不写历史）；消息 / AES 输入 >256 KiB 清空对应输出与错误并置暂停；`runHMAC / runAES` 为显式入口，取消待执行定时；`runHMACNow` 生成 hex / b64 / 兼容拼接文本；`runAESNow` 根据上次方向调用 `cryptox.EncryptGCM / DecryptGCM`，错误时清输出；`clearHMAC / clearAES / applyAESResult` 复位状态；AES 生成随机口令后调用 `scheduleAES()`。
+- 视图：HMAC 卡的结果由 `hmacResultCard` 动态构建（HEX / Base64 各带复制 + 复制全部）；AES 卡在输入与提示后先放 `errorAlert`、`aesResultCard`，再放动态方向按钮（当前模式 `ant.Primary()`）与清空；结果标题由 `cryptoAesMode` 选 key，结果卡中提供复制结果与「用作输入」。`internal/i18n/catalog_v19.go` 新增中英文 HMAC / AES 实时提示、暂停标题 / 说明、分区与结果标题、复制按钮、重新计算、用作输入文案。
+
+**验收证据**：
+
+- `ui/crypto_ux_test.go`：`TestHMACAutoPartsDebounceAndPause` 校验 RFC 4231 向量与 HEX / Base64 分区文本、消息变化自动重算、自动不写历史、>256 KiB 暂停清结果、暂停时显式重算可用、缩小恢复、清空取消待执行并复位、空密钥不报错；`TestAESAutoEncryptDecryptPauseAndApply` 校验未选方向不自动默认、显式加密可往返、明文变化自动重加密生成新 nonce 且可解回、口令变化自动使用新口令、显式解密后错误口令自动报错 / 正确口令自动恢复、>256 KiB 暂停清结果、显式按钮可用、用作输入清方向且不自动重复旧方向、加密→回填→解密往返、清空取消并复位；`TestCryptoOpenWithClearsHMACKeyAndResult` 校验 `openWith("crypto", …)` 清旧密钥 / 旧结果并在新密钥下自动重算。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：HMAC RFC 4231 输入即时显示 RFC HEX 与 Base64 分区及复制按钮；AES 加密后显示「加密结果（Base64 密文）」与主色「加密」，修改明文自动生成不同密文且解密回新明文；显式解密显示「解密结果（明文）」、Decrypt 高亮；深色英文标题 / 按钮不截断；390×844 下 HMAC 结果卡与 AES 卡单列无横向溢出。
+- 实际 WASM 浏览器（`?tool=crypto`，1440×1000）：键入密钥 `Jefe` 与消息后自动显示 `5bdcc146…ec3843` 的 HEX 与 Base64；AES 填写口令 `pw` 与明文 `hello TOL` 时未选方向不出结果，点「加密」后显示 `2kjQ…RZg==`；改为 `hello TOL2` 后不点按钮自动变成以 `8giD` 开头的新密文（与旧密文不同）；点「用作输入」后输入变为该密文、结果消失、Encrypt 恢复主按钮；点「解密」得到 `hello TOL2`、Decrypt 高亮；把口令改为 `wrong` 后不点按钮自动显示解密失败并清掉结果；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,717,013 字节（约 6.41 MB）。
