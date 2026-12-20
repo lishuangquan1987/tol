@@ -265,6 +265,8 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - 示例：内置 CN=TOL Sample 的 ECDSA P-256 自签 CA 证书（2024–2124，SAN `tol.local` / `cert.tol.local` / `127.0.0.1` / `dev@tol.local`），一键填入并解析；结果卡片可复制报告，切换语言后重新渲染标签与状态。
 - 验收：单测覆盖示例证书全部字段与指纹、证书链 + 忽略私钥块、空 / 非证书 / 损坏证书报错、有效期状态边界；`ui/cert_test.go` 验证中英文报告标签与状态；桌面端与 Web 手机视口实测解析结果与布局。
 
+**证书解析体验升级（2026-12，见 §4.27）**：PEM 输入变化后 200 ms 自动解析（自动不写历史），>256 KiB 清空过期结果并暂停提示；结果从纯文本报告改为结构化卡片：每张证书独立分区（证书 #N 分隔），有效期状态置顶并用颜色区分（有效绿色 / 已过期红色 alert / 尚未生效黄色 alert）；主题 / 颁发者 / 序列号 / 生效与到期时间 / SAN / 公钥与签名算法 / CA / 自签名 / 指纹逐项展示并可独立复制，底部保留「复制全部文本」；桌面标签定宽同排，手机标签 + 复制在上、值占满下一行；首页识别 `openWith("cert", pem)` 立即解析且不写历史；清空取消自动任务并复位结构化状态。纯文本报告仍作为复制全部文本的数据源并保留旧格式兼容。
+
 **验收汇总**：`gofmt -l .` 为空，`go vet ./...`、`go test ./...`、`mygo vet .` 全绿；六端交叉编译通过；Web wasm gzip 约 6.04 MB（不再设 6 MiB 上限，仍由 `tools/pages` 输出体积）。
 
 ## 4.13 易用性优化：收藏 / 最近使用 / 快捷入口 / 清空 / 主操作快捷键（v0.3.4）
@@ -300,7 +302,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书页原有清空按钮保留。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、命名风格、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -799,3 +801,40 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：HMAC RFC 4231 输入即时显示 RFC HEX 与 Base64 分区及复制按钮；AES 加密后显示「加密结果（Base64 密文）」与主色「加密」，修改明文自动生成不同密文且解密回新明文；显式解密显示「解密结果（明文）」、Decrypt 高亮；深色英文标题 / 按钮不截断；390×844 下 HMAC 结果卡与 AES 卡单列无横向溢出。
 - 实际 WASM 浏览器（`?tool=crypto`，1440×1000）：键入密钥 `Jefe` 与消息后自动显示 `5bdcc146…ec3843` 的 HEX 与 Base64；AES 填写口令 `pw` 与明文 `hello TOL` 时未选方向不出结果，点「加密」后显示 `2kjQ…RZg==`；改为 `hello TOL2` 后不点按钮自动变成以 `8giD` 开头的新密文（与旧密文不同）；点「用作输入」后输入变为该密文、结果消失、Encrypt 恢复主按钮；点「解密」得到 `hello TOL2`、Decrypt 高亮；把口令改为 `wrong` 后不点按钮自动显示解密失败并清掉结果；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,717,013 字节（约 6.41 MB）。
+
+## 4.27 体验对标：证书自动解析、结构化分区与状态前置
+
+**调研日期**：2026-12-20。证书页此前需点「解析证书」才出结果，结果是一整块纯文本报告：有效期状态埋在字段中间，长 SAN / 指纹混在同一段里，无法单独复制某个字段；证书链多张时更难扫读。按 `docs/02` §2.7 核对 SSL Shopper Certificate Decoder、SSLChecker SSL Certificate Decoder 与 CertLogik CSR & Certificate Decoder。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [SSL Shopper — Certificate Decoder](https://www.sslshopper.com/certificate-decoder.html)：把 PEM 证书粘贴到输入框，页面说明「the Certificate Decoder will do the rest」，用于查看证书包含的信息（主题 / 颁发者 / 有效期 / SAN 等由证书决定）；同时推荐本地 `openssl x509 -in certificate.crt -text -noout`。SSL Shopper 工具矩阵还包含 CSR Decoder、Certificate Key Matcher 与 SSL Checker。
+- [SSLChecker — SSL Certificate Decoder](https://www.sslchecker.com/certdecoder)：支持输入 PEM 或上传文件，提供 Clear / Decode 按钮、两个 HTML 展示页，以及证书到期前 30 天的邮件提醒登记；同站有 CSR Decoder、证书 / 私钥匹配与 SSL Checker。
+- [CertLogik — CSR and Certificate Decoder](https://certlogik.com/decoder)：宣称「Decode CSRs, SSL Certificates, and more」，提供 Decode / Load from File，并推荐离线 SslDecoder Desktop / x509dump；同站有 SSL Checker、CT Lookup、Weak Key Check。属于覆盖证书与 CSR 的解码器参照。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 输入即解析 | SSL Shopper 粘贴 PEM 后由解码器展示内容；SSLChecker 需点 Decode；CertLogik 有 Decode / Load from File；TOL 旧版必须点解析 | 粘贴或修改 PEM 证书 / 证书链后 200 ms 自动解析，自动不写历史；>256 KiB 清空过期结果并暂停提示，「解析证书」仍可立即运行；示例与 `openWith("cert", pem)` 立即解析（不写历史）；非法 PEM 自动显示本地化原因 | 少掉 SSLChecker / CertLogik 的一下点击；保留显式按钮与错误说明；不自动记录历史，避免证书 PEM 中的敏感信息进入历史 |
+| 结果结构 | SSL Shopper / SSLChecker 用解码结果展示证书内容（抓取未暴露字段布局，不臆测）；TOL 旧版是一大段纯文本 | 每张证书独立分区（带「证书 #N」分隔），按「主题 / 颁发者 / 序列号 / 生效时间 / 到期时间 / SAN / 公钥算法 / 签名算法 / CA / 自签名 / SHA-1 / SHA-256 指纹」逐项成行；桌面标签定宽与值同排，手机标签 + 复制在上、值占满下一行 | 长指纹、SAN、证书链比旧版纯文本易扫读；字段布局基于 TOL 既有 certx 输出，未声称比标杆字段更全 |
+| 有效期状态 | SSLChecker 提供到期邮件提醒（页面说明 30 天前提醒）；TOL 旧版把状态写在文本中段 | 状态置顶且颜色区分：有效 → 绿色加粗「有效（剩余 N 天）」；已过期 → 红色 alert「已过期（已过期 N 天）」；尚未生效 → 黄色 alert「尚未生效（N 天后生效）」；过期 / 未生效不再埋在字段里 | 状态一眼可见；**没有** 到期邮件 / 通知提醒，也不做可信时间校验 |
+| 逐项复用 | 标杆页面主要提供整段解码结果 / 复制；TOL 旧版整段复制 | 除 CA / 自签名 / 状态外，每个字段行尾有复制图标（tooltip + aria）；底部保留「复制全部文本」，继续输出原有中英文纯文本报告供整段复用 / 兼容 | 复用粒度比旧版细；**没有** 字段级下载 / 导出 JSON / 打印 |
+| 输入方式 / 证书范围 | SSL Shopper 以粘贴 PEM 为主；SSLChecker / CertLogik 支持文件上传；CertLogik 同时支持 CSR 与更多对象 | UI 仅接收 PEM 文本（单张或多张证书链，忽略私钥等非证书块；工具层兼容单张 DER）；不做文件选择、CSR 解码、证书 / 私钥匹配或同站 SSL 检查 | 纯本地粘贴路径轻量；文件上传 / CSR / 匹配器等明确未做 |
+| 隐私 / 离线 | CertLogik 推荐离线桌面 / CLI 工具；SSL Shopper / SSLChecker 为在线页面；TOL 全部本地 | 解析、指纹、格式化与复制全部在本机 / WASM 内完成，无网络请求；`openWith` 与自动解析不写历史，显式点击才记录输入；清空取消自动任务并复位全部结果 | 本地优先，不逊于 CertLogik 的离线替代；不提供在线 CT / 链信任检查 |
+
+**有意不做 / 已知差距**：CSR 解码、证书与私钥 / CSR 匹配、文件上传 / 拖拽、DER 二进制直粘（工具层支持，UI 文本区未优化）、证书链签名验证 / 信任根 / 主机名匹配、Key Usage / Extended Key Usage / Basic Constraints 路径长度、CRL / OCSP / AIA / SCT / CT 查询、证书到期邮件或系统通知提醒、弱密钥检查、证书对比 / 导出 JSON / 下载报告。当前状态与时间依赖 `time.Now()` 与系统本地时间；未做独立可信时间源。上述均为下一阶段可补项，不在本轮伪装已完成。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 `certInfos *mgo.Signal[*[]certx.CertInfo]`（MyGo 信号要求可比较类型，故用切片指针）、`certAutoPaused *mgo.Signal[bool]` 与 `certAutoGen int`；引入 `certx` 仅用于结构化信号类型；`openWith("cert", text)` 改为 `openWithCert`。
+- `ui/cert.go`：`scheduleCert` 200 ms 防抖 + 独立 generation，自动回调在 `suppressHis` 下运行；空输入清结果不报错，>256 KiB 清 `certOut / certErr / certInfos` 并暂停；`runCert(record)` 为显式入口（成功按 `record` 写历史，页面按钮与示例为 true），`runCertNow` 统一调用 `certx.Parse` 并生成旧文本报告 `certOut` 与结构化 `certInfos`；`runCertNow` 在空输入时清结果不报错；`clearCert` / `openWithCert` 复位并在直达时立即按不记历史解析。
+- 结构化卡 `certResultCard`：仅 `certInfos` 非空时构建；多证书用 `ant.Divider(ant.DividerText(...))` 分隔；状态用 `certx.Status` 的 key 渲染绿色加粗 / 红色 `Alert(StatusError)` / 黄色 `Alert(StatusWarning)`；`certDataRow` 桌面为标签 `t.Space(33)` 不收缩 + 值 `Grow(1)` 换行 + 复制图标，手机改为标签与复制按钮一行、值下一行；`certCopyButton` 使用 `common.copy` tooltip 与 `cert.copy_field_aria`；SAN 文本抽出 `certSANText` 并被文本报告与结构化卡共用；`formatCertReport` 保留（`ui/cert_test.go` 既有测试通过），输出不变。
+- `internal/i18n/catalog_v20.go` 新增中英文自动解析提示、暂停标题 / 说明、复制全部文本、字段复制 aria；其余复用既有 `cert.*` 字段 / 状态 / 是 / 否文案。
+
+**验收证据**：
+
+- `ui/cert_ux_test.go`：`TestCertAutoStructuredParsePauseAndErrors` 校验示例自动解析得到 1 张证书与完整纯文本报告、自动不写历史、非法 PEM 错误清结构化结果、空输入清空、>256 KiB 暂停与缩小恢复；`TestCertChainExplicitRecordAndClear` 校验两张证书链显式解析成功并记录一次历史、自动解析替换输入不追加历史、清空取消待执行任务并复位文本 / 结构化 / 错误 / 暂停；`TestCertOpenWithParsesImmediatelyWithoutHistory` 校验 `openWith("cert", sample)` 立即解析且不写历史。既有 `ui/cert_test.go` 的中英文报告与状态格式测试、`certx` 解析 / 状态单测仍通过。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：示例证书结构化显示有效绿色状态、证书 #1 分隔、全部字段与复制按钮；用测试生成的已过期证书显示红色「已过期（已过期 2 天）」；尚未生效证书显示黄色「尚未生效（1 天后生效）」；两张示例链显示「证书 #1」「证书 #2」两个分区；英文深色标签不截断；390×844 下标签 + 复制在上、值下一行，SAN / 指纹自动换行且无横向溢出。
+- 实际 WASM 浏览器（`?tool=cert`，1440×1000）：点「填入示例」立即出结构化结果（有效剩余 35439 天、主题 `CN=TOL Sample,OU=DevTools,O=TOL`、SAN DNS / IP / Email、指纹行）；把输入改为 `hello` 后不点按钮自动显示「未找到证书：请粘贴包含 BEGIN CERTIFICATE 的 PEM 内容」且旧结果消失；再点「填入示例」立即恢复结构化结果；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,728,148 字节（约 6.42 MB）。

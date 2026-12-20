@@ -13,6 +13,11 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/certx"
 )
 
+const (
+	certAutoDelay    = 200 * time.Millisecond
+	certAutoMaxBytes = 256 << 10
+)
+
 func (a *App) certPage() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -26,7 +31,8 @@ func (a *App) certPage() {
 		textArea(a.certIn,
 			ant.Placeholder(tr("cert.placeholder")),
 			ant.TextAreaRows(9),
-			ant.AriaLabel(tr("cert.aria")))
+			ant.AriaLabel(tr("cert.aria")),
+			ant.OnChange(a.scheduleCert))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("cert.parse"), ant.Primary(), ant.OnClick(func() { a.runCert(true) }))
@@ -34,32 +40,213 @@ func (a *App) certPage() {
 				a.certIn.Set(certx.Sample())
 				a.runCert(true)
 			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
-				a.certIn.Set("")
-				a.certOut.Set("")
-				a.certErr.Set("")
-			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCert))
+		})
+		ant.Paragraph(tr("cert.live_hint", certAutoMaxBytes/1024), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if a.certAutoPaused.Get() {
+				ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
+			}
 		})
 
 		a.errorAlert(a.certErr)
-		a.resultCard(tr("cert.result_title"), a.certOut)
+		a.certResultCard(t, tr)
 	})
 }
 
+// scheduleCert 在 PEM 变化后 200 ms 自动解析（不写历史）；>256 KiB 清空过期
+// 结果并暂停提示，显式「解析证书」仍可立即运行。
+func (a *App) scheduleCert() {
+	a.certAutoGen++
+	seq := a.certAutoGen
+	if len(a.certIn.Peek()) > certAutoMaxBytes {
+		a.certOut.Set("")
+		a.certErr.Set("")
+		a.certInfos.Set(nil)
+		a.certAutoPaused.Set(true)
+		return
+	}
+	a.certAutoPaused.Set(false)
+	time.AfterFunc(certAutoDelay, func() {
+		a.postUI(func() {
+			if seq != a.certAutoGen {
+				return
+			}
+			if strings.TrimSpace(a.certIn.Peek()) == "" {
+				a.certOut.Set("")
+				a.certErr.Set("")
+				a.certInfos.Set(nil)
+				return
+			}
+			oldSuppress := a.suppressHis
+			a.suppressHis = true
+			a.runCertNow(false)
+			a.suppressHis = oldSuppress
+		})
+	})
+}
+
+// runCert 是显式入口：取消待执行自动任务并立即解析，成功时记录历史。
 func (a *App) runCert(record bool) {
+	a.certAutoGen++
+	a.runCertNow(record)
+}
+
+func (a *App) runCertNow(record bool) {
+	a.certAutoPaused.Set(false)
 	a.certErr.Set("")
+	if strings.TrimSpace(a.certIn.Peek()) == "" {
+		a.certOut.Set("")
+		a.certInfos.Set(nil)
+		return
+	}
 	infos, err := certx.Parse([]byte(a.certIn.Peek()))
 	if err != nil {
 		a.certOut.Set("")
+		a.certInfos.Set(nil)
 		a.certErr.Set(a.errText(err))
 		return
 	}
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	a.certOut.Set(formatCertReport(infos, time.Now(), tr))
+	a.certInfos.Set(&infos)
 	if record {
 		a.pushHistory("cert", a.certIn.Peek())
 	}
+}
+
+// clearCert 取消待执行自动解析并清空输入 / 文本报告 / 结构化结果 / 错误 / 暂停。
+func (a *App) clearCert() {
+	a.certAutoGen++
+	a.certIn.Set("")
+	a.certOut.Set("")
+	a.certErr.Set("")
+	a.certInfos.Set(nil)
+	a.certAutoPaused.Set(false)
+}
+
+// openWithCert 接收首页 / 外部 PEM：重置旧结果并立即解析（不写历史）。
+func (a *App) openWithCert(text string) {
+	a.certAutoGen++
+	a.certIn.Set(text)
+	a.certOut.Set("")
+	a.certErr.Set("")
+	a.certInfos.Set(nil)
+	a.certAutoPaused.Set(false)
+	if strings.TrimSpace(text) != "" {
+		a.runCertNow(false)
+	}
+}
+
+// certCopyButton 是一行尾部的复制图标（tooltip + aria）。
+func (a *App) certCopyButton(value, label string, tr func(string, ...any) string) {
+	ant.Tooltip(tr("common.copy"), func() {
+		ant.Button("", ant.ButtonIcon(ant.Copy),
+			ant.AriaLabel(tr("cert.copy_field_aria", label)),
+			ant.OnClick(func() { a.copyText(value) }))
+	})
+}
+
+// certDataRow 画一行「标签｜值｜[复制]」；桌面标签定宽与值同排，手机标签 / 复制
+// 在上、值占满下一行，避免长指纹在窄屏被挤成很多行。
+func (a *App) certDataRow(t *mgo.Theme, tr func(string, ...any) string, labelKey, value string, copyable bool) {
+	label := tr(labelKey)
+	if a.isMobile() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+				ant.Paragraph(label, ant.TextStrong())
+				mgo.Box().Style(s.Grow(1))
+				if copyable {
+					a.certCopyButton(value, label, tr)
+				}
+			})
+			ant.Paragraph(value)
+		})
+		return
+	}
+	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
+		mgo.Box().Style(s.Width(t.Space(33)), s.NoShrink(true)).Children(func() {
+			ant.Paragraph(label, ant.TextStrong())
+		})
+		mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			ant.Paragraph(value)
+		})
+		if copyable {
+			a.certCopyButton(value, label, tr)
+		}
+	})
+}
+
+// certResultCard 把每张证书渲染为独立分区：状态置顶（有效绿色 / 过期红色 /
+// 尚未生效黄色），其余字段逐项可复制；多证书链依次分隔；底部复制全部文本。
+func (a *App) certResultCard(t *mgo.Theme, tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		ptr := a.certInfos.Get()
+		if ptr == nil || len(*ptr) == 0 {
+			return
+		}
+		infos := *ptr
+		ant.Card(tr("cert.result_title"), func() {
+			now := time.Now()
+			yesNo := func(v bool) string {
+				if v {
+					return tr("common.yes")
+				}
+				return tr("common.no")
+			}
+			for _, info := range infos {
+				info := info
+				ant.Divider(ant.DividerText(tr("cert.item", info.Index)))
+				statusKey, days := certx.Status(info, now)
+				statusText := tr(statusKey, days)
+				switch statusKey {
+				case "cert.status_expired":
+					ant.Alert(statusText, ant.AlertType(ant.StatusError))
+				case "cert.status_not_yet":
+					ant.Alert(statusText, ant.AlertType(ant.StatusWarning))
+				default:
+					ant.Paragraph(statusText, ant.TextStrong(), ant.TextSuccess())
+				}
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+					a.certDataRow(t, tr, "cert.subject", info.Subject, true)
+					a.certDataRow(t, tr, "cert.issuer", info.Issuer, true)
+					a.certDataRow(t, tr, "cert.serial", info.Serial, true)
+					a.certDataRow(t, tr, "cert.not_before", info.NotBefore.UTC().Format(time.RFC3339), true)
+					a.certDataRow(t, tr, "cert.not_after", info.NotAfter.UTC().Format(time.RFC3339), true)
+					if san := certSANText(info); san != "" {
+						a.certDataRow(t, tr, "cert.san", san, true)
+					} else {
+						a.certDataRow(t, tr, "cert.san", tr("cert.san_none"), false)
+					}
+					a.certDataRow(t, tr, "cert.key", info.KeyType, true)
+					a.certDataRow(t, tr, "cert.sig_alg", info.SigAlg, true)
+					a.certDataRow(t, tr, "cert.is_ca", yesNo(info.IsCA), false)
+					a.certDataRow(t, tr, "cert.self_signed", yesNo(info.SelfSigned), false)
+					a.certDataRow(t, tr, "cert.fingerprint_sha1", info.SHA1, true)
+					a.certDataRow(t, tr, "cert.fingerprint_sha256", info.SHA256, true)
+				})
+			}
+			ant.Button(tr("cert.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.certOut.Peek()) }))
+		})
+	})
+}
+
+func certSANText(info certx.CertInfo) string {
+	san := make([]string, 0, len(info.DNSNames)+len(info.IPAddresses)+len(info.Emails))
+	for _, d := range info.DNSNames {
+		san = append(san, "DNS:"+d)
+	}
+	for _, ip := range info.IPAddresses {
+		san = append(san, "IP:"+ip)
+	}
+	for _, e := range info.Emails {
+		san = append(san, "Email:"+e)
+	}
+	if len(san) == 0 {
+		return ""
+	}
+	return strings.Join(san, ", ")
 }
 
 func formatCertReport(infos []certx.CertInfo, now time.Time, tr func(string, ...any) string) string {
@@ -75,17 +262,7 @@ func formatCertReport(infos []certx.CertInfo, now time.Time, tr func(string, ...
 			return tr("common.no")
 		}
 		statusKey, days := certx.Status(info, now)
-		san := make([]string, 0, len(info.DNSNames)+len(info.IPAddresses)+len(info.Emails))
-		for _, d := range info.DNSNames {
-			san = append(san, "DNS:"+d)
-		}
-		for _, ip := range info.IPAddresses {
-			san = append(san, "IP:"+ip)
-		}
-		for _, e := range info.Emails {
-			san = append(san, "Email:"+e)
-		}
-		sanText := strings.Join(san, ", ")
+		sanText := certSANText(info)
 		if sanText == "" {
 			sanText = tr("cert.san_none")
 		}

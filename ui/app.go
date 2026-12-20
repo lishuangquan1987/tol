@@ -18,6 +18,7 @@ import (
 	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/registry"
 	"github.com/lishuangquan1987/tol/internal/tools/barcodex"
+	"github.com/lishuangquan1987/tol/internal/tools/certx"
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 	"github.com/lishuangquan1987/tol/internal/tools/idgen"
@@ -413,9 +414,11 @@ type App struct {
 	barcodeMsg    *mgo.Signal[string]
 
 	// 证书解析
-	certIn  *mgo.Signal[string]
-	certOut *mgo.Signal[string]
-	certErr *mgo.Signal[string]
+	certIn         *mgo.Signal[string]
+	certOut        *mgo.Signal[string]
+	certErr        *mgo.Signal[string]
+	certInfos      *mgo.Signal[*[]certx.CertInfo]
+	certAutoPaused *mgo.Signal[bool]
 
 	// 文本处理
 	textIn         *mgo.Signal[string]
@@ -468,6 +471,7 @@ type App struct {
 	jwtAutoGen        int
 	cryptoHmacAutoGen int
 	cryptoAesAutoGen  int
+	certAutoGen       int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int
@@ -739,9 +743,11 @@ func NewApp(version string) *App {
 		barcodePNGSig: mgo.NewSignal(0),
 		barcodeMsg:    mgo.NewSignal(""),
 
-		certIn:  mgo.NewSignal(""),
-		certOut: mgo.NewSignal(""),
-		certErr: mgo.NewSignal(""),
+		certIn:         mgo.NewSignal(""),
+		certOut:        mgo.NewSignal(""),
+		certErr:        mgo.NewSignal(""),
+		certInfos:      mgo.NewSignal[*[]certx.CertInfo](nil),
+		certAutoPaused: mgo.NewSignal(false),
 
 		rePattern:    mgo.NewSignal(""),
 		reInput:      mgo.NewSignal(""),
@@ -1305,7 +1311,7 @@ func (a *App) openWith(toolID, text string) {
 	case "barcode":
 		a.barcodeIn.Set(text)
 	case "cert":
-		a.certIn.Set(text)
+		a.openWithCert(text)
 	case "regex":
 		a.reInput.Set(text)
 	case "diff":
