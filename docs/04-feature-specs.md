@@ -306,7 +306,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）；进制转换使用专用 `clearBase` 清空数字 / 文本结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）；颜色转换使用专用 `clearColor` 清空颜色输入 / 文本报告 / 结构化行 / 对比度 / 错误 / 暂停并取消待执行自动换算；Compose ↔ docker run 使用专用 `clearCompose` 清空输入 / 结果 / 错误 / 当前方向 / 暂停并取消待执行自动转换。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）；进制转换使用专用 `clearBase` 清空数字 / 文本结果 / 结构化行 / 错误 / 暂停并取消待执行自动换算（保留输入进制）；颜色转换使用专用 `clearColor` 清空颜色输入 / 文本报告 / 结构化行 / 对比度 / 错误 / 暂停并取消待执行自动换算；Compose ↔ docker run 使用专用 `clearCompose` 清空输入 / 结果 / 错误 / 当前方向 / 暂停并取消待执行自动转换；二维码主区使用专用 `clearQR` 清空输入 / SVG / PNG 缓存 / 错误 / 保存提示 / 暂停并取消待执行自动生成，反向解码区使用 `clearQRDecode` 清空 Base64 / 解码结果 / 错误 / 暂停并取消自动解码。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -1097,3 +1097,39 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：首次打开 `Advance(250ms)` 后自动出现 10 条 JSON 与元信息「10 条 · 中文 · JSON · 种子 42」、不写历史；真实点击「换一批（种子 +1）」后种子 42→43、元信息与输出更新并增加一条历史；真实点击 `CSV` 后经引擎计时器自动变 CSV；数量 `0` 显示中文错误并清旧结果；英文深色下 `Mock data` / `Options` / `Generate` / `New batch (seed +1)` / `Result` / `5 rows · Chinese · JSON · seed 42` / `Copy result` 与提示完整不截断；手机端四个字段纵向堆叠、示例按钮与元信息无溢出。
 - 实际 WASM 浏览器（`?tool=mock`，1440×1000）：打开后不点按钮即显示「10 条 · 中文 · JSON · 种子 42」与 10 条数据；真实点击「换一批（种子 +1）」后输入种子 42→43、元信息变「种子 43」且首行姓名改变；把数量改为 `3` 后 180 ms 自动变「3 条 · 中文 · JSON · 种子 43」；真实点击 `CSV` 后自动变「3 条 · 中文 · CSV · 种子 43」并输出 CSV；把数量改为 `0` 后显示「数量需为 1–1000 的整数」、旧结果与元信息消失；改回 `3` 后自动恢复「3 条 · 中文 · CSV · 种子 43」；390×844 视口 `scrollWidth=390` 无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,773,021 字节（约 6.46 MB）。
+
+## 4.35 体验对标：二维码自动生成带色预览、模板实时填入、保存 SVG 与解码回填
+
+**调研日期**：2026-12-20。二维码页此前：主内容 / 纠错级别 / 前景背景色 / Logo 变化不会自动更新结果，必须点「生成 SVG」或选图；预览在生成前只是未着色的 `ant.QRCode`，选好颜色后预览也不体现；模板类型与字段变化后要手动点「填入二维码内容」；Logo 清空后预览退回未着色版；批量导出只按默认黑白，不沿用当前配色；SVG 源码只能复制，不能保存为文件；反向解码粘贴 Base64 后必须点按钮，结果不能一键回填继续生成，且没有清空按钮。按 `docs/02` §2.7 核对草料二维码、QRCode Monkey 与 QR Code Generator。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [草料二维码](https://cli.im/)：首页提供文本 / 网址 / 文件 / 图片 / 音视频 / 表单 / 批量生码 / 更多工具入口，以及 200+ 模板、美化、标签制作与解码；免费版长期可用、生码与扫码次数不限，付费版含去标识 / 品牌展示 / 权限 / 数据能力；定位是活码管理与业务平台（内容可更新、扫码数据、表单、巡检等）。
+- [QRCode Monkey](https://www.qrcode-monkey.com/)：100% free QR generator；内容类型含 URL / Text / Email / Phone / SMS / vCard / MeCard / Location / WiFi / Event / Bitcoin 等；Set Colors 支持单色 / 渐变 / 自定义 Eye 色；Logo 支持 png / jpg / gif / svg、最大 2 MB、可选择移除 Logo 背景；Customize Design 含 Body / Eye Frame / Eye Ball 形状与高低质量；页面提示颜色对比度不足并警告；提供 QR Code API。抓取文本未列出实时自动刷新细节，不据此断言。
+- [QR Code Generator](https://www.qr-code-generator.com/)：强调免费创建自定义二维码、登录 / 注册、扫码数据与营销应用场景；核心是云端营销码 / 数据服务，具体导出与编辑选项未从抓取文本逐项确认，仅作为在线商业化标杆对照。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核对） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 实时预览 / 修改即生效 | 草料强调内容改动实时生效（活码）；QRCode Monkey 以富样式生成器呈现（颜色 / Logo / 形状）；TOL 旧版改内容或参数后仍要手动生成 | 内容、纠错级别 L/M/Q/H、前景 / 背景色变化后 200 ms 自动生成带配色 SVG 与 PNG 并刷新实时预览；首次未生成前仍即时显示轻量 `ant.QRCode` 预览；自动不写历史；生成期间错误（如非法颜色）显示预览错误占位而不再展示误导性的未着色码 | 即时性对齐标杆并补上本地实时带色预览；**没有** 渐变、Eye / Body 自定义形状与颜色 |
+| 模板化生成 | 草料 200+ 场景模板（含业务 / 表单 / 巡检等）；QRCode Monkey 十余种内容类型表单（URL / Text / Email / Phone / SMS / vCard / MeCard / Location / WiFi / Event / Bitcoin）并按类型切换字段；TOL 旧版 8 类模板但要手动点填入 | 模板类型切换或字段变化后 200 ms 自动生成并填入二维码内容（不写历史）；必填字段为空时跳过且不覆盖旧内容（不会因切换类型立即报错或清掉主输入）；「填入二维码内容」保留为显式立即重填并写历史；模板卡增加说明 | 表单化体验更顺；模板类型仍为 8 类（文本 / 网址 / WiFi / vCard / 短信 / 地理位置 / 邮件 / 电话），**没有** 草料的业务模板与活码，也少于 QRCode Monkey 的内容类型 |
+| 样式与导出 | QRCode Monkey 支持 Logo（2 MB 上限）、前景 / 背景 / Eye 配色、渐变与形状；草料支持美化与标签；TOL 旧版可上传 / 剪贴板 Logo、黑 / 白 / 自定义前景背景、PNG 保存与多行 ZIP，但无 SVG 保存，批量未复用配色 | 新增「保存 SVG」（`tol-qr.svg`，桌面保存 / Web 下载，有成功提示）；Logo 选择 / 剪贴板 / 清除后自动重生成（不写历史）；`qrx.BatchZIPStyled` 使批量 ZIP 逐张沿用当前纠错级别、前景 / 背景色与 Logo；保留 500 条上限、PNG / SVG 源码复制 | 常用导出补齐；**没有** 渐变、自定义 Eye / Body 形状、Logo 背景移除 / 图库、2 MB 上限提示、更多图片格式、PDF / 印刷标签 |
+| 反向解码与闭环 | 草料提供「解码」入口；QRCode Monkey / QR Code Generator 以生成 / 营销为主；TOL 旧版可粘贴 Base64 / data URI、选文件或剪贴板解码，但需点按钮且结果只能复制 | 粘贴 Base64 / data URI 后 200 ms 自动解码（不写历史）；输入 >256 KiB 清空过期结果并暂停、提示仍可手动解码；解码结果卡提供「复制结果」与「用于生成二维码」：回填主输入并立即重新生成带当前样式 SVG / PNG（不写历史），形成扫图 → 编辑 → 再生成闭环；解码区新增清空按钮取消待执行任务并复位；文件 / 剪贴板 / 显式按钮仍写历史 | 本地闭环优于纯生成或纯解码工具；沿用既有容错解码器；**没有** 打开链接 / 识别 WiFi 等语义解析，也没有相机 / 拖拽图片入口（沿用文件 / 剪贴板 / Base64） |
+| 隐私 / 批量 | 草料 / QRCode Generator 为云端服务（登录 / 扫码数据 / 付费）；QRCode Monkey 在线免费并带 API；TOL 旧版本地但需手动 | 生成、样式、批量 ZIP、解码全部本地 WASM / 桌面完成，无上传与账号；自动运行不写历史（输入可能含 WiFi 密码）；批量沿用样式，仍限制 500 条；保留 4 级纠错、中英与亮暗模式 | 本地隐私 + 无账号是明确优势；不声称具备云端统计 / 活码 / API / 模板库 |
+
+**有意不做 / 已知差距**：渐变、自定义 Eye Frame / Eye Ball / Body 形状、独立 Eye 颜色、Logo 背景移除与图库、Logo 2 MB / 图片格式限制提示、PDF / 印刷标签 / 美化模板库；草料式活码、扫码统计、表单、批量模板与业务场景；QRCode Monkey 的 Facebook / Twitter / YouTube / Event / Bitcoin / MeCard / 多语言等模板；打开链接 / 保存联系人等解码语义动作、相机扫码与拖拽上传；超过 500 条批量导出、文件压缩包内 SVG / 多格式；在线 API 与云端保存。
+
+**实现与边界**：
+
+- `internal/tools/qrx/extra.go`：新增 `BatchZIPStyled(contents, level, size, logo, dark, light)`，与 `BatchZIP` 共用 `batchZIP` 编码循环；逐张调用 `EncodePNGStyled`，使批量与页面实时预览配色一致。`batch_style_test.go` 校验 ZIP 内两张 PNG 背景为绿色、含红色模块、非法颜色与空批次报错。
+- `ui/app.go`：新增 `qrAutoPaused`、`qrDecAutoPaused *mgo.Signal[bool]`、`qrAutoGen`、`qrDecAutoGen`；语言切换刷新二维码改用 `qrAutoGen++` + `runQRNow(false)`，不写历史。
+- `ui/qr.go`：主输入 / 级别 Segmented / 前景背景输入挂 `OnChange(scheduleQR)`；`runQR` 显式为 `runQRNow(true)`，`runQRNow(record)` 集中处理空输入清空、颜色规范化、SVGColor + EncodePNGStyled、错误清空旧 SVG / PNG 与成功写历史；`scheduleQR` 200 ms 防抖 + generation，>256 KiB 清空 SVG / PNG / 错误 / 保存提示并暂停，窗口内用 `currentUIContext().After`、单测回退 `postUI + time.AfterFunc`；`fillQRSample` / Logo 选择 / 清除 / `saveQRPNG` 缺失时均用 `runQRNow(false)`，不写历史；`clearQR` 复位全部主区状态；新增 `saveQRSVG`；`runQRBatch` 先校验规范化颜色并调用 `BatchZIPStyled`；模板部分抽取 `qrTemplateKind` / `qrTemplateData`，类型 `Select` 与字段 `TextInput` / 隐藏 `Checkbox` 挂 `scheduleQRTemplate`（空必填跳过，成功填入 + `runQRNow(false)`，非空错误清旧结果），`applyQRTemplate` 显式写历史；解码区 `scheduleQRDecode` 200 ms 自动识别 Base64 / data URI（>256 KiB 暂停）、`qrDecodeTextData` 抽取解析、`decodeQRBytes(data, record)` 区分自动 / 显式写历史、`decodeQRFromFile` / `Clip` 取消待执行自动任务、`clearQRDecode` 复位、`qrDecodeResultCard` 提供复制与「用于生成二维码」，`useQRDecodedAsInput` 回填并 `runQRNow(false)`。
+- `internal/i18n/catalog_v28.go`：更新 `qr.desc` / `qr.batch_hint` / `qr.decode_desc`，新增自动提示、暂停标题 / 说明、预览错误占位、保存 SVG、模板自动提示、解码暂停与「用于生成二维码」中英文文案。QR 下载文件名改为 `tol-qr.svg` / `tol-qr.png`，避免与 i18n key 扫描冲突。
+
+**验收证据**：
+
+- `ui/qr_ux_test.go`：`TestQRAutoStyledPreviewHistoryPauseAndErrors` 校验 URL 自动生成带默认配色 SVG + PNG 且不写历史；级别改 H 后 SVG / PNG 均变化、不写历史；前景 `#112233` / 背景 `#fafafa` 自动写入 SVG；非法颜色报「颜色格式无效」并清 SVG / PNG、恢复合法色自动恢复；显式生成写一次历史、后续自动不追加；>256 KiB 暂停并清旧结果、缩小自动恢复；空输入清结果不报错；清空取消待执行任务并复位。`TestQRTemplateDecodeAutoAndReuse` 校验 WiFi 模板选择 + SSID / 密码（含 `;` 转义）/ 隐藏网络字段自动填入并生成且不写历史；切换 Geo 但字段为空时不报错、不覆盖旧内容；Geo 两字段完成自动得到 `geo:39.9,116.4?q=39.9,116.4`；显式模板填入写一次历史；把生成的 PNG Base64 自动解码回同一内容且不写历史、显式解码写历史、非法 Base64 报错清结果、恢复后自动解码不写历史；>256 KiB Base64 暂停与恢复；用于生成二维码回填主输入并立即生成 SVG / PNG 且不写历史；解码区清空复位。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：首屏提示、保存 SVG、保存 PNG、预览空状态；点击「填入示例」立即出带色 PNG、不写历史；清空后真实 `Focus + Type` 键入 URL、`Advance(300ms)` 自动生成并显示 SVG 源码；级别 / 配色变化自动刷新（`#112233` / `#fafafa` 预览可见）；英文深色 `QR Code` / `Foreground` / `Background` / `Save SVG` / `Save PNG` / `Load sample` / `Clear` 完整；模板 WiFi 字段自动填入并生成；Base64 自动解码得到 `WIFI:T:WPA;S:Office WiFi;P:s3cret\;pass;;`，结果卡显示「用于生成二维码」；点击后回填主输入并立即重新生成（不写历史）；手机端主区与带 Logo / 导出按钮无溢出。
+- 实际 WASM 浏览器（`?tool=qr`，1440×1000）：点击「填入示例」立即出带色 PNG；把内容改为 `https://example.com/live` 后不点按钮自动刷新预览；点 H、改前景 `#112233`、背景 `#fafafa` 后自动生成带色预览；模板选 WiFi 并填 SSID / 密码后 SVG 源码与内容自动增长（未点「填入二维码内容」）；把生成的 PNG Base64 6364 字符粘贴到解码框，不点「解码图片」自动解出完整 `WIFI:T:WPA;S:Office WiFi;P:s3cret\;pass;;`；点「用于生成二维码」后滚动回顶部，主输入已回填该 WiFi 内容并立即按当前 H / 配色重生成预览（不写历史）；点「保存 SVG」出现「已保存：tol-qr.svg（Web 端会触发浏览器下载）」提示；390×844 视口 `scrollWidth=390`。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,781,760 字节（约 6.47 MB）。

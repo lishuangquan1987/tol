@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
@@ -16,6 +17,12 @@ import (
 
 var qrTplKinds = []string{"text", "url", "wifi", "vcard", "sms", "geo", "email", "tel"}
 var qrTplLabelKeys = []string{"qr.tpl.text", "qr.tpl.url", "qr.tpl.wifi", "qr.tpl.vcard", "qr.tpl.sms", "qr.tpl.geo", "qr.tpl.email", "qr.tpl.tel"}
+
+const (
+	qrAutoDelay       = 200 * time.Millisecond
+	qrAutoMaxBytes    = 256 << 10
+	qrDecAutoMaxBytes = 256 << 10
+)
 
 func (a *App) qrPage() {
 	c := mgo.Current()
@@ -30,14 +37,21 @@ func (a *App) qrPage() {
 		textArea(a.qrIn,
 			ant.Placeholder(tr("qr.placeholder")),
 			ant.TextAreaRows(3),
-			ant.AriaLabel(tr("qr.aria")))
+			ant.AriaLabel(tr("qr.aria")),
+			ant.OnChange(a.scheduleQR))
 
 		ant.Paragraph(tr("qr.batch_hint"), ant.TextSecondary())
+		ant.Paragraph(tr("qr.live_hint", qrAutoMaxBytes/1024), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if a.qrAutoPaused.Get() {
+				ant.Alert(tr("qr.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.live_paused_desc", qrAutoMaxBytes/1024)))
+			}
+		})
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Paragraph(tr("qr.level"), ant.TextStrong())
 			mgo.Dynamic(func() {
-				ant.Segmented(a.qrLevel, qrx.Levels)
+				ant.Segmented(a.qrLevel, qrx.Levels, ant.OnChange(a.scheduleQR))
 			})
 		})
 		colorField := func(labelKey string, sig *mgo.Signal[string], fallback string) {
@@ -59,7 +73,7 @@ func (a *App) qrPage() {
 						mgo.Box().Style(s.Width(t.Space(5)), s.Height(t.Space(5)), s.Background(c), s.BorderWidth(1), s.BorderColor(border), s.Radius(4))
 					})
 					mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-						ant.TextInput(sig, ant.AriaLabel(tr(labelKey)), ant.Placeholder(fallback))
+						ant.TextInput(sig, ant.AriaLabel(tr(labelKey)), ant.Placeholder(fallback), ant.OnChange(a.scheduleQR))
 					})
 				})
 			})
@@ -69,18 +83,10 @@ func (a *App) qrPage() {
 			colorField("qr.light", a.qrLight, "#ffffff")
 		})
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.qrIn.Set(tr("qr.sample")) }))
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillQRSample))
 			ant.Button(tr("qr.generate"), ant.Primary(), ant.OnClick(a.runQR))
 			ant.Button(tr("qr.batch_zip"), ant.OnClick(a.runQRBatch))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
-				a.qrIn.Set("")
-				a.qrOut.Set("")
-				a.qrErr.Set("")
-				a.qrPNGErr.Set("")
-				a.qrPNG = nil
-				a.qrPNGFor = ""
-				a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
-			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearQR))
 		})
 
 		a.errorAlert(a.qrErr)
@@ -88,10 +94,20 @@ func (a *App) qrPage() {
 		previewCard := func() {
 			mgo.Dynamic(func() {
 				text := a.qrIn.Get()
+				_ = a.qrAutoPaused.Get()
+				errText := a.qrErr.Get()
 				_ = a.qrPNGSig.Get()
 				ant.Card(tr("qr.preview_title"), func() {
 					if strings.TrimSpace(text) == "" {
 						ant.Paragraph(tr("qr.empty"), ant.TextSecondary())
+						return
+					}
+					if a.qrAutoPaused.Get() {
+						ant.Paragraph(tr("qr.live_paused_title"), ant.TextSecondary())
+						return
+					}
+					if errText != "" {
+						ant.Paragraph(tr("qr.preview_error"), ant.TextSecondary())
 						return
 					}
 					if len(a.qrPNG) > 0 && a.qrPNGFor == strings.TrimSpace(text) {
@@ -114,9 +130,14 @@ func (a *App) qrPage() {
 						a.qrPNG = nil
 						a.qrPNGFor = ""
 						a.qrPNGErr.Set("")
+						a.qrAutoGen++
 						a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+						if strings.TrimSpace(a.qrIn.Peek()) != "" {
+							a.runQRNow(false)
+						}
 					}))
 					ant.Button(tr("qr.save_png"), ant.OnClick(a.saveQRPNG))
+					ant.Button(tr("qr.save_svg"), ant.OnClick(a.saveQRSVG))
 				})
 				mgo.Dynamic(func() {
 					if name := a.qrSave.Get(); name != "" {
@@ -150,13 +171,14 @@ func (a *App) qrPage() {
 
 		// 模板生成
 		ant.Card(tr("qr.template_title"), func() {
+			ant.Paragraph(tr("qr.template_hint"), ant.TextSecondary())
 			kindSelect := func() {
 				mgo.Dynamic(func() {
 					items := make([]ant.SelectItem[string], 0, len(qrTplKinds))
 					for i, k := range qrTplKinds {
 						items = append(items, ant.SelectItem[string]{Label: tr(qrTplLabelKeys[i]), Value: k})
 					}
-					ant.SelectOf[string](a.qrTplName, items, ant.AriaLabel(tr("qr.template_kind"))).Style(s.Width(s.Fill))
+					ant.SelectOf[string](a.qrTplName, items, ant.AriaLabel(tr("qr.template_kind")), ant.OnChange(a.scheduleQRTemplate)).Style(s.Width(s.Fill))
 				})
 			}
 			if a.isMobile() {
@@ -181,18 +203,25 @@ func (a *App) qrPage() {
 
 		// 反向解码
 		ant.Card(tr("qr.decode_title"), func() {
-			ant.Paragraph(tr("qr.decode_desc"), ant.TextSecondary())
+			ant.Paragraph(tr("qr.decode_desc", qrDecAutoMaxBytes/1024), ant.TextSecondary())
 			textArea(a.qrDecB64,
 				ant.Placeholder(tr("qr.decode_placeholder")),
 				ant.TextAreaRows(3),
-				ant.AriaLabel(tr("qr.decode_placeholder")))
+				ant.AriaLabel(tr("qr.decode_placeholder")),
+				ant.OnChange(a.scheduleQRDecode))
+			mgo.Dynamic(func() {
+				if a.qrDecAutoPaused.Get() {
+					ant.Alert(tr("qr.decode_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.decode_paused_desc", qrDecAutoMaxBytes/1024)))
+				}
+			})
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("qr.decode_btn"), ant.Primary(), ant.OnClick(a.decodeQRFromText))
 				ant.Button(tr("qr.decode_pick"), ant.OnClick(a.decodeQRFromFile))
 				ant.Button(tr("qr.decode_clip"), ant.OnClick(a.decodeQRFromClip))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearQRDecode))
 			})
 			a.errorAlert(a.qrDecErr)
-			a.resultCard(tr("qr.decode_result"), a.qrDecOut)
+			a.qrDecodeResultCard(t, tr)
 		})
 	})
 }
@@ -217,37 +246,50 @@ func normalizeQRColor(v, fallback string) (string, bool) {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B), true
 }
 
+// runQR 是显式入口：取消耗时自动任务并立即生成，成功后写一次历史。
 func (a *App) runQR() {
+	a.qrAutoGen++
+	a.qrAutoPaused.Set(false)
+	a.runQRNow(true)
+}
+
+// runQRNow 生成带颜色 / Logo 的 SVG 与 PNG 并刷新预览；record 仅由显式按钮 /
+// 模板立即应用传入，自动刷新不写历史。
+func (a *App) runQRNow(record bool) {
 	content := a.qrIn.Peek()
 	level := a.qrLevelName()
 	a.qrErr.Set("")
 	a.qrPNGErr.Set("")
 	a.qrSave.Set("")
+	clearPreview := func() {
+		a.qrPNG = nil
+		a.qrPNGFor = ""
+		a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+	}
+	if strings.TrimSpace(content) == "" {
+		a.qrOut.Set("")
+		clearPreview()
+		return
+	}
 	dark, ok := normalizeQRColor(a.qrDark.Peek(), "#000000")
 	if !ok {
 		a.qrErr.Set(a.t("err.qr.color", a.qrDark.Peek()))
 		a.qrOut.Set("")
-		a.qrPNG = nil
-		a.qrPNGFor = ""
-		a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+		clearPreview()
 		return
 	}
 	light, ok := normalizeQRColor(a.qrLight.Peek(), "#ffffff")
 	if !ok {
 		a.qrErr.Set(a.t("err.qr.color", a.qrLight.Peek()))
 		a.qrOut.Set("")
-		a.qrPNG = nil
-		a.qrPNGFor = ""
-		a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+		clearPreview()
 		return
 	}
 	svg, err := qrx.SVGColor(strings.TrimSpace(content), level, dark, light)
 	if err != nil {
 		a.qrErr.Set(a.errText(err))
 		a.qrOut.Set("")
-		a.qrPNG = nil
-		a.qrPNGFor = ""
-		a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+		clearPreview()
 		return
 	}
 	a.qrOut.Set(svg)
@@ -261,13 +303,101 @@ func (a *App) runQR() {
 		a.qrPNGFor = strings.TrimSpace(content)
 	}
 	a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
-	a.pushHistory("qr", content)
+	if record {
+		a.pushHistory("qr", content)
+	}
+}
+
+// scheduleQR 在内容 / 纠错级别 / 配色变化后 200 ms 自动生成（不写历史）；>256 KiB
+// 清空过期结果并暂停自动生成。窗口上下文用 MyGo 引擎计时器，单测回退 timer。
+func (a *App) scheduleQR() {
+	a.qrAutoGen++
+	seq := a.qrAutoGen
+	if len(a.qrIn.Peek()) > qrAutoMaxBytes {
+		a.qrOut.Set("")
+		a.qrErr.Set("")
+		a.qrPNGErr.Set("")
+		a.qrSave.Set("")
+		a.qrPNG = nil
+		a.qrPNGFor = ""
+		a.qrAutoPaused.Set(true)
+		a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+		return
+	}
+	a.qrAutoPaused.Set(false)
+	run := func() {
+		if seq != a.qrAutoGen {
+			return
+		}
+		a.runQRNow(false)
+	}
+	if ctx := currentUIContext(); ctx != nil {
+		ctx.After(qrAutoDelay, run)
+		return
+	}
+	time.AfterFunc(qrAutoDelay, func() { a.postUI(run) })
+}
+
+// fillQRSample 填入示例并立即生成预览（不写历史）。
+func (a *App) fillQRSample() {
+	a.qrAutoGen++
+	a.qrAutoPaused.Set(false)
+	a.qrIn.Set(a.t("qr.sample"))
+	a.runQRNow(false)
+}
+
+// clearQR 取消待执行自动生成并清空输入 / SVG / PNG / 错误 / 保存提示 / 暂停。
+func (a *App) clearQR() {
+	a.qrAutoGen++
+	a.qrIn.Set("")
+	a.qrOut.Set("")
+	a.qrErr.Set("")
+	a.qrPNGErr.Set("")
+	a.qrSave.Set("")
+	a.qrAutoPaused.Set(false)
+	a.qrPNG = nil
+	a.qrPNGFor = ""
+	a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+}
+
+// saveQRSVG 将当前带配色的 SVG 源码保存为 .svg（Web 端触发下载）。
+func (a *App) saveQRSVG() {
+	if strings.TrimSpace(a.qrIn.Peek()) == "" {
+		a.qrErr.Set(a.t("err.qr.empty"))
+		return
+	}
+	if a.qrOut.Peek() == "" {
+		a.runQRNow(false)
+	}
+	if a.qrOut.Peek() == "" {
+		return
+	}
+	a.qrErr.Set("")
+	a.qrSave.Set("")
+	saved, err := platform.SaveFile(a.t("qr.save_svg"), "tol-qr.svg", []byte(a.qrOut.Peek()))
+	if err != nil {
+		a.qrErr.Set(a.errText(err))
+		return
+	}
+	if saved != "" {
+		a.qrSave.Set(saved)
+	}
 }
 
 func (a *App) runQRBatch() {
 	a.qrSave.Set("")
+	dark, ok := normalizeQRColor(a.qrDark.Peek(), "#000000")
+	if !ok {
+		a.qrErr.Set(a.t("err.qr.color", a.qrDark.Peek()))
+		return
+	}
+	light, ok := normalizeQRColor(a.qrLight.Peek(), "#ffffff")
+	if !ok {
+		a.qrErr.Set(a.t("err.qr.color", a.qrLight.Peek()))
+		return
+	}
 	lines := strings.Split(a.qrIn.Peek(), "\n")
-	data, err := qrx.BatchZIP(lines, a.qrLevelName(), 480, a.qrLogo)
+	data, err := qrx.BatchZIPStyled(lines, a.qrLevelName(), 480, a.qrLogo, dark, light)
 	if err != nil {
 		a.qrErr.Set(a.errText(err))
 		return
@@ -293,7 +423,9 @@ func (a *App) pickQRLogoFile() {
 			return
 		}
 		a.qrLogo = data
-		a.runQR()
+		a.qrAutoGen++
+		a.qrAutoPaused.Set(false)
+		a.runQRNow(false)
 	})
 }
 
@@ -308,7 +440,9 @@ func (a *App) pickQRLogoClip() {
 			return
 		}
 		a.qrLogo = data
-		a.runQR()
+		a.qrAutoGen++
+		a.qrAutoPaused.Set(false)
+		a.runQRNow(false)
 	})
 }
 
@@ -318,14 +452,14 @@ func (a *App) saveQRPNG() {
 		return
 	}
 	if len(a.qrPNG) == 0 {
-		a.runQR()
+		a.runQRNow(false)
 	}
 	if len(a.qrPNG) == 0 {
 		return
 	}
 	a.qrErr.Set("")
 	a.qrSave.Set("")
-	saved, err := platform.SaveFile(a.t("qr.save_png"), "qr.png", a.qrPNG)
+	saved, err := platform.SaveFile(a.t("qr.save_png"), "tol-qr.png", a.qrPNG)
 	if err != nil {
 		a.qrErr.Set(a.errText(err))
 		return
@@ -335,38 +469,77 @@ func (a *App) saveQRPNG() {
 	}
 }
 
-func (a *App) applyQRTemplate() {
-	idx := -1
-	for i, k := range qrTplKinds {
+func (a *App) qrTemplateKind() string {
+	for _, k := range qrTplKinds {
 		if k == a.qrTplName.Peek() {
-			idx = i
+			return k
 		}
 	}
-	kind := "text"
-	if idx >= 0 {
-		kind = qrTplKinds[idx]
-	}
-	f := qrx.TemplateFields{
+	return "text"
+}
+
+func (a *App) qrTemplateData() qrx.TemplateFields {
+	return qrx.TemplateFields{
 		SSID: a.qrSSID.Peek(), Password: a.qrPass.Peek(), Auth: a.qrAuth.Peek(), Hidden: a.qrHidden.Peek(),
 		Name: a.qrName.Peek(), Org: a.qrOrg.Peek(), Title: a.qrTitle.Peek(), Phone: a.qrPhone.Peek(),
 		Email: a.qrEmail.Peek(), Address: a.qrAddr.Peek(), URL: a.qrURL.Peek(), Note: a.qrNote.Peek(),
 		Number: a.qrNumber.Peek(), Message: a.qrMsg.Peek(), Lat: a.qrLat.Peek(), Lng: a.qrLng.Peek(),
 	}
-	content, err := qrx.Template(kind, f)
+}
+
+// applyQRTemplate 是显式「填入二维码内容」：立即填入并生成，成功写一次历史。
+func (a *App) applyQRTemplate() {
+	content, err := qrx.Template(a.qrTemplateKind(), a.qrTemplateData())
 	if err != nil {
 		a.qrErr.Set(a.errText(err))
 		return
 	}
+	a.qrAutoGen++
+	a.qrAutoPaused.Set(false)
 	a.qrErr.Set("")
 	a.qrIn.Set(content)
-	a.runQR()
+	a.runQRNow(true)
+}
+
+// scheduleQRTemplate 在模板类型 / 字段变化后 200 ms 自动生成并填入二维码内容
+// （不写历史）；必填字段为空时跳过，避免把不完整模板误报为错误或覆盖旧内容。
+func (a *App) scheduleQRTemplate() {
+	a.qrAutoGen++
+	seq := a.qrAutoGen
+	run := func() {
+		if seq != a.qrAutoGen {
+			return
+		}
+		content, err := qrx.Template(a.qrTemplateKind(), a.qrTemplateData())
+		if err != nil {
+			if a.errText(err) == a.t("err.qr.empty") {
+				a.qrErr.Set("")
+				return
+			}
+			a.qrErr.Set(a.errText(err))
+			a.qrOut.Set("")
+			a.qrPNG = nil
+			a.qrPNGFor = ""
+			a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+			return
+		}
+		a.qrAutoPaused.Set(false)
+		a.qrErr.Set("")
+		a.qrIn.Set(content)
+		a.runQRNow(false)
+	}
+	if ctx := currentUIContext(); ctx != nil {
+		ctx.After(qrAutoDelay, run)
+		return
+	}
+	time.AfterFunc(qrAutoDelay, func() { a.postUI(run) })
 }
 
 func (a *App) qrTemplateFields(kind string, tr func(string, ...any) string, t *mgo.Theme) {
 	textField := func(label string, sig *mgo.Signal[string]) {
 		mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(18)), s.Gap(t.Space(1))).Children(func() {
 			ant.Paragraph(label, ant.TextStrong())
-			ant.TextInput(sig, ant.AriaLabel(label))
+			ant.TextInput(sig, ant.AriaLabel(label), ant.OnChange(a.scheduleQRTemplate))
 		})
 	}
 	row := func(fn func()) {
@@ -381,7 +554,7 @@ func (a *App) qrTemplateFields(kind string, tr func(string, ...any) string, t *m
 			textField(tr("qr.f.password"), a.qrPass)
 			textField(tr("qr.f.auth"), a.qrAuth)
 			mgo.Column().Style(s.Gap(t.Space(1))).Children(func() {
-				ant.Checkbox(a.qrHidden, tr("qr.f.hidden"))
+				ant.Checkbox(a.qrHidden, tr("qr.f.hidden"), ant.OnChange(a.scheduleQRTemplate))
 			})
 		})
 	case "vcard":
@@ -429,7 +602,38 @@ func (a *App) setQRDecoded(contents []string) {
 	a.qrDecErr.Set("")
 }
 
-func (a *App) decodeQRBytes(data []byte) {
+// qrDecodeResultCard 展示解码结果并提供「复制结果」「用于生成二维码」闭环动作。
+func (a *App) qrDecodeResultCard(t *mgo.Theme, tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		out := a.qrDecOut.Get()
+		if strings.TrimSpace(out) == "" {
+			return
+		}
+		ant.Card(tr("qr.decode_result"), func() {
+			a.codeBlock(a.clip(out))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.qrDecOut.Peek()) }))
+				ant.Button(tr("qr.decode_reuse"), ant.ButtonText(), ant.OnClick(a.useQRDecodedAsInput))
+			})
+		})
+	})
+}
+
+// useQRDecodedAsInput 把解码出的内容回填到「二维码内容」并立即重新生成预览 / SVG
+// / PNG（不写历史），形成「扫图 → 改内容 → 再生成」的闭环。
+func (a *App) useQRDecodedAsInput() {
+	out := a.qrDecOut.Peek()
+	if strings.TrimSpace(out) == "" {
+		return
+	}
+	a.qrAutoGen++
+	a.qrAutoPaused.Set(false)
+	a.qrErr.Set("")
+	a.qrIn.Set(out)
+	a.runQRNow(false)
+}
+
+func (a *App) decodeQRBytes(data []byte, record bool) {
 	a.qrDecErr.Set("")
 	out, err := qrx.Decode(data)
 	if err != nil {
@@ -438,14 +642,17 @@ func (a *App) decodeQRBytes(data []byte) {
 		return
 	}
 	a.setQRDecoded(out)
-	a.pushHistory("qr", out[0])
+	if record {
+		a.pushHistory("qr", out[0])
+	}
 }
 
-func (a *App) decodeQRFromText() {
-	raw := strings.TrimSpace(a.qrDecB64.Peek())
+// qrDecodeTextData 解析 Base64 / data URI 为图片字节；第二返回值是本地化错误，
+// 空输入返回 (nil, "")。
+func (a *App) qrDecodeTextData(rawInput string) ([]byte, string) {
+	raw := strings.TrimSpace(rawInput)
 	if raw == "" {
-		a.qrDecErr.Set(a.t("err.qr.decode_empty"))
-		return
+		return nil, ""
 	}
 	if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
 		raw = raw[i+1:]
@@ -464,13 +671,79 @@ func (a *App) decodeQRFromText() {
 		}
 	}
 	if err != nil {
-		a.qrDecErr.Set(a.t("err.qr.decode_image", err))
+		return nil, a.t("err.qr.decode_image", err)
+	}
+	return data, ""
+}
+
+// scheduleQRDecode 在粘贴 Base64 / data URI 后 200 ms 自动解码（不写历史）；
+// >256 KiB 清空过期结果并暂停。显式解码 / 文件 / 剪贴板仍立即运行并写历史。
+func (a *App) scheduleQRDecode() {
+	a.qrDecAutoGen++
+	seq := a.qrDecAutoGen
+	if len(a.qrDecB64.Peek()) > qrDecAutoMaxBytes {
+		a.qrDecOut.Set("")
+		a.qrDecErr.Set("")
+		a.qrDecAutoPaused.Set(true)
 		return
 	}
-	a.decodeQRBytes(data)
+	a.qrDecAutoPaused.Set(false)
+	run := func() {
+		if seq != a.qrDecAutoGen {
+			return
+		}
+		raw := strings.TrimSpace(a.qrDecB64.Peek())
+		if raw == "" {
+			a.qrDecOut.Set("")
+			a.qrDecErr.Set("")
+			return
+		}
+		data, errText := a.qrDecodeTextData(raw)
+		if errText != "" {
+			a.qrDecOut.Set("")
+			a.qrDecErr.Set(errText)
+			return
+		}
+		a.decodeQRBytes(data, false)
+	}
+	if ctx := currentUIContext(); ctx != nil {
+		ctx.After(qrAutoDelay, run)
+		return
+	}
+	time.AfterFunc(qrAutoDelay, func() { a.postUI(run) })
+}
+
+// clearQRDecode 取消待执行自动解码并清空 Base64 输入 / 结果 / 错误 / 暂停。
+func (a *App) clearQRDecode() {
+	a.qrDecAutoGen++
+	a.qrDecB64.Set("")
+	a.qrDecOut.Set("")
+	a.qrDecErr.Set("")
+	a.qrDecAutoPaused.Set(false)
+}
+
+func (a *App) decodeQRFromText() {
+	a.qrDecAutoGen++
+	a.qrDecAutoPaused.Set(false)
+	a.qrDecErr.Set("")
+	raw := strings.TrimSpace(a.qrDecB64.Peek())
+	if raw == "" {
+		a.qrDecErr.Set(a.t("err.qr.decode_empty"))
+		a.qrDecOut.Set("")
+		return
+	}
+	data, errText := a.qrDecodeTextData(raw)
+	if errText != "" {
+		a.qrDecOut.Set("")
+		a.qrDecErr.Set(errText)
+		return
+	}
+	a.decodeQRBytes(data, true)
 }
 
 func (a *App) decodeQRFromFile() {
+	a.qrDecAutoGen++
+	a.qrDecAutoPaused.Set(false)
 	platform.PickFileData(a.t("qr.decode_pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif"}}}, func(name string, data []byte, err error) {
 		if err != nil {
 			a.qrDecErr.Set(a.errText(err))
@@ -479,11 +752,13 @@ func (a *App) decodeQRFromFile() {
 		if len(data) == 0 {
 			return
 		}
-		a.decodeQRBytes(data)
+		a.decodeQRBytes(data, true)
 	})
 }
 
 func (a *App) decodeQRFromClip() {
+	a.qrDecAutoGen++
+	a.qrDecAutoPaused.Set(false)
 	platform.ReadClipboardImageAsync(func(data []byte, err error) {
 		if err != nil {
 			a.qrDecErr.Set(a.errText(err))
@@ -493,6 +768,6 @@ func (a *App) decodeQRFromClip() {
 			a.qrDecErr.Set(a.t("err.qr.decode_empty"))
 			return
 		}
-		a.decodeQRBytes(data)
+		a.decodeQRBytes(data, true)
 	})
 }

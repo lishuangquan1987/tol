@@ -367,6 +367,20 @@ func queryEscape(s string) string {
 // BatchZIP 把多行内容逐行生成二维码 PNG 并打包为 zip（文件名 qr-001.png ...）；
 // 空行跳过，最多 500 条。
 func BatchZIP(contents []string, level string, size int, logo []byte) ([]byte, error) {
+	return batchZIP(contents, func(content string) ([]byte, error) {
+		return EncodePNG(content, level, size, logo)
+	})
+}
+
+// BatchZIPStyled 与 BatchZIP 相同，但逐张使用指定的前景 / 背景色，保证批量导出
+// 与页面实时预览的配色一致。
+func BatchZIPStyled(contents []string, level string, size int, logo []byte, dark, light string) ([]byte, error) {
+	return batchZIP(contents, func(content string) ([]byte, error) {
+		return EncodePNGStyled(content, level, size, logo, dark, light)
+	})
+}
+
+func batchZIP(contents []string, encode func(string) ([]byte, error)) ([]byte, error) {
 	var lines []string
 	for _, l := range contents {
 		l = strings.TrimSpace(l)
@@ -386,7 +400,7 @@ func BatchZIP(contents []string, level string, size int, logo []byte) ([]byte, e
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for i, l := range lines {
-		data, err := EncodePNG(l, level, size, logo)
+		data, err := encode(l)
 		if err != nil {
 			return nil, err
 		}

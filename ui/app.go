@@ -145,40 +145,42 @@ type App struct {
 	cidrAutoPaused *mgo.Signal[bool]
 
 	// 二维码
-	qrIn      *mgo.Signal[string]
-	qrOut     *mgo.Signal[string]
-	qrErr     *mgo.Signal[string]
-	qrLevel   *mgo.Signal[int]
-	qrDark    *mgo.Signal[string]
-	qrLight   *mgo.Signal[string]
-	qrTplName *mgo.Signal[string]
-	qrHidden  *mgo.Signal[bool]
-	qrSSID    *mgo.Signal[string]
-	qrPass    *mgo.Signal[string]
-	qrAuth    *mgo.Signal[string]
-	qrName    *mgo.Signal[string]
-	qrOrg     *mgo.Signal[string]
-	qrTitle   *mgo.Signal[string]
-	qrPhone   *mgo.Signal[string]
-	qrEmail   *mgo.Signal[string]
-	qrAddr    *mgo.Signal[string]
-	qrURL     *mgo.Signal[string]
-	qrNote    *mgo.Signal[string]
-	qrNumber  *mgo.Signal[string]
-	qrMsg     *mgo.Signal[string]
-	qrLat     *mgo.Signal[string]
-	qrLng     *mgo.Signal[string]
-	qrLogo    []byte // 仅 UI 线程读写
-	qrLogoN   int
-	qrPNG     []byte
-	qrPNGFor  string
-	qrPNGN    int
-	qrPNGErr  *mgo.Signal[string]
-	qrPNGSig  *mgo.Signal[int]
-	qrSave    *mgo.Signal[string]
-	qrDecB64  *mgo.Signal[string]
-	qrDecOut  *mgo.Signal[string]
-	qrDecErr  *mgo.Signal[string]
+	qrIn            *mgo.Signal[string]
+	qrOut           *mgo.Signal[string]
+	qrErr           *mgo.Signal[string]
+	qrAutoPaused    *mgo.Signal[bool]
+	qrLevel         *mgo.Signal[int]
+	qrDark          *mgo.Signal[string]
+	qrLight         *mgo.Signal[string]
+	qrTplName       *mgo.Signal[string]
+	qrHidden        *mgo.Signal[bool]
+	qrSSID          *mgo.Signal[string]
+	qrPass          *mgo.Signal[string]
+	qrAuth          *mgo.Signal[string]
+	qrName          *mgo.Signal[string]
+	qrOrg           *mgo.Signal[string]
+	qrTitle         *mgo.Signal[string]
+	qrPhone         *mgo.Signal[string]
+	qrEmail         *mgo.Signal[string]
+	qrAddr          *mgo.Signal[string]
+	qrURL           *mgo.Signal[string]
+	qrNote          *mgo.Signal[string]
+	qrNumber        *mgo.Signal[string]
+	qrMsg           *mgo.Signal[string]
+	qrLat           *mgo.Signal[string]
+	qrLng           *mgo.Signal[string]
+	qrLogo          []byte // 仅 UI 线程读写
+	qrLogoN         int
+	qrPNG           []byte
+	qrPNGFor        string
+	qrPNGN          int
+	qrPNGErr        *mgo.Signal[string]
+	qrPNGSig        *mgo.Signal[int]
+	qrSave          *mgo.Signal[string]
+	qrDecB64        *mgo.Signal[string]
+	qrDecOut        *mgo.Signal[string]
+	qrDecErr        *mgo.Signal[string]
+	qrDecAutoPaused *mgo.Signal[bool]
 
 	// JWT
 	jwtIn         *mgo.Signal[string]
@@ -491,6 +493,8 @@ type App struct {
 	baseAutoGen       int
 	colorAutoGen      int
 	compAutoGen       int
+	qrAutoGen         int
+	qrDecAutoGen      int
 	mockAutoGen       int
 	lastConvOp        string
 	lastRegex         string
@@ -619,35 +623,37 @@ func NewApp(version string) *App {
 		cidrInfo:       mgo.NewSignal[*netx.CIDRInfo](nil),
 		cidrAutoPaused: mgo.NewSignal(false),
 
-		qrIn:      mgo.NewSignal(""),
-		qrOut:     mgo.NewSignal(""),
-		qrErr:     mgo.NewSignal(""),
-		qrLevel:   mgo.NewSignal(1),
-		qrDark:    mgo.NewSignal("#000000"),
-		qrLight:   mgo.NewSignal("#ffffff"),
-		qrTplName: mgo.NewSignal("text"),
-		qrHidden:  mgo.NewSignal(false),
-		qrSSID:    mgo.NewSignal(""),
-		qrPass:    mgo.NewSignal(""),
-		qrAuth:    mgo.NewSignal("WPA"),
-		qrName:    mgo.NewSignal(""),
-		qrOrg:     mgo.NewSignal(""),
-		qrTitle:   mgo.NewSignal(""),
-		qrPhone:   mgo.NewSignal(""),
-		qrEmail:   mgo.NewSignal(""),
-		qrAddr:    mgo.NewSignal(""),
-		qrURL:     mgo.NewSignal(""),
-		qrNote:    mgo.NewSignal(""),
-		qrNumber:  mgo.NewSignal(""),
-		qrMsg:     mgo.NewSignal(""),
-		qrLat:     mgo.NewSignal(""),
-		qrLng:     mgo.NewSignal(""),
-		qrPNGErr:  mgo.NewSignal(""),
-		qrPNGSig:  mgo.NewSignal(0),
-		qrSave:    mgo.NewSignal(""),
-		qrDecB64:  mgo.NewSignal(""),
-		qrDecOut:  mgo.NewSignal(""),
-		qrDecErr:  mgo.NewSignal(""),
+		qrIn:            mgo.NewSignal(""),
+		qrOut:           mgo.NewSignal(""),
+		qrErr:           mgo.NewSignal(""),
+		qrAutoPaused:    mgo.NewSignal(false),
+		qrLevel:         mgo.NewSignal(1),
+		qrDark:          mgo.NewSignal("#000000"),
+		qrLight:         mgo.NewSignal("#ffffff"),
+		qrTplName:       mgo.NewSignal("text"),
+		qrHidden:        mgo.NewSignal(false),
+		qrSSID:          mgo.NewSignal(""),
+		qrPass:          mgo.NewSignal(""),
+		qrAuth:          mgo.NewSignal("WPA"),
+		qrName:          mgo.NewSignal(""),
+		qrOrg:           mgo.NewSignal(""),
+		qrTitle:         mgo.NewSignal(""),
+		qrPhone:         mgo.NewSignal(""),
+		qrEmail:         mgo.NewSignal(""),
+		qrAddr:          mgo.NewSignal(""),
+		qrURL:           mgo.NewSignal(""),
+		qrNote:          mgo.NewSignal(""),
+		qrNumber:        mgo.NewSignal(""),
+		qrMsg:           mgo.NewSignal(""),
+		qrLat:           mgo.NewSignal(""),
+		qrLng:           mgo.NewSignal(""),
+		qrPNGErr:        mgo.NewSignal(""),
+		qrPNGSig:        mgo.NewSignal(0),
+		qrSave:          mgo.NewSignal(""),
+		qrDecB64:        mgo.NewSignal(""),
+		qrDecOut:        mgo.NewSignal(""),
+		qrDecErr:        mgo.NewSignal(""),
+		qrDecAutoPaused: mgo.NewSignal(false),
 
 		jwtIn:         mgo.NewSignal(""),
 		jwtSecret:     mgo.NewSignal(""),
@@ -1002,7 +1008,8 @@ func (a *App) refreshOutputs() {
 		a.runCIDR()
 	}
 	if a.qrOut.Peek() != "" || a.qrErr.Peek() != "" || a.qrPNGErr.Peek() != "" {
-		a.runQR()
+		a.qrAutoGen++
+		a.runQRNow(false)
 	}
 	if a.mockOut.Peek() != "" || a.mockErr.Peek() != "" {
 		if a.mockRan {
