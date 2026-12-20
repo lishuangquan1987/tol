@@ -17,6 +17,8 @@ import (
 // ghSearchPerPage 是每页仓库数。
 const ghSearchPerPage = 15
 
+const ghAutoDelay = 160 * time.Millisecond
+
 // ghRepoNode 是搜索结果树的一个仓库节点：点击头部展开就地拉取 Releases。
 // GitHub releases API 响应内嵌 assets，展开过的仓库缓存结果；
 // 点刷新才强制重取。所有字段仅主线程读写。
@@ -52,6 +54,7 @@ func (a *App) ghPageView() {
 				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 				return
 			}
+			// SearchInput 自带主色搜索图标按钮并支持 Enter；不再重复放文字按钮。
 			ant.SearchInput(a.ghQuery,
 				ant.Placeholder(tr("gh.search_ph")),
 				ant.AriaLabel(tr("gh.search_aria")),
@@ -72,7 +75,16 @@ func (a *App) ghPageView() {
 				a.ghDlRev.Get()
 				a.ghBrowseErr.Get()
 				if len(a.ghTree) == 0 {
-					if a.ghQueryText != "" && a.ghBrowseMsg.Get() == "" {
+					if a.ghBrowseMsg.Get() != "" {
+						return
+					}
+					if a.ghQueryText == "" {
+						if a.ghBrowseErr.Get() == "" {
+							ant.Paragraph(tr("gh.search_empty_hint"), ant.TextSecondary())
+						}
+						return
+					}
+					if a.ghBrowseErr.Get() == "" {
 						ant.Paragraph(tr("gh.search_no_result", a.ghQueryText), ant.TextSecondary())
 					}
 					return
@@ -80,6 +92,17 @@ func (a *App) ghPageView() {
 				for ni := range a.ghTree {
 					a.ghRepoNodeView(ni)
 				}
+				// 分页：后端按每页 15 条拉取，满页才显示下一页；翻页复用关键字。
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center), s.Padding(t.Space(2), 0)).Children(func() {
+					prevPage, nextPage := a.ghPage-1, a.ghPage+1
+					ant.Button(tr("gh.prev_page"), ant.Size(ant.Small), ant.Disabled(a.ghPage <= 1), ant.OnClick(func() {
+						a.runGhSearchPage(prevPage)
+					}))
+					ant.Paragraph(tr("gh.page_summary", a.ghPage, len(a.ghTree)), ant.TextSecondary())
+					ant.Button(tr("gh.next_page"), ant.Size(ant.Small), ant.Disabled(!a.ghHasMore), ant.OnClick(func() {
+						a.runGhSearchPage(nextPage)
+					}))
+				})
 			})
 		})
 
@@ -88,11 +111,13 @@ func (a *App) ghPageView() {
 			textArea(a.ghIn,
 				ant.Placeholder(tr("gh.placeholder")),
 				ant.TextAreaRows(3),
-				ant.AriaLabel(tr("gh.aria")))
+				ant.AriaLabel(tr("gh.aria")),
+				ant.OnChange(a.scheduleGh))
 			prefixField := func() {
 				ant.TextInput(a.ghPrefix,
 					ant.Placeholder(tr("gh.custom_ph")),
-					ant.AriaLabel(tr("gh.custom_aria")))
+					ant.AriaLabel(tr("gh.custom_aria")),
+					ant.OnChange(a.scheduleGh))
 			}
 			if a.isMobile() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
@@ -102,8 +127,11 @@ func (a *App) ghPageView() {
 					})
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 						ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh))
-						ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.ghIn.Set(tr("gh.sample")) }))
-						a.clearButton(a.ghIn, a.ghPrefix, a.ghKindOut, a.ghMirrorsOut, a.ghGitOut, a.ghErr)
+						ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+							a.ghIn.Set(tr("gh.sample"))
+							a.scheduleGh()
+						}))
+						ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearGh))
 					})
 				})
 			} else {
@@ -113,20 +141,39 @@ func (a *App) ghPageView() {
 						prefixField()
 					})
 					ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh))
-					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.ghIn.Set(tr("gh.sample")) }))
-					a.clearButton(a.ghIn, a.ghPrefix, a.ghKindOut, a.ghMirrorsOut, a.ghGitOut, a.ghErr)
+					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+						a.ghIn.Set(tr("gh.sample"))
+						a.scheduleGh()
+					}))
+					ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearGh))
 				})
 			}
+			ant.Paragraph(tr("gh.link_hint"), ant.TextSecondary())
 
 			mgo.Dynamic(func() {
 				if e := a.ghErr.Get(); e != "" {
-					ant.Paragraph(e, ant.TextSecondary())
+					ant.Alert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(e))
 					return
 				}
 				if kind := a.ghKindOut.Get(); kind != "" {
 					ant.Tag(kind)
 				}
 				if mirrors := a.ghMirrorsOut.Get(); mirrors != "" {
+					urls := make([]string, 0, 4)
+					for _, line := range strings.Split(mirrors, "\n") {
+						if _, url, ok := strings.Cut(line, "|"); ok && url != "" {
+							urls = append(urls, url)
+						}
+					}
+					if kind := a.ghKindOut.Get(); kind != "" && len(urls) > 0 {
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+								ant.Paragraph(tr("gh.mirrors_summary", kind, len(urls)), ant.TextSecondary())
+							})
+							all := strings.Join(urls, "\n")
+							ant.Button(tr("gh.copy_all_mirrors"), ant.ButtonText(), ant.OnClick(func() { a.copyText(all) }))
+						})
+					}
 					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 						for _, line := range strings.Split(mirrors, "\n") {
 							if line == "" {
@@ -159,10 +206,12 @@ func (a *App) ghPageView() {
 
 		// git 配置片段结果（跟随主结果）
 		mgo.Dynamic(func() {
+			a.ghErr.Get()
+			git := a.ghGitOut.Get()
 			if a.ghErr.Peek() != "" {
 				return
 			}
-			if git := a.ghGitOut.Peek(); git != "" {
+			if git != "" {
 				ant.Card(tr("gh.git_result"), func() {
 					a.codeBlock(git)
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
@@ -545,15 +594,60 @@ func ghRelKey(ni, ri int) string {
 	return fmt.Sprintf("%d/%d", ni, ri)
 }
 
-// runGh 执行链接识别与镜像生成（离线，同步）。
+// clearGhOutputs 清空链接转换结果与错误（保留输入 / 前缀）。
+func (a *App) clearGhOutputs() {
+	a.ghErrRaw = nil
+	a.ghErr.Set("")
+	a.ghKindOut.Set("")
+	a.ghMirrorsOut.Set("")
+	a.ghGitOut.Set("")
+}
+
+// clearGh 取消待执行自动转换，并清空输入 / 自定义前缀 / 结果 / 错误。
+func (a *App) clearGh() {
+	a.ghAutoGen++
+	a.clearGhOutputs()
+	a.ghIn.Set("")
+	a.ghPrefix.Set("")
+}
+
+// runGh 是显式入口：取消待执行自动转换并立即生成，成功写一次历史。
 func (a *App) runGh() {
+	a.ghAutoGen++
+	a.runGhNow(true)
+}
+
+// scheduleGh 在链接输入或自定义前缀变化后 160 ms 自动生成（不写历史）；空输入
+// 静默清空旧结果；错误 / 成功都会覆盖旧结果，generation 丢弃过期任务。
+func (a *App) scheduleGh() {
+	a.ghAutoGen++
+	seq := a.ghAutoGen
+	run := func() {
+		if seq != a.ghAutoGen {
+			return
+		}
+		if strings.TrimSpace(a.ghIn.Peek()) == "" {
+			a.clearGhOutputs()
+			return
+		}
+		a.runGhNow(false)
+	}
+	if ctx := currentUIContext(); ctx != nil {
+		ctx.After(ghAutoDelay, run)
+		return
+	}
+	time.AfterFunc(ghAutoDelay, func() { a.postUI(run) })
+}
+
+// runGhNow 执行链接识别与镜像生成（离线，同步）。
+func (a *App) runGhNow(record bool) {
 	lang := a.lang.Peek()
 	raw := strings.TrimSpace(a.ghIn.Peek())
 	if raw == "" {
-		a.ghErr.Set(a.t("err.ghx.empty"))
-		a.ghKindOut.Set("")
-		a.ghMirrorsOut.Set("")
-		a.ghGitOut.Set("")
+		a.clearGhOutputs()
+		if record {
+			a.ghErr.Set(a.t("err.ghx.empty"))
+		}
 		return
 	}
 	links, err := ghx.Accelerate(raw, a.ghPrefix.Peek())
@@ -583,7 +677,9 @@ func (a *App) runGh() {
 	a.ghKindOut.Set(kindLabel)
 	a.ghMirrorsOut.Set(strings.TrimRight(b.String(), "\n"))
 	a.ghGitOut.Set(a.gitSnippet(links[0].Base, lang))
-	a.pushHistory("github", raw)
+	if record {
+		a.pushHistory("github", raw)
+	}
 }
 
 // gitSnippet 用当前语言的注释说明 + ghx 命令数据拼装 git 配置片段。

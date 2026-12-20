@@ -103,7 +103,7 @@ JSON 格式化 + jq、转义 / 去转义、Base64 / URL、时间戳、正则测�
 | 进制转换 | it-tools Integer base converter、DevToys Number base | 2–36 任意进制大整数实时并列（二 / 八 / 十 / 十六 / 三十六进制）；自动识别 0x / 0b / 0o、支持负数与分隔符；错误指出非法字符位置 |
 | 加密工具 | it-tools HMAC / Encrypt-decrypt、CyberChef、DevToys | HMAC-SHA256 / 512 / 1 / MD5 实时输出 HEX 与 Base64；AES-256-GCM 随机 nonce 本地加解密与随机口令，全部本地完成 |
 | MD5 反查 | md5decrypt.net、hashes.com（在线反查库）、DevToys 哈希工具 | 多渠道查询（内置字典 / 有限枚举 + 两个免费在线库）单次点击完成；命中明文先本地重算复核防第三方误报；输入不上传除查询本身以外的内容；Web 端明确降级。故意取舍：本地字典规模小于在线百万级库（离线优先、控制体积），界面写明“MD5 不可逆，仅弱口令可恢复” |
-| GitHub 加速 | dev-sidecar 开发者边车、GitHub520 / ineo6 hosts、gh-proxy、FastGithub | 链接转换免安装零权限即用（覆盖仓库 / raw / release / archive / gist / SSH）；镜像测速自动选最快；hosts 每日更新源一键拉取复制并给出分平台指引；需要完整“打开就顺畅”体验时明确引导到 dev-sidecar / FastGithub 现成方案而非重造轮子。故意取舍：不自动写 hosts、不装证书、不改系统代理（安全红线），网络能力仅桌面端 |
+| GitHub 加速 | GitHub CLI、dev-sidecar 开发者边车、GitHub520 / ineo6 hosts、gh-proxy、FastGithub | 链接转换免安装零权限即用（覆盖仓库 / raw / release / archive / gist / SSH / owner/repo）；输入或自定义前缀变化 160 ms 自动生成镜像与 git 片段（自动不写历史），示例自动生成，非法链接 / 超长 Alert 并清旧结果，空输入自动清空，显式运行仍写历史；结果汇总「已识别类型 · N 个镜像」+ 复制全部镜像，修复 git 片段实时显示；桌面仓库搜索空状态提示、满页分页（上一页 / 第 N 页 · 本页 M 个仓库 / 下一页）、过期响应丢弃（新查询 / 翻页 / 清空），错误保留并恢复；镜像测速自动选最快；hosts 每日更新源一键拉取复制并给出分平台指引；需要完整“打开就顺畅”体验时明确引导到 dev-sidecar / FastGithub 现成方案而非重造轮子。故意取舍：不登录 / token、不做查询限定与附件 glob，不自动写 hosts、不装证书、不改系统代理（安全红线），网络能力仅桌面端且 Web 明确降级 |
 
 **通用体验底线（所有工具都要过）**：
 

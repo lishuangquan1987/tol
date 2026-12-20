@@ -276,6 +276,7 @@ type App struct {
 	ghPage        int               // 当前页码（从 1 起）
 	ghQueryText   string            // 当前搜索关键字（翻页复用）
 	ghHasMore     bool              // 上一页结果满页说明可能还有下一页
+	ghSearchGen   int               // 搜索代次：新查询 / 清空后丢弃过期响应
 	ghDownloads   map[string]string // 下载状态，键 repoIdx/tag/assetName → running:<pct> / done:<path> / failed
 	ghRelOpen     map[string]bool   // release 折叠展开状态，键 ni/ri
 	ghDlRev       *mgo.Signal[int]
@@ -510,6 +511,7 @@ type App struct {
 	imgAutoGen        int
 	mockAutoGen       int
 	recipeAutoGen     int
+	ghAutoGen         int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int

@@ -10,6 +10,8 @@ import (
 // gh 页的浏览卡片已被 platform.IsDesktop() 分流隐藏，不会触达这些入口。
 func (a *App) runGhSearch() {}
 
+func (a *App) runGhSearchPage(page int) {}
+
 func (a *App) ghToggleRepo(ni int, refresh bool) {}
 
 func (a *App) ghToggleRelease(ni, ri int) {}

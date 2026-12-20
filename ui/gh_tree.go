@@ -15,12 +15,26 @@ import (
 // ghRelOpen 记录 release 折叠展开状态（键 ni/ri，仅主线程读写）。
 // App 的 map 字段，见 app.go ghRelOpen。
 
+// ghSearchAPI 是仓库搜索的网络入口；默认直连 ghAPIGet，测试可替换为桩。
+var ghSearchAPI = ghAPIGet
+
 // runGhSearch 搜索（Enter 或按钮）：新关键字重置树；同关键字且有结果用缓存。
 func (a *App) runGhSearch() {
 	lang := a.lang.Peek()
 	query := strings.TrimSpace(a.ghQuery.Peek())
 	if query == "" {
+		a.ghSearchGen++
+		a.ghQueryText = ""
+		a.ghPage = 0
+		a.ghHasMore = false
+		a.ghTree = nil
+		a.ghRelOpen = map[string]bool{}
+		a.ghDownloads = map[string]string{}
+		a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
+		a.ghBrowseMsg.Set("")
+		a.ghBrowseErrR = nil
 		a.ghBrowseErr.Set(i18n.T(lang, "err.ghx.empty_search"))
+		a.ghTreeRev.Set(a.ghTreeRev.Peek() + 1)
 		return
 	}
 	if a.ghQueryText == query && len(a.ghTree) > 0 {
@@ -39,31 +53,47 @@ func (a *App) runGhSearchPage(page int) {
 	if a.ghDownloading || page < 1 || a.ghQueryText == "" {
 		return
 	}
+	// 新请求取消旧请求的界面写入权；慢响应不能覆盖新关键字 / 新页码的结果。
+	a.ghSearchGen++
+	gen := a.ghSearchGen
 	a.ghBrowseErr.Set("")
+	a.ghBrowseErrR = nil
 	a.ghBrowseMsg.Set(i18n.T(a.lang.Peek(), "gh.searching"))
 	a.ghTree = nil
+	a.ghHasMore = false
 	a.ghTreeRev.Set(a.ghTreeRev.Peek() + 1)
 	url := ghx.SearchAPIURL(a.ghQueryText, ghSearchPerPage, page)
 	go func() {
-		body, err := ghAPIGet(url)
+		body, err := ghSearchAPI(url)
 		if err != nil {
 			a.postUI(func() {
+				if gen != a.ghSearchGen {
+					return
+				}
 				a.ghBrowseMsg.Set("")
 				a.ghBrowseErrR = err
 				a.ghBrowseErr.Set(a.errText(err))
+				a.ghTreeRev.Set(a.ghTreeRev.Peek() + 1)
 			})
 			return
 		}
 		repos, perr := ghx.ParseRepoSearch(body)
 		if perr != nil {
 			a.postUI(func() {
+				if gen != a.ghSearchGen {
+					return
+				}
 				a.ghBrowseMsg.Set("")
 				a.ghBrowseErrR = perr
 				a.ghBrowseErr.Set(a.errText(perr))
+				a.ghTreeRev.Set(a.ghTreeRev.Peek() + 1)
 			})
 			return
 		}
 		a.postUI(func() {
+			if gen != a.ghSearchGen {
+				return
+			}
 			nodes := make([]ghRepoNode, len(repos))
 			for i, r := range repos {
 				nodes[i] = ghRepoNode{Repo: r}
