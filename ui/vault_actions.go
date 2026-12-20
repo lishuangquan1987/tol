@@ -3,6 +3,8 @@
 package ui
 
 import (
+	"strings"
+
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/tools/vaultx"
 )
@@ -37,8 +39,13 @@ func (a *App) vaultUnlock() {
 func (a *App) vaultCreate() {
 	p1 := a.vaultNewPass.Peek()
 	p2 := a.vaultNewPass2.Peek()
-	if p1 == "" {
+	if strings.TrimSpace(p1) == "" {
 		a.vaultErrRaw = i18n.E("err.vault.pass_empty")
+		a.vaultErr.Set(a.errText(a.vaultErrRaw))
+		return
+	}
+	if n := len([]rune(p1)); n < vaultMinMasterLen {
+		a.vaultErrRaw = i18n.E("err.vault.pass_short", vaultMinMasterLen, n)
 		a.vaultErr.Set(a.errText(a.vaultErrRaw))
 		return
 	}
@@ -68,6 +75,7 @@ func (a *App) vaultLock() {
 	a.vaultPass = ""
 	a.vaultEntries = nil
 	a.vaultRevealed = map[string]bool{}
+	a.vaultDeleteID = ""
 	a.vaultSearch.Set("")
 	a.vaultCloseForm()
 	a.vaultRev.Set(a.vaultRev.Peek() + 1)
@@ -135,6 +143,9 @@ func (a *App) vaultSaveEntry() {
 	}
 	a.vaultEntries = entries
 	a.vaultFormErrR = nil
+	if a.vaultDeleteID == e.ID {
+		a.vaultDeleteID = ""
+	}
 	a.vaultCloseForm()
 	a.vaultRev.Set(a.vaultRev.Peek() + 1)
 }
@@ -152,6 +163,41 @@ func (a *App) vaultDelete(id string) {
 	}
 	a.vaultEntries = entries
 	delete(a.vaultRevealed, id)
+	a.vaultRev.Set(a.vaultRev.Peek() + 1)
+}
+
+// vaultAskDelete 进入删除确认状态，不立即改动加密文件；UI 中展示确认条。
+func (a *App) vaultAskDelete(id string) {
+	if id == "" {
+		return
+	}
+	a.vaultDeleteID = id
+	a.vaultRev.Set(a.vaultRev.Peek() + 1)
+}
+
+// vaultCancelDelete 取消待确认删除，保留条目。
+func (a *App) vaultCancelDelete() {
+	if a.vaultDeleteID == "" {
+		return
+	}
+	a.vaultDeleteID = ""
+	a.vaultRev.Set(a.vaultRev.Peek() + 1)
+}
+
+// vaultConfirmDelete 仅在确认条对应的条目上执行删除；写入失败时由 vaultDelete
+// 显示错误并保留旧条目，同时先清掉待确认状态避免界面残留。
+func (a *App) vaultConfirmDelete(id string) {
+	if a.vaultDeleteID != id {
+		return
+	}
+	a.vaultDeleteID = ""
+	a.vaultDelete(id)
+}
+
+// vaultClearSearch 清空筛选并取消待确认删除。
+func (a *App) vaultClearSearch() {
+	a.vaultDeleteID = ""
+	a.vaultSearch.Set("")
 	a.vaultRev.Set(a.vaultRev.Peek() + 1)
 }
 

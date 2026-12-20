@@ -301,6 +301,7 @@ type App struct {
 	vaultRevealed map[string]bool     // 条目密码明文显示状态
 	vaultFormOpen *mgo.Signal[bool]   // 新增 / 编辑表单开关
 	vaultEditID   string              // 正在编辑的条目 ID（空 = 新增）
+	vaultDeleteID string              // 待确认删除的条目 ID（空 = 无）
 	vaultFTitle   *mgo.Signal[string]
 	vaultFUser    *mgo.Signal[string]
 	vaultFPass    *mgo.Signal[string]

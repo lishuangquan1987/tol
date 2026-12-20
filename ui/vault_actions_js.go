@@ -26,6 +26,14 @@ func (a *App) vaultSaveEntry() {}
 
 func (a *App) vaultDelete(id string) {}
 
+func (a *App) vaultAskDelete(id string) {}
+
+func (a *App) vaultCancelDelete() {}
+
+func (a *App) vaultConfirmDelete(id string) {}
+
+func (a *App) vaultClearSearch() {}
+
 func (a *App) vaultToggleReveal(key string) {}
 
 var _ = vaultx.ErrLocked
