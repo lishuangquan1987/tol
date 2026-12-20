@@ -99,11 +99,14 @@ type App struct {
 	timeAutoPaused  *mgo.Signal[bool]
 
 	// 转义与编解码
-	escIn      *mgo.Signal[string]
-	escOut     *mgo.Signal[string]
-	escErr     *mgo.Signal[string]
-	escURLComp *mgo.Signal[bool]
-	escB64URL  *mgo.Signal[bool]
+	escIn         *mgo.Signal[string]
+	escOut        *mgo.Signal[string]
+	escErr        *mgo.Signal[string]
+	escURLComp    *mgo.Signal[bool]
+	escB64URL     *mgo.Signal[bool]
+	escSmart      *mgo.Signal[*escapeSmartState]
+	escAutoPaused *mgo.Signal[bool]
+	escRev        *mgo.Signal[int] // 操作 / 清空后递增，让智能建议刷新去重状态
 
 	// URL query 参数表
 	escQueryIn *mgo.Signal[string]
@@ -433,6 +436,8 @@ type App struct {
 	dateAutoGen  int
 	diffAutoGen  int
 	lastEscOp    string
+	escAutoGen   int
+	queryAutoGen int
 	lastConvOp   string
 	lastRegex    string
 	regexAutoGen int
@@ -524,11 +529,14 @@ func NewApp(version string) *App {
 		jsonErrCtx:      mgo.NewSignal[*jsonErrorContext](nil),
 		timeAutoPaused:  mgo.NewSignal(false),
 
-		escIn:      mgo.NewSignal(""),
-		escOut:     mgo.NewSignal(""),
-		escErr:     mgo.NewSignal(""),
-		escURLComp: mgo.NewSignal(false),
-		escB64URL:  mgo.NewSignal(false),
+		escIn:         mgo.NewSignal(""),
+		escOut:        mgo.NewSignal(""),
+		escErr:        mgo.NewSignal(""),
+		escURLComp:    mgo.NewSignal(false),
+		escB64URL:     mgo.NewSignal(false),
+		escSmart:      mgo.NewSignal(&escapeSmartState{}),
+		escAutoPaused: mgo.NewSignal(false),
+		escRev:        mgo.NewSignal(0),
 
 		escQueryIn: mgo.NewSignal(""),
 		queryRev:   mgo.NewSignal(0),
@@ -1205,7 +1213,14 @@ func (a *App) openWith(toolID, text string) {
 		// 不再要求用户在工具页重复点一次格式化。
 		a.runJSON("format")
 	case "escape":
+		a.escAutoGen++
 		a.escIn.Set(text)
+		a.lastEscOp = ""
+		a.escOut.Set("")
+		a.escErr.Set("")
+		a.escAutoPaused.Set(false)
+		a.refreshEscapeSmartNow()
+		a.bumpEscRev()
 	case "convert":
 		a.convIn.Set(text)
 	case "base":

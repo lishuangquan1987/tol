@@ -42,6 +42,8 @@
 
 **当前状态（v0.2.2）**：多轮去转义、JSON / URL / HTML 实体 / Base64 编解码已上线；新增 UTF-8 ↔ GBK 转换与乱码修复（`escape_gbk.go`，使用 `internal/gbk` 自包含映射表，不引入 x/text 以控制 wasm 体积）；URL 支持组件 / 表单两种空格编码切换，Base64 支持 URL-safe 与自动剥离 `data:` 前缀，新增 Hex / Base32 编解码；GBK 解码可自动识别 Hex / Base64 / 原始字节输入，GBK 编码同时输出 Hex 与 Base64。新增 URL query 参数表格化编辑与重拼（解析为键值行，支持增行 / 删行 / 在线修改，保留 `#fragment` 与 `tags[0]` 等方括号键名，空格按表单 `+` 编码）；新增图片转 Data URI（桌面与 Web 文件选择，按扩展名 / 魔数识别 PNG / JPEG / GIF / WebP / BMP / ICO / SVG 的 MIME）。
 
+**体验升级（2026-12，见 §4.20）**：新增「智能识别」卡片——纯工具层根据输入形态给出转义、URL、Hex、Base64（含 URL-safe / data URI）、Base32、HTML 实体的可能解码结果，只接受解码成功且可打印的 UTF-8；卡片展示最多 3 条候选与 240 字符预览，每条可「采用」写入完整结果区或直接复制，已采用操作自动去重，输入刚变化而防抖未完成时不显示旧建议；首页识别跳转（`openWith`）到转义页时立即预计算候选，不再要求先点解码按钮。输入或 URL / Base64 选项变化后 180 ms 自动重跑上次操作，自动执行不写历史；超过 256 KiB 清空过期结果、暂停自动重算并提示，显式按钮仍可用；清空取消待执行任务并清除智能状态。结果区上移到操作按钮之前，样例一键立即出结果。URL 输入变化自动解析为可编辑参数行并拼回 URL，保持输入焦点，手工修改参数仍即时刷新；解析与解码区互不覆盖 `lastEscOp`。
+
 ## 4.3 时间
 
 | 深度规格 | 验收标准 |
@@ -527,3 +529,42 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 与 390×844，中文浅色 / 英文深色）：样例立即显示双栏删除浅红 / 新增浅绿、行内 `changed` 深绿、行号与缺失行占位；390×844 单列先 `− 2` 再 `+ 2`、无横向溢出；真实聚焦「原文 A 输入区 / 修改后 B 输入区」键入内容后 220 ms 自动出结果。旧词级标记文本卡在着色预览可用时不再重复展示。
 - 实际 WASM 浏览器（`?tool=diff`，1440×1000）：点击「填入示例」立即出现统计与逐行着色；在原文追加 `line 6 from web` 后不点按钮，统计自动从「新增 2 / 删除 1」更新为「新增 2 / 删除 2」，新行自动着色并与右侧 `line 5` 行内配对；点击「交换左右」后输入与红 / 绿方向同步反转。390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,662,500 字节（约 6.35 MB）。
+
+## 4.20 体验对标：转义 / 编解码的智能识别与即时重算
+
+**调研日期**：2026-12-20。转义 / 编解码是首屏高频入口，按 `docs/02` §2.7 核对 CyberChef、DevToys 与 IT-Tools。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [CyberChef](https://gchq.github.io/CyberChef/)：Options 中提供 **Auto Bake**（输入 / 配方变化自动烘焙）与 **Attempt to detect encoded data automagically**；FAQ 专门解释 **Magic** operation 会用多种方法检测编码数据与可用操作；界面固定 Input / Recipe / Output 三区，支持操作错误提示与错误超时、输入图像预览、可保存 / 分享的 recipe，拖入最大约 2GB 文件；Magic 的价值在于自动识别编码并串起后续操作。
+- [DevToys](https://devtoys.app/)（2.0，页面核对）：宣示 **Smart Detection**——从剪贴板内容自动判断最合适的工具，灯泡图标列出可用工具，只有唯一匹配时自动粘贴到该工具；默认 30 个离线工具含 Base64 Text、URL、HTML、Escape / Unescape 等独立编码 / 解码器，另有 UTF-8 等编码器；强调整体本地、隐私优先。
+- [IT-Tools](https://it-tools.tech/)：开发者实用工具聚合站，快捷收藏与最近使用把常用编码器置于手边；Base64、URL、HTML、进制等按单一用途分页，符合「打开即用、立即出结果」的工具预期。页面为前端渲染，本轮主要核对其聚合与工具入口形态，未把未展开的内容写为已核实事实。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 无需选对编码器 | CyberChef Magic 自动检测编码数据；DevToys 对剪贴板做 Smart Detection 并给出可用工具 | 转义页输入变化后 180 ms 自动生成「智能识别」候选：转义、URL、Hex、Base64（标准 / URL-safe / 无填充 / data URI）、Base32、HTML 实体；每候选展示可打印预览、可「采用」到完整结果或直接复制；已采用操作自动隐藏；最多 3 条 | 补齐「不知道点了哪个按钮」的首要摩擦；**刻意只给建议、不自动替换输入或结果**，让用户可控。没有 Magic 的多步操作链，也没有比现有首页识别更激进的剪贴板自动粘贴 |
+| 即时重算 | CyberChef Auto Bake 在输入 / recipe 变化后自动烘焙；DevToys 输入驱动工具窗口 | 输入或 URL 组件 / Base64 URL 选项变化后 180 ms 自动重跑上次显式操作；自动执行不写历史；切换操作立即重算；清空取消待执行任务；样例一键即出结果 | 持平核心自动反馈；比原「每次都要点按钮」显著减少步骤。对于上次操作与输入形态不符（如 Base64 解码遇到 Hex），结果区保留真实结果，同时智能卡给出可一键采用的替代，而不是静默猜测 |
+| 结果可读 / 可复制 | CyberChef 固定输入 / 输出与图像预览；DevToys 各工具独立摘录 | 智能卡中最多 3 条候选、每条 240 字符预览（完整内容仍复制）；完整结果卡片移到操作按钮之前；候选操作名来自现有双语文案；采用后隐藏重复建议；结果 200 KiB 显示上限与完整复制沿用 | 减少首屏重复信息，结果比旧布局更早出现；**没有**语法高亮、图像预览或文件输出 |
+| 大输入保护 | CyberChef 有操作错误超时；超大输入提示；Magic 多次尝试可能慢 | 智能识别上限 256 KiB、最多 6 类解码；主输入 > 256 KiB 清空过期结果、暂停自动重算并提示；显式按钮仍可运行；自动调用有 generation 防止旧定时覆盖新输入 | 有界降级、提示明确；不宣称能像 CyberChef 一样处理 2GB 文件并在页面内预览 |
+| URL 参数 | IT-Tools 以即时工具为主；TOL 原有参数编辑表 | URL / query 输入变化后 180 ms 自动解析成参数行并拼回；手工修改键值仍即时拼回；保留 `#fragment` / `tags[0]`；基准样例一键解析；自动解析不改变解码区上次操作 | 本轮额外补齐「粘贴长 URL → 立即得参数表」；不改写原始输入 |
+
+**有意不做 / 已知差距**：CyberChef 的 Magic 多操作 recipe 链、Gzip / 压缩 / 加密 / 哈希等数百种操作、文件拖入与 2GB 输入、操作错误超时面板、图像输入预览；DevToys 的系统剪贴板自动粘贴与多实例；IT-Tools 的全站工具聚合。智能识别仅覆盖 6 种文本编码，不尝试压缩数据、二进制还原、乱码修复或 JWT 解码；不自动采用候选，不修改用户输入。Codepage / GBK 仍由显式按钮处理。
+
+**实现与边界**：
+
+- `internal/tools/escape/smart.go`：`DecodeCandidate{Operation, Output}` / `SmartOptions{URLComponent}` / `SmartDecodeCandidates` 只做纯数据检测，不返回自然语言；`SmartMaxBytes=256 KiB`；顺序为 `unescape → URL → Hex → Base64 → Base32 → HTML`；每类最多一条候选，跳过与输入相同或空结果。
+- 防误报：`smartPrintable` 要求结果合法 UTF-8 且 `printableRatio > 0.9`，避免把任意的非法字节按 RuneError 误当可打印；Windows 路径（`C:\...`、UNC）不进入去转义候选；Hex 要求去空白 / 可选 `0x` 后偶数位；Base64 至少 4 个核心字符并成功解码；Base32 只认大写字母表（不把普通小写单词强行转换）；`hasPercentEscape` 只认真实 `%HH`。
+- `ui/escape.go`：`scheduleEscape` 独立 generation + 180 ms 防抖，自动调用在 `suppressHis` 包裹下运行；先 `refreshEscapeSmartNow` 再重跑 `lastEscOp`；`clearEscape` 取消定时、清空主结果 / 错误 / 智能状态 / pause / 上次操作；`escRev` 让操作采用后刷新智能卡去重。`escapeSmartCard` 对 `escSmart.Input` 与当前输入做匹配，候选按 `lastEscOp` 过滤，最多展示 3 条；每条用 `mgo.Spans` 显示可选中预览（等宽、主题 Surface / Border、允许换行）并提供「采用 / 复制」。
+- 结果区和错误提示移到操作按钮之前；样例按钮写入样例、重置 `lastEscOp`、立即刷新智能并执行 `unescape`。> 256 KiB 暂停时清空过期结果并显示警告，显式 `runEscape` 清除暂停状态并可立即处理。
+- `scheduleQueryParse` / `parseQueryNow`：query 输入 180 ms 防抖自动解析，`queryAutoGen` 取消旧定时；手工「解析参数」是立即入口；样例立即解析；`lastEscOp` 不再被解析动作清空；解析后修改参数行仍走原 `syncQuery`。查询自动解析没有单独的暂停阈值，但输入通常为 URL；文本面积超过 256 KiB 时只暂停解码区自动重算。
+- `internal/i18n/catalog_v13.go` 新增中英文自动重跑、暂停、智能识别标题 / 说明、采用 / 复制 aria、空结果提示；`catalog_v02.go` 更新 query 自动解析提示；全部双语言对齐。
+
+**验收证据**：
+
+- `internal/tools/escape/smart_test.go`：`TestSmartDecodeSingleEncodings` 逐项校验转义（JSON 字符串 / 松散转义）、Base64（标准 / URL-safe / data URI）、Hex（含 `0x`）、Base32、URL、HTML 实体的候选与完整输出；`TestSmartDecodeURLSpaceModes` 校验组件 / 表单空格口径；`TestSmartDecodeAvoidsFalsePositives` 校验普通英文 / 路径 / 非编码文本不误报而短 Base64 可识别；`TestSmartDecodeBoundsAndNonPrintableRejects` 校验超 256 KiB 跳过、全 NUL / 不可打印不误报；`TestSmartDecodeReturnsAtMostOnePerOperation` 防止重复候选。
+- `ui/escape_ux_test.go`：`TestEscapeSmartCandidatesOnAutoAndAdopt` 校验自动生成候选但不抢写主结果、采用后写完整结果并 bump `escRev`、随后输入变化自动重跑上次操作且自动运行不写历史；`TestEscapeOptionsAutoRerunAndSmartURLMode` 校验 URL 组件 / 表单选项自动重跑与候选同步；`TestEscapeAutoPauseAndResume` 校验 >256 KiB 暂停 / 恢复为上次操作；`TestEscapeClearCancelsPendingAndResetsSmart` 校验清空取消定时并清智能 / pause；`TestEscapeEmptyInputClearsAutoError` 校验空输入清除旧结果 / 错误而不误报；`TestEscapeQueryAutoParseAndRebind` 校验 query 自动解析、保留解码上次操作、手工编辑重拼与再次自动重建；`TestEscapeOpenWithPrecomputesSmart` 校验首页识别直达转义页立即得到候选且不写主结果。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色，真实聚焦输入并键入）：普通 Base64 输入自动出现「智能识别 · Base64 解码」及可打印预览而结果区仍空；点「采用」后完整结果移到按钮前、智能卡去重；中文 / 英文 / 亮暗均无截断。390×844 下智能卡、操作按钮与 query 参数表单列、无横向溢出；真实键入 URL 后参数行与拼回 URL 自动出现且焦点保留。
+- 实际 WASM 浏览器（`?tool=escape`，1440×1000）：键入无填充 Base64 `SGVsbG8sIFRPTA` 后自动显示 `Hello, TOL` 预览；点「采用」结果区立即出现 `Hello, TOL`；改为 `V09STEQ` 后不点按钮自动重跑 Base64 解码为 `WORLD`；改为 Hex `48656c6c6f2c20544f4c`，上次 Base64 留下的乱码结果仍在时，智能卡自动给出「Hex 解码 → Hello, TOL」替代建议（可一键采用）；分段键入 URL 时即使中途触发自动解析，输入焦点仍在、完整 URL 连续键入成功，参数行与自动拼回 URL 出现。390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,676,538 字节（约 6.37 MB）。

@@ -169,6 +169,7 @@
 - [x] JSON 工作台对标 JSON Editor Online / json.cn / DevToys：220 ms 防抖自动执行当前操作、选项即时刷新、256 KiB 暂停保护、jq 输入自动执行、错误行片段与 `^` 上下文、格式化结果回填、首页识别直达即出结果、主结果上移且移动端首屏可见；证据见 `docs/04` §4.17
 - [x] 时间工作台对标 Epoch Converter / Time.is：主输入 / 雪花 / cron / 日期 / 时区选择 200 ms 防抖自动刷新，256 KiB 暂停保护；7 行逐格式一键复制（秒 / 毫秒 / 微秒 / 纳秒 / UTC / 本地 / ISO 8601）；纳秒大整数、多时区联动、清空取消定时、语言切换补齐多时区 / 日期刷新；证据见 `docs/04` §4.18
 - [x] 文本对比对标 Diffchecker / VS Code Diff / Beyond Compare：220 ms 自动比较（合计 >256 KiB 暂停并提示）、选项 / 样例 / 交换即时刷新；桌面双栏 / 移动单列逐行着色，删除浅红 / 新增浅绿 / 行内词级深色块 / 两侧原行号 / 空位占位；旧词级标记文本仅在着色预览省略时作为兜底，行级与 unified 仍可复制；独立输入 aria 标签；证据见 `docs/04` §4.19
+- [x] 转义与编解码对标 CyberChef（Auto Bake / Magic）/ IT-Tools / DevToys（Smart Detection）：纯工具层 `SmartDecodeCandidates` 对转义、URL、Hex、Base64（含 data URI）、Base32、HTML 实体给出可打印候选；卡片可一键采用 / 直接复制且与已采用操作去重；180 ms 自动重跑上次操作、256 KiB 暂停；URL 参数表输入自动解析并保持焦点与手工编辑联动；证据见 `docs/04` §4.20
 - [ ] 继续逐页对标其余工具（按首屏频次 / 差距优先），每次记录标杆来源、对比结论与验证证据
 
 ## 每个里程碑的 DoD（完成定义）

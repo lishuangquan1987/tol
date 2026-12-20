@@ -469,7 +469,7 @@ var extraZh = map[string]string{
 	"escape.query_add":         "添加参数",
 	"escape.query_del":         "删除参数",
 	"escape.query_result":      "重新拼回的 URL",
-	"escape.query_hint":        "修改参数后自动重新拼回 URL（保留路径与 # 片段，空格编码为 +）。",
+	"escape.query_hint":        "输入 URL 后自动解析为参数行；修改参数后自动拼回（保留路径与 # 片段，空格编码为 +）。",
 	"escape.image_uri":         "图片 → Data URI",
 
 	"time.zone_card":       "多时区并列",
@@ -991,7 +991,7 @@ var extraEn = map[string]string{
 	"escape.query_add":         "Add parameter",
 	"escape.query_del":         "Delete parameter",
 	"escape.query_result":      "Rebuilt URL",
-	"escape.query_hint":        "Edits automatically rebuild the URL (path and # fragment preserved, spaces encoded as +).",
+	"escape.query_hint":        "A pasted URL parses into editable rows automatically; edits rebuild it (path and # fragment preserved, spaces encoded as +).",
 	"escape.image_uri":         "Image → Data URI",
 
 	"time.zone_card":       "Time across time zones",
