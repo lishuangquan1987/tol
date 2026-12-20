@@ -94,6 +94,8 @@ type App struct {
 	jsonEscapeASCII *mgo.Signal[bool]
 	jsonInB         *mgo.Signal[string]
 	jsonGen         *mgo.Signal[int] // 0 普通结果 / 1 Go 结构体 / 2 TS 接口 / 3 结构对比 / 4 Schema 校验
+	jsonAutoPaused  *mgo.Signal[bool]
+	jsonErrCtx      *mgo.Signal[*jsonErrorContext]
 
 	// 转义与编解码
 	escIn      *mgo.Signal[string]
@@ -421,6 +423,7 @@ type App struct {
 
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
 	lastJSONOp   string
+	jsonAutoGen  int
 	lastEscOp    string
 	lastConvOp   string
 	lastRegex    string
@@ -509,6 +512,8 @@ func NewApp(version string) *App {
 		jsonEscapeASCII: mgo.NewSignal(false),
 		jsonInB:         mgo.NewSignal(""),
 		jsonGen:         mgo.NewSignal(0),
+		jsonAutoPaused:  mgo.NewSignal(false),
+		jsonErrCtx:      mgo.NewSignal[*jsonErrorContext](nil),
 
 		escIn:      mgo.NewSignal(""),
 		escOut:     mgo.NewSignal(""),
@@ -1179,6 +1184,9 @@ func (a *App) openWith(toolID, text string) {
 	switch toolID {
 	case "json":
 		a.jsonIn.Set(text)
+		// 首页「识别为 JSON → 格式化」是一次明确动作，直达后立即给结果，
+		// 不再要求用户在工具页重复点一次格式化。
+		a.runJSON("format")
 	case "escape":
 		a.escIn.Set(text)
 	case "convert":

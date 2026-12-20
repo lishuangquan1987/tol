@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
+	"time"
+	"unicode"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
@@ -36,31 +39,56 @@ const sampleSchema = `{
   }
 }`
 
+const (
+	jsonAutoDelay    = 220 * time.Millisecond
+	jsonAutoMaxBytes = 256 << 10
+
+	// 错误上下文最多展示约 140 个显示列，长行时以出错列为中心截取。
+	jsonErrContextSpan = 140
+)
+
+// jsonErrorContext 是一次 JSON 语法错误对应的上下文片段。
+// Snippet 含出错行与 ^ 指示行，供界面原样展示，不翻译数据。
+type jsonErrorContext struct {
+	Line    int
+	Col     int
+	Snippet string
+}
+
 func (a *App) jsonPage() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
 	col := a.pageColumn(t)
+	// 移动端收紧多行输入高度，让自动出现的结果更早进入首屏。
+	inputRows, otherRows := 10, 6
+	if a.isMobile() {
+		inputRows, otherRows = 6, 4
+	}
 	col.Children(func() {
 		ant.Title(tr("json.title"), ant.H3)
 		ant.Paragraph(tr("json.desc"))
 
 		textArea(a.jsonIn,
 			ant.Placeholder(tr("json.placeholder")),
-			ant.TextAreaRows(10),
-			ant.AriaLabel(tr("json.aria")))
+			ant.TextAreaRows(inputRows),
+			ant.AriaLabel(tr("json.aria")),
+			ant.OnChange(a.scheduleJSON))
 
 		// 输入选项一行：缩进风格 / 键排序 / 非 ASCII 转义，填充示例靠右。
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			mgo.Dynamic(func() {
-				ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")})
-				ant.Checkbox(a.jsonSort, tr("json.sort"))
+				ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")}, ant.OnChange(a.scheduleJSON))
+				ant.Checkbox(a.jsonSort, tr("json.sort"), ant.OnChange(a.scheduleJSON))
 			})
-			ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"))
+			ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"), ant.OnChange(a.scheduleJSON))
 			mgo.Box().Style(s.Grow(1))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonIn.Set(sampleJSON) }))
-			a.clearButton(a.jsonIn, a.jsonOut, a.jsonErr)
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+				a.jsonIn.Set(sampleJSON)
+				a.runJSON("format")
+			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearJSON))
 		})
 		// 操作按钮单独一行，按“格式化 / 生成代码 / 流式处理”分组排列。
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
@@ -73,34 +101,24 @@ func (a *App) jsonPage() {
 			ant.Button(tr("json.stream_minify"), ant.OnClick(func() { a.runJSON("stream_minify") }))
 			ant.Button(tr("json.ndjson"), ant.OnClick(func() { a.runJSON("ndjson") }))
 		})
+		ant.Paragraph(tr("json.live_hint", jsonAutoMaxBytes/1024), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if a.jsonAutoPaused.Get() {
+				ant.Alert(tr("json.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("json.live_paused_desc", jsonAutoMaxBytes/1024)))
+			}
+		})
 
 		a.inlineFieldRow(t, func() {
 			ant.TextInput(a.jsonJQ,
 				ant.Placeholder(tr("json.jq_placeholder")),
-				ant.AriaLabel(tr("json.jq_aria")))
+				ant.AriaLabel(tr("json.jq_aria")),
+				ant.OnChange(a.scheduleJSONJQ))
 		}, func() {
 			ant.Button(tr("json.jq_run"), ant.OnClick(func() { a.runJSON("jq") }))
 		})
 
-		ant.Card(tr("json.compare_label"), func() {
-			textArea(a.jsonInB,
-				ant.Placeholder(tr("json.b_placeholder")),
-				ant.TextAreaRows(6),
-				ant.AriaLabel(tr("json.b_aria")))
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("json.struct_diff"), ant.OnClick(func() { a.runJSON("struct_diff") }))
-				ant.Button(tr("json.schema_check"), ant.OnClick(func() { a.runJSON("schema") }))
-				ant.Button(tr("json.schema_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonInB.Set(sampleSchema) }))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-					a.jsonIn.Set(sampleJSON)
-					a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
-				}))
-			})
-		})
-
 		a.errorAlert(a.jsonErr)
-
-		ant.Paragraph(tr("json.stream_note"), ant.TextSecondary())
+		a.jsonErrorContext(tr)
 
 		mgo.Dynamic(func() {
 			out := a.jsonOut.Get()
@@ -120,9 +138,34 @@ func (a *App) jsonPage() {
 			}
 			ant.Card(title, func() {
 				a.codeBlock(a.clip(out))
-				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.jsonOut.Peek()) }))
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.jsonOut.Peek()) }))
+					if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
+						ant.Button(tr("json.use_result"), ant.ButtonText(), ant.OnClick(a.applyJSONResult))
+					}
+				})
 			})
 		})
+
+		// 对比 / Schema 是次级操作，放在主结果之后，避免把高频的格式化结果挤出首屏。
+		ant.Card(tr("json.compare_label"), func() {
+			textArea(a.jsonInB,
+				ant.Placeholder(tr("json.b_placeholder")),
+				ant.TextAreaRows(otherRows),
+				ant.AriaLabel(tr("json.b_aria")),
+				ant.OnChange(a.scheduleJSON))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("json.struct_diff"), ant.OnClick(func() { a.runJSON("struct_diff") }))
+				ant.Button(tr("json.schema_check"), ant.OnClick(func() { a.runJSON("schema") }))
+				ant.Button(tr("json.schema_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonInB.Set(sampleSchema) }))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.jsonIn.Set(sampleJSON)
+					a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
+					a.runJSON("struct_diff")
+				}))
+			})
+		})
+		ant.Paragraph(tr("json.stream_note"), ant.TextSecondary())
 	})
 }
 
@@ -137,14 +180,234 @@ func (a *App) jsonIndentStr() string {
 	}
 }
 
-func (a *App) runJSON(op string) {
+// scheduleJSON 在输入、B 面板或格式化选项变化后延迟自动执行当前操作。
+// jq 输入走 scheduleJSONJQ，直接切到 jq，不会因为上一项操作是「格式化」而忽略。
+func (a *App) scheduleJSON() { a.scheduleJSONWith("") }
+
+func (a *App) scheduleJSONJQ() { a.scheduleJSONWith("jq") }
+
+func (a *App) scheduleJSONWith(forceOp string) {
+	a.jsonAutoGen++
+	gen := a.jsonAutoGen
 	src := a.jsonIn.Peek()
+	if strings.TrimSpace(src) == "" {
+		a.clearJSONResult()
+		return
+	}
+	op := forceOp
+	if op == "" {
+		op = a.lastJSONOp
+		if op == "" {
+			op = "format"
+		}
+	}
+	size := len(src)
+	if op == "struct_diff" || op == "schema" {
+		size += len(a.jsonInB.Peek())
+	}
+	if size > jsonAutoMaxBytes {
+		a.clearJSONResult()
+		a.jsonAutoPaused.Set(true)
+		return
+	}
+	a.jsonAutoPaused.Set(false)
+	time.AfterFunc(jsonAutoDelay, func() {
+		a.postUI(func() {
+			if gen != a.jsonAutoGen {
+				return
+			}
+			oldSuppress := a.suppressHis
+			a.suppressHis = true
+			a.runJSONNow(op)
+			a.suppressHis = oldSuppress
+		})
+	})
+}
+
+// clearJSONResult 清空派生结果与错误，但保留输入 / 选项，供输入变空或超限时使用。
+func (a *App) clearJSONResult() {
+	a.jsonOut.Set("")
+	a.jsonErr.Set("")
+	a.jsonErrCtx.Set(nil)
+	a.jsonGen.Set(0)
+	a.jsonAutoPaused.Set(false)
+}
+
+// clearJSON 清空主输入与所有结果并取消尚未触发的自动执行；
+// 与既有行为一致，保留缩进 / 排序 / 转义选项和 jq 表达式。
+func (a *App) clearJSON() {
+	a.jsonAutoGen++
+	a.jsonIn.Set("")
+	a.lastJSONOp = ""
+	a.jsonAutoPaused.Set(false)
+	a.clearJSONResult()
+}
+
+// applyJSONResult 把格式化 / 压缩结果回填为输入，便于直接继续编辑；
+// 结果已经是当前输入的规范形式，因此不触发新的计算。
+func (a *App) applyJSONResult() {
+	out := a.jsonOut.Peek()
+	if strings.TrimSpace(out) == "" {
+		return
+	}
+	a.jsonAutoGen++
+	a.jsonIn.Set(out)
+	a.jsonErr.Set("")
+	a.jsonErrCtx.Set(nil)
+	a.jsonAutoPaused.Set(false)
+}
+
+// jsonErrorContext 在错误提示下方展示出错行与 ^ 指示位置。
+func (a *App) jsonErrorContext(tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		ctx := a.jsonErrCtx.Get()
+		if ctx == nil || ctx.Snippet == "" {
+			return
+		}
+		ant.Paragraph(tr("json.err_context_at", ctx.Line, ctx.Col), ant.TextSecondary())
+		a.codeBlock(ctx.Snippet)
+	})
+}
+
+// setJSONErrorContext 为 *jsonx.SyntaxError 生成错误上下文。对比 / Schema 同时
+// 使用 B 面板时，优先给真正语法有误的那个输入定位，避免把 B 的错误指到 A。
+func (a *App) setJSONErrorContext(op, srcA, srcB string, err error) {
+	var se *jsonx.SyntaxError
+	if !errors.As(err, &se) {
+		return
+	}
+	source := srcA
+	if op == "struct_diff" || op == "schema" {
+		if jsonx.Validate(srcA) == nil {
+			source = srcB
+		}
+	}
+	snippet := jsonErrorExcerpt(source, se.Line, se.Col)
+	if snippet == "" {
+		return
+	}
+	a.jsonErrCtx.Set(&jsonErrorContext{Line: se.Line, Col: se.Col, Snippet: snippet})
+}
+
+// jsonErrorExcerpt 截取出错行及 ^ 指示行。长行以出错列为中心保留约 140 个
+// 显示列；制表符展开为 4 个空格，中文等宽字符按 2 列计入对齐。
+func jsonErrorExcerpt(src string, line, col int) string {
+	if line < 1 {
+		return ""
+	}
+	lines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
+	if line > len(lines) {
+		return ""
+	}
+	r := []rune(strings.TrimSuffix(lines[line-1], "\r"))
+	if col < 1 {
+		col = 1
+	}
+	if col > len(r)+1 {
+		col = len(r) + 1
+	}
+	expanded, pos := jsonExpandTabs(r, col-1)
+	start := pos - jsonErrContextSpan/2
+	if start < 0 {
+		start = 0
+	}
+	end := start + jsonErrContextSpan
+	if end > len(expanded) {
+		end = len(expanded)
+		start = end - jsonErrContextSpan
+		if start < 0 {
+			start = 0
+		}
+	}
+	prefix, suffix := "", ""
+	if start > 0 {
+		prefix = "…"
+	}
+	if end < len(expanded) {
+		suffix = "…"
+	}
+	shown := make([]rune, 0, end-start+2)
+	shown = append(shown, []rune(prefix)...)
+	shown = append(shown, expanded[start:end]...)
+	shown = append(shown, []rune(suffix)...)
+	caret := jsonDisplayWidth([]rune(prefix)) + jsonDisplayWidth(expanded[start:pos])
+	return string(shown) + "\n" + strings.Repeat(" ", caret) + "^"
+}
+
+// jsonExpandTabs 把制表符展开为 4 个空格，并返回给定字符下标对应的展开后下标。
+func jsonExpandTabs(r []rune, pos int) ([]rune, int) {
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > len(r) {
+		pos = len(r)
+	}
+	out := make([]rune, 0, len(r)+8)
+	expandedPos := -1
+	for i, x := range r {
+		if i == pos {
+			expandedPos = len(out)
+		}
+		if x == '\t' {
+			out = append(out, ' ', ' ', ' ', ' ')
+		} else {
+			out = append(out, x)
+		}
+	}
+	if expandedPos < 0 {
+		expandedPos = len(out)
+	}
+	return out, expandedPos
+}
+
+// jsonDisplayWidth 返回文本在等宽终端 / 代码块中的显示列数（中日韩文字与
+// 常见 emoji 占 2 列）。仅用于把 ^ 放到正确列，不参与任何解析逻辑。
+func jsonDisplayWidth(r []rune) int {
+	width := 0
+	for _, ch := range r {
+		switch {
+		case ch == '\t':
+			width += 4
+		case ch < 32 || (ch >= 0x7f && ch < 0xa0):
+			width++
+		case unicode.In(ch, unicode.Han, unicode.Hangul, unicode.Hiragana, unicode.Katakana):
+			width += 2
+		case ch >= 0x1F300 && ch <= 0x1FAFF:
+			width += 2
+		case ch >= 0x1100 && (ch <= 0x115F ||
+			ch == 0x2329 || ch == 0x232A ||
+			(ch >= 0x2E80 && ch <= 0xA4CF && ch != 0x303F) ||
+			(ch >= 0xAC00 && ch <= 0xD7A3) ||
+			(ch >= 0xF900 && ch <= 0xFAFF) ||
+			(ch >= 0xFE10 && ch <= 0xFE19) ||
+			(ch >= 0xFE30 && ch <= 0xFE6F) ||
+			(ch >= 0xFF00 && ch <= 0xFF60) ||
+			(ch >= 0xFFE0 && ch <= 0xFFE6)):
+			width += 2
+		default:
+			width++
+		}
+	}
+	return width
+}
+
+func (a *App) runJSON(op string) {
+	a.jsonAutoGen++
+	a.runJSONNow(op)
+}
+
+func (a *App) runJSONNow(op string) {
+	src := a.jsonIn.Peek()
+	srcB := a.jsonInB.Peek()
 	a.lastJSONOp = op
 	a.jsonErr.Set("")
+	a.jsonErrCtx.Set(nil)
+	a.jsonAutoPaused.Set(false)
 	a.jsonGen.Set(0)
 	fail := func(err error) {
 		a.jsonErr.Set(a.errText(err))
 		a.jsonOut.Set("")
+		a.setJSONErrorContext(op, src, srcB, err)
 	}
 	opt := jsonx.Options{Indent: a.jsonIndentStr(), SortKeys: a.jsonSort.Peek(), EscapeNonASCII: a.jsonEscapeASCII.Peek()}
 	switch op {
@@ -201,11 +464,11 @@ func (a *App) runJSON(op string) {
 		}
 		a.jsonOut.Set(out)
 	case "struct_diff":
-		if strings.TrimSpace(a.jsonInB.Peek()) == "" {
+		if strings.TrimSpace(srcB) == "" {
 			fail(i18n.E("json.b_empty"))
 			return
 		}
-		changes, err := jsonx.StructDiff(src, a.jsonInB.Peek())
+		changes, err := jsonx.StructDiff(src, srcB)
 		if err != nil {
 			fail(err)
 			return
@@ -230,11 +493,11 @@ func (a *App) runJSON(op string) {
 		}
 		a.jsonOut.Set(strings.TrimRight(b.String(), "\n"))
 	case "schema":
-		if strings.TrimSpace(a.jsonInB.Peek()) == "" {
+		if strings.TrimSpace(srcB) == "" {
 			fail(i18n.E("json.b_empty"))
 			return
 		}
-		issues, err := jsonx.ValidateSchema(src, a.jsonInB.Peek())
+		issues, err := jsonx.ValidateSchema(src, srcB)
 		if err != nil {
 			fail(err)
 			return

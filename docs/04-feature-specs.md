@@ -29,6 +29,8 @@
 
 **当前状态（v0.2.2）**：格式化 / 压缩 / 校验 / JSONC / jq / Go 结构体 / TS 接口 / 流式格式化 / 流式压缩 / NDJSON 逐行格式化已上线；新增“转义非 ASCII”开关（输出 `\uXXXX`，非 BMP 字符输出 UTF-16 代理对，流式 / 压缩 / NDJSON 一致）；新增 JSON → TOML 与 JSON ↔ query string 转换（对象 `[a.b]` 子表、对象数组 `[[items]]`、嵌套 `a[b]` / 数组 `a[0]`）；新增按路径的结构 diff（增 / 删 / 改，长值截断显示）；新增内置 JSON Schema 校验（type / required / properties / additionalProperties / items / additionalItems / enum / const / minimum / maximum / exclusiveMinimum / exclusiveMaximum / multipleOf / minLength / maxLength / pattern / minItems / maxItems / uniqueItems / minProperties / maxProperties / allOf / anyOf / oneOf / not 与本地 `$defs` `$ref`，错误按路径本地化）。
 
+**体验升级（2026-12，见 §4.17）**：文档 / 缩进 / 键排序 / 非 ASCII 转义 / jq 表达式 / B 面板变化后 220 ms 防抖自动执行当前操作（首次默认格式化，jq 输入直接切到 jq）；参与当前操作的输入合计 ≤ 256 KiB 才自动执行（结构对比 / Schema 计入 B 面板），超限立即清掉过期结果并显示暂停提示，显式按钮仍可处理任意大小；JSON 语法错误下方展示截取的出错行与 `^`（长行居中裁切、Tab 展开、中文按显示宽度对齐，A/B 面板能定位到真正出错的一边）；格式化 / 压缩结果新增「应用到输入」；首页识别为 JSON 后直达工具页即出格式化结果；主结果区移到对比 / Schema 之前，移动端收紧输入高度让结果更早进入首屏；自动执行不写历史。
+
 ## 4.2 转义 / 编码链
 
 | 深度规格 | 验收标准 |
@@ -410,3 +412,41 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 无头渲染实测（1440×1000）：中文浅色显示 3 处匹配、蓝选区首条命中、组表格 `$0/$1/$2` 与位置，点「下一处」后摘要变成「当前第 2 / 3 处匹配」且高亮随选中切换；替换模式同时显示替换结果 `<name> <version>.1 <mode>` 和结果表格；切到英文 + 深色后文案与对比度正常；390×844 手机视口单列展示、无横向溢出。
 - 实际浏览器 Web 构建（WASM，`?tool=regex` 直达）：在画布内输入 `(\w+)=(\w+)` 与 `name=tol version=0.1 mode=local`，无需点击即自动出现「共 3 处匹配」、高亮与捕获组表格；切到 390×844 视口无横向溢出，用 End 滚动到捕获组表格确认布局。页面顶栏读数为 `scrollWidth=390`。
 - 预设现在会填入各自的示例（此前示例字段未被使用），避免先点预设再猜输入；`清空` 会取消尚未触发的自动重算。
+
+## 4.17 体验对标：JSON 工作台即时反馈与错误定位
+
+**调研日期**：2026-12-20。JSON 工作台是首屏最高频入口，按 `docs/02` §2.7 以 JSON Editor Online、json.cn、DevToys 为标杆逐项核对。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [JSON Editor Online 首页](https://jsoneditoronline.org/) / [Features](https://jsoneditoronline.org/features/)：Text / Tree / Table 三种编辑模式；Format / Smart Format / Copy formatted；打开文档即校验是否合法 JSON，不是合法 JSON 时提示出错位置并在可能时自动修复；结构对比在数据层而不是文本层高亮差异；Transform / Query 有预览与向导；官方称支持最大 512 MB 文档，并可离线使用。
+- [JSON Editor Online 文档/FAQ](https://jsoneditoronline.org/help/index.html)：代码模式粘贴后 Format / Copy formatted 一键完成；校验不通过会指出位置并可能提供 auto-repair；查询可写表达式后看预览再转换；Schema 校验问题同时内联展示与底部列表汇总，点击可定位。
+- [JSON.cn](https://www.json.cn/)：JSON 在线解析、压缩转义、编辑器、排序、JSONPath、JSON5、转 JSON Schema / Go / TypeScript / Java 等形成一套常用入口，说明「校验 / 格式化 / 查询 / 转换」应在一个工作台内连贯完成，而不是每次开口令才看到结果。
+- [DevToys 官网](https://devtoys.app/)：主打本地离线、Smart Detection、Rich code editor；工具清单含 JSON 格式化 / JSON↔YAML / JSON Array to Table / JSONPath Tester，印证桌面工具也要把常用格式操作做到即贴即用。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 即时校验 / 格式化 | JSON Editor Online 打开文档即校验；代码模式可 Format / Copy formatted | 220 ms 防抖自动执行当前操作，首次默认格式化；修改缩进 / Sort keys / Escape non-ASCII 仍沿用当前操作刷新；首页识别 JSON 后直达即出结果 | 持平即时反馈核心；本地优先无需点按钮，自动执行不写历史 |
+| 把错误放在眼前 | JSON Editor Online 指出错误位置并可能自动修复；Schema 问题可点击定位 | 保留行列 + 标准细节，新增出错行片段与 `^`；长行居中裁切、Tab 展开、中文 / emoji 按显示宽度对齐；对比 / Schema 能在 A、B 两个输入中定位真正出错的一侧 | 错误上下文超过原规格；**未实现 auto-repair**，不声称追平 |
+| 查询预览 | JSON Editor Online 的 Transform 有预览、向导、多查询语言 | jq 输入框一改就自动出结果（直接切到 jq 操作），不需要先点「执行 jq」；仍支持 previous jq 表达式 | 持平即时预览；暂不做多语言 / 向导，保留 jq 单语言 |
+| 结果进入操作流 | JSON Editor Online 支持 Copy formatted / 可在文本模式继续编辑 | 每个结果显示「复制结果」；格式化 / 压缩结果新增「应用到输入」，可一键把规范结果回填后继续编辑 | 持平常用流程；**未实现** 语法高亮编辑器 / Tree / Table 模式 |
+| 主结果首屏可见 | JSON Editor Online 双面板并排展示编辑与结果 | 主结果区上移到对比 / Schema 之前；移动端输入高度 10 → 6 行、B 面板 6 → 4 行；1440×1000 首屏同时看到输入、操作与结果，390×844 首屏可见结果标题与正文开头 | 为窄屏 / 纵向布局的取舍；不把原先把结果压在首屏以下的状态留着 |
+| 大输入顺畅 | JSON Editor Online 宣称支持到 512 MB；DevToys 离线桌面处理 | 现有流式 Format / Minify / NDJSON 继续保留；自动运行设 256 KiB 上限，超过后立刻清掉过期结果并显示「已暂停自动更新」，点按钮仍可手动处理 | **故意取舍**：WASM 单线程不为每次输入冒险处理大文件；不宣称已与 JSON Editor Online 的 512 MB 浏览器体验等价 |
+
+**有意不做 / 已知差距**：Tree / Table 结构化编辑、Smart Format 的紧凑排版、JsonRepair 自动修复、多查询语言（JMESPath / JSON Query / JSONPath）、查询向导、Schema 问题点击定位到源码、语法高亮编辑器。它们需要独立编辑器 / 解析器投入，其中云端或大文件内存模式与 TOL 本地优先 / WASM 边界冲突；本轮把高频「贴入→看见格式化 / 错误定位→回填继续」做顺，不虚报已追平全部能力。
+
+**实现与边界**：
+
+- `ui/json.go` 增加 `scheduleJSON` / `scheduleJSONJQ`（220 ms 防抖，读取当前操作；jq 强制切到 jq）、256 KiB 自动阈值（仅当前操作为 `struct_diff` / `schema` 时把 B 面板计入阈值）、`jsonAutoPaused` 暂停提示；运行沿用现有纯函数 `jsonx.*`，不把解析移入 UI。
+- `clearJSONResult` 在输入清空 / 超限时清掉过期结果、错误、上下文并恢复暂停状态；`clearJSON` 取消待执行计时器和 `lastJSONOp`；`applyJSONResult` 幂等回填输入。
+- 错误上下文用 `errors.As(err, *jsonx.SyntaxError)`，`jsonErrorExcerpt` 只做展示：140 显示列窗口、Tab 展开为 4 空格、`jsonDisplayWidth` 处理 CJK / emoji 占 2 列；不修改标准库原始错误细节。
+- 结果区移到对比 / Schema 之前，移动端主输入 6 行 / B 输入 4 行；自动执行只对 ≤ 256 KiB 运行，显式操作不受自动上限影响。
+
+**验收证据**：
+
+- `ui/json_ux_test.go`：自动格式化不写历史；Sort keys 选项自动刷新；显式 Go struct 后输入变化继续自动重算；jq 输入自动切换到 jq；非法 JSON 自动报错并附正确行列与 `^`，修正后自动恢复；>256 KiB 暂停并清掉过期输出，缩小后可恢复；清空取消待执行自动运行；应用回填与长行 / Tab / CJK 检查；B 面板错误定位到 B 而非 A。
+- MyGo Tester 无头实测（1440×1000 / 390×844）：在 "JSON 输入" 里实际键入紧凑 JSON 后 220 ms 自动出现格式化结果与「应用到输入」；在 "jq 表达式" 里键入 `.b` 后自动得到 22；错误页可见「出错位置 + 行 + ^」；>256 KiB 显示「已暂停自动更新」；中文浅色、英文深色布局均无截断；移动端无横向溢出且改为 6 行输入，首屏能看到结果区。
+- 实际 WASM 浏览器（`?tool=json`，1440×1000）：点「填入示例」立即得到格式化结果；勾选「按键名排序」后无需再点格式化即重排输出；点「应用到输入」后主输入变为排序后的格式化 JSON；在 jq 输入框键入 `.id` 自动得到 `1024`；在 390×844 视口页面 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,627,940 字节（约 6.32 MB）。
