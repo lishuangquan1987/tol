@@ -96,6 +96,7 @@ type App struct {
 	jsonGen         *mgo.Signal[int] // 0 普通结果 / 1 Go 结构体 / 2 TS 接口 / 3 结构对比 / 4 Schema 校验
 	jsonAutoPaused  *mgo.Signal[bool]
 	jsonErrCtx      *mgo.Signal[*jsonErrorContext]
+	timeAutoPaused  *mgo.Signal[bool]
 
 	// 转义与编解码
 	escIn      *mgo.Signal[string]
@@ -424,6 +425,10 @@ type App struct {
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
 	lastJSONOp   string
 	jsonAutoGen  int
+	timeAutoGen  int
+	snowAutoGen  int
+	cronAutoGen  int
+	dateAutoGen  int
 	lastEscOp    string
 	lastConvOp   string
 	lastRegex    string
@@ -514,6 +519,7 @@ func NewApp(version string) *App {
 		jsonGen:         mgo.NewSignal(0),
 		jsonAutoPaused:  mgo.NewSignal(false),
 		jsonErrCtx:      mgo.NewSignal[*jsonErrorContext](nil),
+		timeAutoPaused:  mgo.NewSignal(false),
 
 		escIn:      mgo.NewSignal(""),
 		escOut:     mgo.NewSignal(""),
@@ -912,11 +918,17 @@ func (a *App) refreshOutputs() {
 	if a.timeOut.Peek() != "" {
 		a.runTime()
 	}
+	if a.timeZoneOut.Peek() != "" {
+		a.runTimeZones()
+	}
 	if a.snowOut.Peek() != "" {
 		a.runSnow()
 	}
 	if a.cronOut.Peek() != "" || a.cronErr.Peek() != "" {
 		a.runCron()
+	}
+	if a.dateOut.Peek() != "" || a.dateErr.Peek() != "" {
+		a.runDate()
 	}
 	if a.hashOut.Peek() != "" {
 		a.runHash()

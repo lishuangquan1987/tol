@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,18 @@ import (
 
 const sampleTime = "1700028800\n1700028800000\n2023-11-15 06:13:20\nnow"
 
+const (
+	timeAutoDelay    = 200 * time.Millisecond
+	timeAutoMaxBytes = 256 << 10
+)
+
+// timeQuickField 是「一键复制」卡片中的一行。LabelKey 对应 i18n 文案，
+// Value 是可直接复制的标准格式数据（不随界面语言变化）。
+type timeQuickField struct {
+	LabelKey string
+	Value    string
+}
+
 func (a *App) timePage() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -29,19 +42,30 @@ func (a *App) timePage() {
 		textArea(a.timeIn,
 			ant.Placeholder(tr("time.placeholder")),
 			ant.TextAreaRows(6),
-			ant.AriaLabel(tr("time.aria")))
+			ant.AriaLabel(tr("time.aria")),
+			ant.OnChange(a.scheduleTime))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 			ant.Button(tr("time.convert"), ant.Primary(), ant.OnClick(a.runTime))
 			ant.Button(tr("time.now_btn"), ant.OnClick(func() {
 				a.timeIn.Set(strconv.FormatInt(time.Now().Unix(), 10))
-				a.runTime()
+				a.runTimeAll()
 			}))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.timeIn.Set(sampleTime) }))
-			a.clearButton(a.timeIn, a.timeOut, a.timeZoneOut)
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+				a.timeIn.Set(sampleTime)
+				a.runTimeAll()
+			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearTime))
+		})
+		ant.Paragraph(tr("time.live_hint", timeAutoMaxBytes/1024), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if a.timeAutoPaused.Get() {
+				ant.Alert(tr("time.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("time.live_paused_desc", timeAutoMaxBytes/1024)))
+			}
 		})
 
 		a.resultCard(tr("time.result_title"), a.timeOut)
+		a.timeQuickCopyCard(t, tr, lang)
 
 		ant.Card(tr("time.zone_card"), func() {
 			ant.Paragraph(tr("time.zone_hint"), ant.TextSecondary())
@@ -51,7 +75,7 @@ func (a *App) timePage() {
 				for i, z := range zones {
 					items = append(items, ant.SelectItem[int]{Label: tr(z.NameKey), Value: i})
 				}
-				ant.SelectOf(a.timeZone, items, ant.AriaLabel(tr("time.zone_aria")))
+				ant.SelectOf(a.timeZone, items, ant.AriaLabel(tr("time.zone_aria")), ant.OnChange(a.runTimeZones))
 			}, func() {
 				ant.Button(tr("time.zone_btn"), ant.Primary(), ant.OnClick(a.runTimeZones))
 			})
@@ -62,7 +86,8 @@ func (a *App) timePage() {
 			a.inlineFieldRow(t, func() {
 				ant.TextInput(a.snowIn,
 					ant.Placeholder(tr("time.snow_placeholder")),
-					ant.AriaLabel(tr("time.snow_aria")))
+					ant.AriaLabel(tr("time.snow_aria")),
+					ant.OnChange(a.scheduleSnow))
 			}, func() {
 				ant.Button(tr("time.snow_btn"), ant.OnClick(a.runSnow))
 				ant.Button(tr("time.snow_gen"), ant.OnClick(a.genSnow))
@@ -74,7 +99,8 @@ func (a *App) timePage() {
 			a.inlineFieldRow(t, func() {
 				ant.TextInput(a.cronIn,
 					ant.Placeholder(tr("time.cron_placeholder")),
-					ant.AriaLabel(tr("time.cron_aria")))
+					ant.AriaLabel(tr("time.cron_aria")),
+					ant.OnChange(a.scheduleCron))
 			}, func() {
 				ant.Button(tr("time.cron_btn"), ant.OnClick(a.runCron))
 			})
@@ -90,7 +116,7 @@ func (a *App) timePage() {
 			field := func(labelKey string, sig *mgo.Signal[string], ph string) {
 				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr(labelKey), ant.TextStrong())
-					ant.TextInput(sig, ant.Placeholder(ph), ant.AriaLabel(tr(labelKey)))
+					ant.TextInput(sig, ant.Placeholder(ph), ant.AriaLabel(tr(labelKey)), ant.OnChange(a.scheduleDate))
 				})
 			}
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
@@ -104,6 +130,7 @@ func (a *App) timePage() {
 					a.dateA.Set("2024-01-01")
 					a.dateB.Set("2024-12-31")
 					a.dateOffset.Set("30")
+					a.runDate()
 				}))
 			})
 			a.errorAlert(a.dateErr)
@@ -112,8 +139,130 @@ func (a *App) timePage() {
 	})
 }
 
+// scheduleTimeRun 延迟执行某个时间工具的自动重算；各输入使用独立 generation，
+// 连续输入只执行最后一次，互不取消对方的待执行任务。自动执行不写历史。
+func (a *App) scheduleTimeRun(gen *int, fn func()) {
+	*gen++
+	seq := *gen
+	time.AfterFunc(timeAutoDelay, func() {
+		a.postUI(func() {
+			if seq != *gen {
+				return
+			}
+			oldSuppress := a.suppressHis
+			a.suppressHis = true
+			fn()
+			a.suppressHis = oldSuppress
+		})
+	})
+}
+
+func (a *App) scheduleTime() {
+	if len(a.timeIn.Peek()) > timeAutoMaxBytes {
+		a.timeAutoGen++
+		a.timeOut.Set("")
+		a.timeZoneOut.Set("")
+		a.timeAutoPaused.Set(true)
+		return
+	}
+	a.timeAutoPaused.Set(false)
+	a.scheduleTimeRun(&a.timeAutoGen, a.runTimeAll)
+}
+
+func (a *App) scheduleSnow() { a.scheduleTimeRun(&a.snowAutoGen, a.runSnow) }
+
+func (a *App) scheduleCron() { a.scheduleTimeRun(&a.cronAutoGen, a.runCron) }
+
+func (a *App) scheduleDate() { a.scheduleTimeRun(&a.dateAutoGen, a.runDate) }
+
+// runTimeAll 同时刷新主换算结果与已经开启的多时区结果；时区刷新不重复写历史。
+func (a *App) runTimeAll() {
+	a.runTime()
+	if a.timeZoneOut.Peek() != "" {
+		oldSuppress := a.suppressHis
+		a.suppressHis = true
+		a.runTimeZones()
+		a.suppressHis = oldSuppress
+	}
+}
+
+// clearTime 清空主输入与时间 / 时区结果，并取消尚未触发的自动换算。
+func (a *App) clearTime() {
+	a.timeAutoGen++
+	a.timeIn.Set("")
+	a.timeOut.Set("")
+	a.timeZoneOut.Set("")
+	a.timeAutoPaused.Set(false)
+}
+
+// timeFirstValidInput 返回输入中的第一条有效时间（跳过空行与无法识别的行）。
+func timeFirstValidInput(input string) (raw string, tm time.Time, unit timex.Unit, ok bool) {
+	for _, line := range strings.Split(strings.ReplaceAll(input, "\r\n", "\n"), "\n") {
+		raw = strings.TrimSpace(line)
+		if raw == "" {
+			continue
+		}
+		parsed, parsedUnit, err := timex.ParseLoose(raw)
+		if err == nil {
+			return raw, parsed, parsedUnit, true
+		}
+	}
+	return "", time.Time{}, "", false
+}
+
+// timeQuickFields 返回第一行有效时间的不同表示，供逐项一键复制。
+func timeQuickFields(tm time.Time) []timeQuickField {
+	return []timeQuickField{
+		{LabelKey: "time.quick_seconds", Value: strconv.FormatInt(tm.Unix(), 10)},
+		{LabelKey: "time.quick_milliseconds", Value: strconv.FormatInt(tm.UnixMilli(), 10)},
+		{LabelKey: "time.quick_microseconds", Value: strconv.FormatInt(tm.UnixMicro(), 10)},
+		{LabelKey: "time.quick_nanoseconds", Value: timeUnixNanoString(tm)},
+		{LabelKey: "time.quick_utc", Value: tm.UTC().Format("2006-01-02 15:04:05 UTC")},
+		{LabelKey: "time.quick_local", Value: tm.In(time.Local).Format("2006-01-02 15:04:05 MST")},
+		{LabelKey: "time.quick_iso", Value: tm.UTC().Format(time.RFC3339Nano)},
+	}
+}
+
+// timeUnixNanoString 用大整数计算纳秒时间戳，避免 time.UnixNano 在 2262 年
+// 之后 / 1678 年之前溢出；负时间也按 floor(秒) + 非负纳秒正确换算。
+func timeUnixNanoString(tm time.Time) string {
+	n := new(big.Int).Mul(big.NewInt(tm.Unix()), big.NewInt(1_000_000_000))
+	n.Add(n, big.NewInt(int64(tm.Nanosecond())))
+	return n.String()
+}
+
+// timeQuickCopyCard 对第一行有效时间给出逐格式复制按钮。
+func (a *App) timeQuickCopyCard(theme *mgo.Theme, tr func(string, ...any) string, lang i18n.Lang) {
+	mgo.Dynamic(func() {
+		input := a.timeIn.Get()
+		if len(input) > timeAutoMaxBytes {
+			return
+		}
+		raw, tm, unit, ok := timeFirstValidInput(input)
+		if !ok {
+			return
+		}
+		ant.Card(tr("time.quick_title"), func() {
+			ant.Paragraph(tr("time.quick_hint", raw, timex.UnitName(unit, lang)), ant.TextSecondary())
+			for _, field := range timeQuickFields(tm) {
+				field := field
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(theme.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ant.Paragraph(tr(field.LabelKey), ant.TextSecondary())
+						ant.Paragraph(field.Value, ant.TextStrong())
+					})
+					ant.Button(tr("common.copy"), ant.Size(ant.Small), ant.ButtonText(),
+						ant.AriaLabel(tr("time.quick_copy_aria", tr(field.LabelKey))),
+						ant.OnClick(func() { a.copyText(field.Value) }))
+				})
+			}
+		})
+	})
+}
+
 // runTimeZones 把输入的时间（复用上方输入框）同时按 UTC、本地与所选时区列出。
 func (a *App) runTimeZones() {
+	a.timeAutoPaused.Set(false)
 	in := strings.TrimSpace(a.timeIn.Peek())
 	if in == "" {
 		a.timeZoneOut.Set("")
@@ -149,6 +298,7 @@ func (a *App) runTimeZones() {
 }
 
 func (a *App) runTime() {
+	a.timeAutoPaused.Set(false)
 	in := strings.TrimSpace(a.timeIn.Peek())
 	if in == "" {
 		a.timeOut.Set("")
@@ -161,6 +311,10 @@ func (a *App) runTime() {
 
 func (a *App) runSnow() {
 	s := strings.TrimSpace(a.snowIn.Peek())
+	if s == "" {
+		a.snowOut.Set("")
+		return
+	}
 	var b strings.Builder
 	if v, err := strconv.ParseUint(s, 10, 64); err == nil && s != "" {
 		opt := timex.DefaultSnowflake()
