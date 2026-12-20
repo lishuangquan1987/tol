@@ -208,21 +208,22 @@ type App struct {
 	timeZoneOut *mgo.Signal[string]
 
 	// 哈希与生成
-	hashIn    *mgo.Signal[string]
-	hashOut   *mgo.Signal[string]
-	hashItems []hashx.Item // 结构化哈希结果（每算法一行，单独复制）
-	hashRev   *mgo.Signal[int]
-	uuidOut   *mgo.Signal[string]
-	pwLen     *mgo.Signal[float64]
-	pwUpper   *mgo.Signal[bool]
-	pwLower   *mgo.Signal[bool]
-	pwDigit   *mgo.Signal[bool]
-	pwSym     *mgo.Signal[bool]
-	pwNoAmb   *mgo.Signal[bool]
-	pwOut     *mgo.Signal[string]
-	pwScore   *mgo.Signal[string] // 强度文案 key
-	pwErr     *mgo.Signal[string]
-	pwErrRaw  error // 仅 UI 线程读写，语言切换后据此重译密码生成错误
+	hashIn         *mgo.Signal[string]
+	hashOut        *mgo.Signal[string]
+	hashItems      []hashx.Item // 结构化哈希结果（每算法一行，单独复制）
+	hashRev        *mgo.Signal[int]
+	hashAutoPaused *mgo.Signal[bool]
+	uuidOut        *mgo.Signal[string]
+	pwLen          *mgo.Signal[float64]
+	pwUpper        *mgo.Signal[bool]
+	pwLower        *mgo.Signal[bool]
+	pwDigit        *mgo.Signal[bool]
+	pwSym          *mgo.Signal[bool]
+	pwNoAmb        *mgo.Signal[bool]
+	pwOut          *mgo.Signal[string]
+	pwScore        *mgo.Signal[string] // 强度文案 key
+	pwErr          *mgo.Signal[string]
+	pwErrRaw       error // 仅 UI 线程读写，语言切换后据此重译密码生成错误
 
 	// MD5 反查
 	crackIn      *mgo.Signal[string]
@@ -438,6 +439,8 @@ type App struct {
 	lastEscOp    string
 	escAutoGen   int
 	queryAutoGen int
+	hashAutoGen  int
+	pwAutoGen    int
 	lastConvOp   string
 	lastRegex    string
 	regexAutoGen int
@@ -622,19 +625,20 @@ func NewApp(version string) *App {
 		timeZone:    mgo.NewSignal(1),
 		timeZoneOut: mgo.NewSignal(""),
 
-		hashIn:  mgo.NewSignal(""),
-		hashOut: mgo.NewSignal(""),
-		hashRev: mgo.NewSignal(0),
-		uuidOut: mgo.NewSignal(""),
-		pwLen:   mgo.NewSignal(float64(16)),
-		pwUpper: mgo.NewSignal(true),
-		pwLower: mgo.NewSignal(true),
-		pwDigit: mgo.NewSignal(true),
-		pwSym:   mgo.NewSignal(true),
-		pwNoAmb: mgo.NewSignal(false),
-		pwOut:   mgo.NewSignal(""),
-		pwScore: mgo.NewSignal(""),
-		pwErr:   mgo.NewSignal(""),
+		hashIn:         mgo.NewSignal(""),
+		hashOut:        mgo.NewSignal(""),
+		hashRev:        mgo.NewSignal(0),
+		hashAutoPaused: mgo.NewSignal(false),
+		uuidOut:        mgo.NewSignal(""),
+		pwLen:          mgo.NewSignal(float64(16)),
+		pwUpper:        mgo.NewSignal(true),
+		pwLower:        mgo.NewSignal(true),
+		pwDigit:        mgo.NewSignal(true),
+		pwSym:          mgo.NewSignal(true),
+		pwNoAmb:        mgo.NewSignal(false),
+		pwOut:          mgo.NewSignal(""),
+		pwScore:        mgo.NewSignal(""),
+		pwErr:          mgo.NewSignal(""),
 
 		crackIn:      mgo.NewSignal(""),
 		crackDict:    mgo.NewSignal(true),
@@ -794,6 +798,9 @@ func NewApp(version string) *App {
 	a.runID()
 	if initialID != pageHome {
 		a.recordRecent(initialID)
+	}
+	if initialID == "hash" {
+		a.ensurePassword()
 	}
 	return a
 }
@@ -1247,7 +1254,9 @@ func (a *App) openWith(toolID, text string) {
 	case "time":
 		a.timeIn.Set(text)
 	case "hash":
+		a.hashAutoGen++
 		a.hashIn.Set(text)
+		a.runHash()
 	case "barcode":
 		a.barcodeIn.Set(text)
 	case "cert":
@@ -1283,6 +1292,9 @@ func (a *App) navigate(id string) {
 	}
 	a.navOpen.Set(false)
 	a.scroll.ScrollTo(0, 0)
+	if id == "hash" {
+		a.ensurePassword()
+	}
 }
 
 // newHistoryItem 根据一次输入生成历史条目：Preview 为首行截断（列表展示），

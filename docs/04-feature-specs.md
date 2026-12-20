@@ -68,6 +68,8 @@
 
 **当前状态（v0.4.1）**：已实现解码、HS / RS / ES / PS 系列（256 / 384 / 512）验签与签发（公钥支持 PEM 公钥与证书）、生成密钥对（HMAC 共享密钥、RSA 2048、P-256 / P-384 / P-521）；`exp` 以“X 天后过期 / 已过期 X”展示并在结果顶部高亮过期状态，无 `exp` 的 token 显示“无 exp 声明”；未验签时明确提示“签名未校验”；提供表单化编辑 Payload（sub / iss / aud / jti / 附加 JSON / TTL），TTL 自动写入 `iat` 与 `exp`。v0.4.1 起验签区提供显式「验签算法」下拉（生成密钥对时自动同步签发算法），`jwtx.Verify` 要求传入期望算法并校验 header `alg` 完全一致，HMAC 系列拒绝 PEM 公私钥作为密钥以防算法混淆；JWT 令牌 / 签名结果不再写入历史记录，启动读取旧历史时自动过滤并回写清理其中残留的明文 JWT。
 
+**哈希与密码体验升级（2026-12，见 §4.21）**：哈希输入变化 220 ms 防抖自动计算 MD5 / SHA-1 / SHA-256 / SHA-512 / CRC32，自动执行不写历史；合计 > 256 KiB 清空过期结果、暂停自动计算并提示，显式按钮仍可运行；每算法单独复制并新增「复制全部摘要」；样例一键立即计算；首页识别直达与 `openWith` 立即出结果。首次进入哈希页（侧栏 / 命令面板 / `?tool=hash` 深链接 / 首页识别直达）自动生成默认密码，已有密码或错误时不重复；长度或字符集任何改动 180 ms 防抖后自动重新生成；手动「生成密码」可立即换一批并取消待执行定时。密码强度新增 4 段主题色条（弱→Danger、一般→Warning、强/很强→Success），沿用文字强度标签与复制；切换语言会取消尚未触发的自动重生成，绝不替换用户已有密码。密码生成器前移到 MD5 反查之前，首屏更早触达。
+
 ### 4.4.1 MD5 反查（v0.5.0）
 
 MD5 在数学上不可逆，不存在一般性求逆算法。本工具提供「弱口令恢复」而非「解密」：界面与文档明确写清这一边界，不夸大能力。
@@ -568,3 +570,40 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色，真实聚焦输入并键入）：普通 Base64 输入自动出现「智能识别 · Base64 解码」及可打印预览而结果区仍空；点「采用」后完整结果移到按钮前、智能卡去重；中文 / 英文 / 亮暗均无截断。390×844 下智能卡、操作按钮与 query 参数表单列、无横向溢出；真实键入 URL 后参数行与拼回 URL 自动出现且焦点保留。
 - 实际 WASM 浏览器（`?tool=escape`，1440×1000）：键入无填充 Base64 `SGVsbG8sIFRPTA` 后自动显示 `Hello, TOL` 预览；点「采用」结果区立即出现 `Hello, TOL`；改为 `V09STEQ` 后不点按钮自动重跑 Base64 解码为 `WORLD`；改为 Hex `48656c6c6f2c20544f4c`，上次 Base64 留下的乱码结果仍在时，智能卡自动给出「Hex 解码 → Hello, TOL」替代建议（可一键采用）；分段键入 URL 时即使中途触发自动解析，输入焦点仍在、完整 URL 连续键入成功，参数行与自动拼回 URL 出现。390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,676,538 字节（约 6.37 MB）。
+
+## 4.21 体验对标：哈希即时计算、默认密码与自动重生成
+
+**调研日期**：2026-12-20。哈希与密码是同一高频入口，按 `docs/02` §2.7 核对 1Password Password Generator、DevToys 与 CyberChef。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [1Password Password Generator](https://1password.com/password-generator/)：打开页面即见生成器——Choose password type（Random / Memorable / PIN）、Customize characters / numbers / symbols、Generated password，以及 Copy password / Refresh password；FAQ 强调随机、唯一、密码学强，支持 memorable 类型但仍保持强随机。页面未提供哈希功能。
+- [DevToys](https://devtoys.app/)（2.0）：30 个默认离线工具含 Password（Generators）、Hash / Checksum、UUID；以 Smart Detection 降低选工具成本，强调本地、隐私优先。适合作为「同屏多生成工具、参数输入、复制反馈」的标杆。
+- [CyberChef](https://gchq.github.io/CyberChef/)：提供哈希 / 校验操作、Recipe 与 Auto Bake，输入 / 输出分区、操作错误与超时提示；能处理很大输入与文件，算法覆盖远超五种摘要，适合作为哈希计算完整度 / 自动重算的上限参照。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 打开即有用 | 1Password 打开即展示生成密码、可复制 / 刷新；DevToys 每个工具打开即可用 | 首次进入哈希页自动生成一个默认长度 16 的随机密码（侧栏 / 命令面板 / 深链接 / 首页识别直达），已有密码或错误时不覆盖；哈希输入变化 220 ms 自动出五种摘要；样例 / 首页识别立即出结果 | 补齐首次进入还要多点一次的缺口；默认密码、自动哈希均为本地计算，无网络请求 |
+| 参数改动反馈 | 1Password 有类型（Random / Memorable / PIN）与字符 / 数字 / 符号定制，Refresh 按钮换新；TOL 原有需手动点生成 | 长度（4–128）+ 大写 / 小写 / 数字 / 符号 / 排除易混字符；任一改动 180 ms 后自动重新生成，无需点按钮；手动「生成密码」立即换一批并取消待执行定时；无效组合自动显示本地化错误并于重新勾选后恢复 | 核心即时反馈追平；**没有** Memorable 口令 / PIN 类型，仅有字符随机模式；批导出也未做 |
+| 强度反馈 | 1Password FAQ 强调强随机与唯一性；DevToys 生成工具提供即时结果 | 新增 4 段主题色强度条：0 空 / 1 弱（Danger）/ 2 一般（Warning）/ 3 强 / 4 很强（Success），与中文 / 英文文字强度标签并存；评分沿用 `hashx.Strength`（字符池熵 + 连续重复惩罚），不伪造精确猜测时间 | 比旧版仅一个文字 Tag 更易扫读；**未**声称与 1Password 的强度评估算法或展示一致 |
+| 哈希结果复用 | CyberChef 输出区直接看 / 复制；TOL 旧版逐算法复制图标 | MD5 / SHA-1 / SHA-256 / SHA-512 / CRC32 并排；每算法单独复制 + 新增「复制全部摘要」一键复制五行；复制沿用统一 toast 反馈 | 小步补齐批量复用；**没有** CyberChef 的 SHA-3 / 更多算法、文件 / 2GB 输入或操作配方 |
+| 防止误替换 | 密码工具应避免用户复制后未察觉地换掉密码 | 任意选项改动自动重生成是显式期望；切换界面语言 / 亮暗不会重新生成密码——语言切换前递增 `pwAutoGen` 取消尚未触发的定时，仅重译强度 / 错误文案；已有密码时再次进入页面也不覆盖 | 在自动化的同时守住「密码不被悄悄替换」的底线；这一条为本轮额外安全约束 |
+| 大输入 / 首屏 | CyberChef 支持大输入与文件；1Password 生成器在首屏 | 哈希主输入 > 256 KiB 清空过期结果、暂停自动计算并提示，显式按钮仍可运行；密码生成器前移到 MD5 反查卡片之前，避免首屏先被反查占满 | 有界降级，不宣称大文件哈希；密码卡片首屏可见性提高，但哈希结果展开时仍会占据较多垂直空间 |
+
+**有意不做 / 已知差距**：1Password 的 Memorable（口语口令）与 PIN 类型、密码历史 / 批量导出 / 导入、强度估计的精确性声明；CyberChef 的更多哈希算法（如 SHA-3 系列）、加盐 / HMAC 快捷入口、文件拖入与超大可流式文件；DevToys 的 Smart Detection 到多个工具窗口的自动跳转。当前 TOL 密码生成器仅实现字符随机模式，实际能力与旧规格中提到的 EFF 词表 / 批导出仍有差距，本节明确记录，后续可继续补齐。
+
+**实现与边界**：
+
+- `ui/hash.go`：`scheduleHash` 独立 generation + 220 ms 防抖，自动调用包在 `suppressHis` 下运行；主输入超过 `256 KiB` 清空 `hashOut / hashItems / hashRev`、置 `hashAutoPaused`；`runHash` 显式入口递增 generation 取消定时并清除暂停；`clearHash` 取消待执行任务并清空；新增「复制全部摘要」按钮。`schedulePassword` 用独立 `pwAutoGen` + 180 ms 防抖；`runPassword` 立即执行并取消待执行定时；`ensurePassword` 仅在 `pwOut == "" && pwErr == ""` 时不重复生成。
+- `passwordCard(t, tr)` 抽出密码生成器卡并移到 MD5 反查之前；长度 `NumberInput` 与五个复选框都挂 `OnChange(a.schedulePassword)`；`passwordStrengthMeter` 用 4 段等宽主题色条表示 0–4 分，宽度 `t.Space(24)`、间隙与高度用 `t.Space`，颜色仅来自 `Danger / Warning / Success / SurfacePressed`。`refreshPasswordTexts` 在语言切换时先 `pwAutoGen++`，确保在途防抖不会替换密码。
+- 首次进入路径：`navigate("hash")` 调用 `ensurePassword`；`NewApp` 当 `initialID == "hash"` 时直接调用 `ensurePassword`（覆盖 `?tool=hash` 深链接）；`openWith("hash", text)` 递增哈希 generation、写入输入并立即 `runHash`，随后 `navigate` 再补默认密码；历史中的密码生成不写入 hash 历史。
+- `internal/i18n/catalog_v14.go` 新增中英文自动哈希提示、暂停标题 / 说明与「复制全部摘要」；其余复用既有强度 / 长度 / 密码选项文案。新增文案遵循 `%d KiB` 占位符与双语对齐。
+
+**验收证据**：
+
+- `ui/hash_ux_test.go`：`TestHashAutoRunAndPauseResume` 校验自动计算五种摘要、不写历史、>256 KiB 暂停清过期、缩小恢复、空输入清空；`TestHashClearCancelsPending` 校验清空取消待执行定时；`TestPasswordAutoRegeneratesOnOptionChanges` 校验长度变化自动重生成、取消符号后无符号、无字符集时报错并清旧密码、重新勾选后恢复；`TestEnsurePasswordAndLanguageSwitchDoesNotRegenerate` 校验默认密码与语言切换取消在途重生成且密码不变；`TestHashManualRunCancelsPendingAuto` 校验手工计算取消旧定时且不被旧结果覆盖；`TestHashOpenWithComputesDigestAndDefaultPassword` 校验首页识别直达立即出摘要与默认密码；`TestPasswordStrengthKeyConsistency` 校验评分 / 文案 key 范围。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：首次进入生成 16 位默认密码并显示绿色 4 段强度条与「强度：很强」；真实聚焦「待计算文本」键入 `hello` 后自动出现五行摘要且密码保持不变；点击取消「符号 !@#$…」后不点生成按钮即自动换新密码且不再含符号；密码卡片在 MD5 反查之前，390×844 下输入、结果、密码卡与强度条单列无横向溢出。
+- 实际 WASM 浏览器（`?tool=hash`，1440×1000）：深链接打开即出现一个 16 位默认随机密码、4 段绿色强度条与复制按钮；键入 `hello` 后无需点按钮出现 MD5 `5d41402abc4b2a76b9719d911017c592` 等五种摘要；点击取消符号后密码从原值自动变为不含符号的新 16 位密码；切换 English 后界面标签更新而密码保持不变；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,680,818 字节（约 6.37 MB）。

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
@@ -11,6 +12,12 @@ import (
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
+)
+
+const (
+	hashAutoDelay     = 220 * time.Millisecond
+	hashAutoMaxBytes  = 256 << 10
+	passwordAutoDelay = 180 * time.Millisecond
 )
 
 func (a *App) hashPage() {
@@ -26,18 +33,23 @@ func (a *App) hashPage() {
 		textArea(a.hashIn,
 			ant.Placeholder(tr("hash.placeholder")),
 			ant.TextAreaRows(6),
-			ant.AriaLabel(tr("hash.aria")))
+			ant.AriaLabel(tr("hash.aria")),
+			ant.OnChange(a.scheduleHash))
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 			ant.Button(tr("hash.calc"), ant.Primary(), ant.OnClick(a.runHash))
 			ant.Button(tr("hash.uuid"), ant.OnClick(a.runUUID))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.hashIn.Set(tr("hash.sample")) }))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(func() {
-				a.hashIn.Set("")
-				a.hashOut.Set("")
-				a.hashItems = nil
-				a.hashRev.Set(a.hashRev.Peek() + 1)
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+				a.hashIn.Set(tr("hash.sample"))
+				a.runHash()
 			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearHash))
+		})
+		ant.Paragraph(tr("hash.live_hint", hashAutoMaxBytes/1024), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if a.hashAutoPaused.Get() {
+				ant.Alert(tr("hash.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("hash.live_paused_desc", hashAutoMaxBytes/1024)))
+			}
 		})
 
 		// 哈希结果：每种算法一行（名称 + 摘要 + 单独复制）
@@ -66,9 +78,12 @@ func (a *App) hashPage() {
 						})
 					}
 				})
+				ant.Button(tr("hash.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.hashOut.Peek()) }))
 			})
 		})
 		a.resultCard(tr("hash.uuid_result"), a.uuidOut)
+		// 密码生成器比 MD5 反查更常用：提到并排位置，避免首屏先被反查卡片占满。
+		a.passwordCard(t, tr)
 
 		// MD5 反查卡片
 		ant.Card(tr("hash.crack_title"), func() {
@@ -111,69 +126,118 @@ func (a *App) hashPage() {
 			})
 		})
 
-		ant.Card(tr("hash.pw_card"), func() {
-			// 长度输入框占满“生成”按钮之外的全部宽度；移动端上下堆叠。
-			pwField := func() {
-				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
-					ant.Paragraph(tr("hash.length"), ant.TextStrong())
-					ant.NumberInput(a.pwLen, ant.NumberRange(4, 128), ant.NumberStep(1), ant.AriaLabel(tr("hash.len_aria"))).Style(s.Width(s.Fill))
+	})
+}
+
+// passwordCard 渲染密码生成器：长度 / 字符集改动 180 ms 后自动重生成，并显示
+// 4 段强度条与文字强度。首屏位置放在哈希结果与 MD5 反查之间。
+func (a *App) passwordCard(t *mgo.Theme, tr func(string, ...any) string) {
+	ant.Card(tr("hash.pw_card"), func() {
+		// 长度输入框占满“生成”按钮之外的全部宽度；移动端上下堆叠。
+		pwField := func() {
+			mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
+				ant.Paragraph(tr("hash.length"), ant.TextStrong())
+				ant.NumberInput(a.pwLen, ant.NumberRange(4, 128), ant.NumberStep(1), ant.AriaLabel(tr("hash.len_aria")), ant.OnChange(a.schedulePassword)).Style(s.Width(s.Fill))
+			})
+		}
+		if a.isMobile() {
+			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
+				pwField()
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
+				})
+			})
+		} else {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
+				pwField()
+				ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
+			})
+		}
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ant.Checkbox(a.pwUpper, tr("hash.opt_upper"), ant.OnChange(a.schedulePassword))
+			ant.Checkbox(a.pwLower, tr("hash.opt_lower"), ant.OnChange(a.schedulePassword))
+			ant.Checkbox(a.pwDigit, tr("hash.opt_digit"), ant.OnChange(a.schedulePassword))
+			ant.Checkbox(a.pwSym, tr("hash.opt_sym"), ant.OnChange(a.schedulePassword))
+			ant.Checkbox(a.pwNoAmb, tr("hash.opt_noamb"), ant.OnChange(a.schedulePassword))
+		})
+
+		mgo.Dynamic(func() {
+			pw := a.pwOut.Get()
+			scoreKey := a.pwScore.Get()
+			if e := a.pwErr.Get(); e != "" {
+				ant.Paragraph(e, ant.TextSecondary())
+				return
+			}
+			if pw == "" || scoreKey == "" {
+				return
+			}
+			score := tr(scoreKey)
+			level, _ := hashx.Strength(pw)
+			actions := func() {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					a.passwordStrengthMeter(t, level)
+					ant.Tag(tr("hash.strength", score))
+					ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.pwOut.Peek()) }))
 				})
 			}
 			if a.isMobile() {
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-					pwField()
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
-					})
-				})
-			} else {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
-					pwField()
-					ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
-				})
-			}
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Checkbox(a.pwUpper, tr("hash.opt_upper"))
-				ant.Checkbox(a.pwLower, tr("hash.opt_lower"))
-				ant.Checkbox(a.pwDigit, tr("hash.opt_digit"))
-				ant.Checkbox(a.pwSym, tr("hash.opt_sym"))
-				ant.Checkbox(a.pwNoAmb, tr("hash.opt_noamb"))
-			})
-
-			mgo.Dynamic(func() {
-				pw := a.pwOut.Get()
-				scoreKey := a.pwScore.Get()
-				if e := a.pwErr.Get(); e != "" {
-					ant.Paragraph(e, ant.TextSecondary())
-					return
-				}
-				if pw == "" || scoreKey == "" {
-					return
-				}
-				score := tr(scoreKey)
-				actions := func() {
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-						ant.Tag(tr("hash.strength", score))
-						ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.pwOut.Peek()) }))
-					})
-				}
-				if a.isMobile() {
-					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-						a.codeBlock(pw)
-						actions()
-					})
-					return
-				}
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 					a.codeBlock(pw)
 					actions()
 				})
+				return
+			}
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				a.codeBlock(pw)
+				actions()
 			})
 		})
 	})
 }
 
+// scheduleHash 在输入变化后自动计算摘要（220 ms 防抖）。超过 256 KiB 时
+// 清空过期结果并暂停自动执行，显式按钮仍可处理。
+func (a *App) scheduleHash() {
+	a.hashAutoGen++
+	seq := a.hashAutoGen
+	if len(a.hashIn.Peek()) > hashAutoMaxBytes {
+		a.hashOut.Set("")
+		a.hashItems = nil
+		a.hashRev.Set(a.hashRev.Peek() + 1)
+		a.hashAutoPaused.Set(true)
+		return
+	}
+	a.hashAutoPaused.Set(false)
+	time.AfterFunc(hashAutoDelay, func() {
+		a.postUI(func() {
+			if seq != a.hashAutoGen {
+				return
+			}
+			oldSuppress := a.suppressHis
+			a.suppressHis = true
+			a.runHashNow()
+			a.suppressHis = oldSuppress
+		})
+	})
+}
+
+func (a *App) clearHash() {
+	a.hashAutoGen++
+	a.hashIn.Set("")
+	a.hashOut.Set("")
+	a.hashItems = nil
+	a.hashRev.Set(a.hashRev.Peek() + 1)
+	a.hashAutoPaused.Set(false)
+}
+
+// runHash 是显式立即计算入口：取消尚未触发的自动任务并清除暂停提示。
 func (a *App) runHash() {
+	a.hashAutoGen++
+	a.runHashNow()
+}
+
+func (a *App) runHashNow() {
+	a.hashAutoPaused.Set(false)
 	text := a.hashIn.Peek()
 	if text == "" {
 		a.hashOut.Set("")
@@ -200,7 +264,27 @@ func (a *App) runUUID() {
 	a.uuidOut.Set(u)
 }
 
+// schedulePassword 在长度 / 字符集选项变化后自动重新生成密码，避免用户调整
+// 选项后还要记得点一次按钮；手动按钮仍可立即换一批。
+func (a *App) schedulePassword() {
+	a.pwAutoGen++
+	seq := a.pwAutoGen
+	time.AfterFunc(passwordAutoDelay, func() {
+		a.postUI(func() {
+			if seq != a.pwAutoGen {
+				return
+			}
+			a.runPasswordNow()
+		})
+	})
+}
+
 func (a *App) runPassword() {
+	a.pwAutoGen++
+	a.runPasswordNow()
+}
+
+func (a *App) runPasswordNow() {
 	pw, err := hashx.Password(hashx.PasswordOptions{
 		Length:           int(a.pwLen.Peek()),
 		Upper:            a.pwUpper.Peek(),
@@ -223,9 +307,44 @@ func (a *App) runPassword() {
 	a.pwScore.Set(scoreKey)
 }
 
+// ensurePassword 首次打开哈希页时生成一个默认密码；已有密码或错误时不打扰。
+func (a *App) ensurePassword() {
+	if a.pwOut.Peek() == "" && a.pwErr.Peek() == "" {
+		a.runPasswordNow()
+	}
+}
+
+// passwordStrengthMeter 用 4 段主题色条配合文字强度标签显示评分。仅用给定
+// 0–4 级分数着色：弱→Danger，一般→Warning，强 / 很强→Success。
+func (a *App) passwordStrengthMeter(t *mgo.Theme, level int) {
+	if level < 0 {
+		level = 0
+	}
+	if level > 4 {
+		level = 4
+	}
+	mgo.Row().Style(s.Width(t.Space(24)), s.Gap(t.Space(0.75)), s.Align(s.Center)).Children(func() {
+		for i := 0; i < 4; i++ {
+			bg := t.SurfacePressed
+			if i < level {
+				switch level {
+				case 1:
+					bg = t.Danger
+				case 2:
+					bg = t.Warning
+				default:
+					bg = t.Success
+				}
+			}
+			mgo.Box().Style(s.Grow(1), s.MinHeight(t.Space(1.25)), s.Background(bg), s.Radius(t.Space(0.6)))
+		}
+	})
+}
+
 // refreshPasswordTexts 在切换语言后只重译密码强度与错误文案，绝不重新随机生成密码，
 // 避免用户已生成 / 复制的密码被悄悄替换。强度只改 scoreKey，密码本身保持不变。
 func (a *App) refreshPasswordTexts() {
+	a.pwAutoGen++ // 取消语言切换前尚未触发的自动重生成，密码绝不因切换语言而改变
 	if pw := a.pwOut.Peek(); pw != "" {
 		if _, scoreKey := hashx.Strength(pw); scoreKey != "" {
 			a.pwScore.Set(scoreKey)
