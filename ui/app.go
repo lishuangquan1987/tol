@@ -348,6 +348,7 @@ type App struct {
 	mockFormat *mgo.Signal[int]
 	mockOut    *mgo.Signal[string]
 	mockErr    *mgo.Signal[string]
+	mockMeta   *mgo.Signal[string]
 	mockRan    bool
 
 	// Compose ↔ docker run
@@ -490,6 +491,7 @@ type App struct {
 	baseAutoGen       int
 	colorAutoGen      int
 	compAutoGen       int
+	mockAutoGen       int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int
@@ -805,6 +807,7 @@ func NewApp(version string) *App {
 		mockFormat: mgo.NewSignal(0),
 		mockOut:    mgo.NewSignal(""),
 		mockErr:    mgo.NewSignal(""),
+		mockMeta:   mgo.NewSignal(""),
 
 		compIn:         mgo.NewSignal(""),
 		compOut:        mgo.NewSignal(""),

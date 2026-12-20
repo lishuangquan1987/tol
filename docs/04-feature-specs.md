@@ -1062,3 +1062,38 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：Compose→docker run 结果标题「docker run 命令」、复制 / 用作输入按钮、to_run 高亮；docker run→Compose 标题「Compose 文件」、from_run 高亮；非法输入显示本地化错误并清结果；深色英文 `Compose file` / `Use as input` / `Copy result` / `docker run → Compose` 不截断；手机端标题、结果卡、按钮与示例 / 清空布局无溢出；`TestZZComposeUXTypingAuto` 用 `Focus + Type` 真实键入 `docker run --name demo nginx:alpine` 后 `Tester.Advance(300ms)` 自动出现 `Compose 文件` 与 `demo:`。
 - 实际 WASM 浏览器（`?tool=compose`，1440×1000）：点「填入示例」立即把 Compose 示例转为两条 `docker run` 命令（`# redis` / `# web`）；把输入替换为 `docker run -d --name demo -p 9000:80 nginx:alpine` 后不点按钮自动识别为 `docker run → Compose`，结果标题「Compose 文件」且 from_run 按钮高亮；点「用作输入」后输入变为生成的 YAML、旧结果消失且未立即反向转换；在回填 YAML 末尾追加空格后不点按钮自动转回 `docker run` 命令（to_run 高亮）；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,769,995 字节（约 6.46 MB）。
+
+## 4.34 体验对标：Mock 假数据首次即出、参数自动重生成与种子递增换一批
+
+**调研日期**：2026-12-20。Mock 页此前只有默认参数（10 条 / 种子 42 / 中文 / JSON）与「生成假数据」按钮：首次打开是空白结果，必须点按钮；修改数量 / 种子 / 语言 / 格式不会自动更新；种子固定，重复点「生成假数据」得到完全相同的行，想换数据只能手动改种子；数量 / 种子非法时静默回退默认值（`0` 静默变成 10、`abc` 种子静默变成 42），用户看不出实际生效值；结果没有条数 / 语言 / 格式 / 种子元信息。按 `docs/02` §2.7 核对 Mockaroo、generatedata.com 与 Faker.js。
+
+**网上调研（实际访问并核对的页面 / 官方资料）**：
+
+- [Mockaroo](https://www.mockaroo.com/)：页面写明「Mockaroo lets you generate up to 1,000 rows of realistic test data in CSV, JSON, SQL, and Excel formats.」；在线界面默认带字段 / 类型 / 选项预览（可见 Row Number、First Name、Last Name、Email Address、Gender、IP Address v4 等字段），操作含 Generate Data、Preview、Save As...、Derive from Example...；可自定义 schema / 字段、保存与 API，页面标示更大用量为付费方案（$60/year 起）并提供私有部署 Docker 镜像。
+- [generatedata.com — GitHub 官方仓库](https://github.com/benkeen/generatedata)：README 说明它是生成任意格式随机数据的引擎，带约 30 种 Data Types、12 种 Export Types（含 CSV、SQL、JSON 等）与约 32 个国家的数据集；`generatedata.com` 页面抓取仅返回标题（SPA），页面细节不臆测，数据能力按 README 核对。
+- [Faker.js — GitHub 官方仓库](https://github.com/faker-js/faker)：README 说明生成大量逼真测试数据，模块含 Person / Location / Date / Finance / Commerce / Hacker / Number & String 等、支持 70+ locales、模板与显式随机种子（`faker.seed(123)`，再次设置同种子重置序列得到一致结果）；是 JS 开发库，无现成零代码页面。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核对） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 首次打开 / 即时反馈 | Mockaroo 页面默认展示字段预览与 Generate Data；generatedata / Faker 需配置或写代码；TOL 旧版默认参数但结果空白、必须点击 | 首次打开自动按默认参数（10 条 / 中文 / JSON / 种子 42）生成一次，不写历史；任一参数变化 180 ms 防抖自动重新生成，不写历史；结果元信息显示「条数 · 语言 · 格式 · 实际种子」 | 消除「有默认值却空白」的首屏等待；即时性对齐 Mockaroo 预览，并免去 generatedata / Faker 的配置或编码 |
+| 换一批 | Mockaroo 提供 Generate Data；generatedata 可再次生成；TOL 旧版同种子重复点击结果不变，需要用户懂种子含义后手动改数字 | 新增「换一批（种子 +1）」：递增种子输入框并立即生成新一批、写一次历史；固定种子始终可复现（结果元信息与输入框均显示当前种子）；显式「生成假数据」与换一批写历史，自动刷新不写 | 一键新数据比旧版顺；保留显式种子确定性这一 Faker.js 同类的可复现优势，且把种子摆在界面而非代码里 |
+| 参数校验与可见性 | Mockaroo 字段 / 选项约束清晰；TOL 旧版非数字数量 / 种子静默回退默认（用户不知实际值） | 数量必须为 1–1000 整数、种子必须为整数；非法时清空过期结果与元信息并显示本地化错误（如「数量需为 1–1000 的整数」/「随机种子需为整数」），修正后自动恢复；空值仍回退默认 10 / 42 并在元信息中显示实际生效值；错误不写历史 | 可解释、可恢复；比静默降级透明 |
+| 字段 / 类型 / 格式广度 | Mockaroo：自定义 schema、字段类型与选项、Excel；generatedata：约 30 种数据类型、12 种导出格式、约 32 国数据集；Faker.js：70+ locales 与众多模块；TOL 固定 12 列（id/name/gender/email/phone/id_card/bank_card/address/company/job/ip/created_at）、中英两种语言、JSON / CSV / SQL / Lines 四格式 | 保留既有 12 列与四种格式；未增加自定义字段 / schema、Excel、XML / TSV 等格式、更多数据类型（金额 / 商品 / 日期区间等）、更多语言与国家数据集 | 深度上明显落后 Mockaroo / generatedata / Faker 的字段库；本轮补齐的是「零配置可复现」与操作流，不把固定 schema 说成任意数据生成 |
+| 输出与隐私 | Mockaroo / generatedata 在线生成并可下载 / 保存；Faker 在本地代码中生成；TOL 旧版仅结果卡复制 | 结果卡保留「复制结果」并上移展示元信息（旧 `resultCard` 的复制保留）；全部数据在本地 WASM / 桌面生成，无上传；CLI `tol mock` 已有显式 `--seed / -n / 格式 / 输出`；**没有** 下载文件、保存 schema、Excel 导出、HTTP API 或更多 locale 选择 | 本地隐私与零配置是优势；文件导出 / 模板 / API 等明确未做 |
+
+**有意不做 / 已知差距**：自定义字段 / schema 构建器与字段类型 / 选项；超过 12 列或可选列子集（如只生成订单 / 商品 / 金额）；Excel / XML / TSV 等更多导出格式、文件下载与保存；超过 1,000 行、服务端 API / 批量任务；70+ locale 与国家数据集；Faker 式模板 / 模块函数；CLI 自动生成 / 元信息 / 换一批（CLI 仍按显式参数运行）。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 `mockMeta *mgo.Signal[string]` 与 `mockAutoGen int`；`mockRan` 保留用于语言切换刷新。
+- `ui/mock.go`：`mockPage` 为数量 / 种子输入与语言 / 格式 Segmented 挂 `ant.OnChange(a.scheduleMock)`；参数卡标题「生成参数」，按钮改为「生成假数据」+「换一批（种子 +1）」，附自动重生成提示；首次打开若结果与错误均为空则 `scheduleMock()`；`mockResultCard` 动态显示元信息、代码块与复制结果；`scheduleMock` 180 ms 防抖 + generation，在窗口上下文用 `currentUIContext().After`、无窗口单元测试回退 `postUI + time.AfterFunc`；`runMockNow(record)` 集中校验数量（空回退 10、非整数或不在 1–1000 报错）、种子（空回退 42、非整数报错）、读取语言 / 格式、调用 `mockx.Generate`，成功写 `mockOut` 与 `mockMeta`（`mock.meta` 使用实际生效值），仅在 `record` 时 `pushHistory("mock", count+" "+locale)`；`failMock` 同时清 `mockOut / mockMeta / mockErr`；`regenerateMock` 将当前种子（非法 / 空按默认 42）+1 写入输入框并立即生成、写历史。
+- `internal/i18n/catalog_v27.go`：更新 `mock.desc`，新增 `mock.card`、`mock.regenerate`、`mock.auto_hint`、`mock.meta`、`mock.err_count`、`mock.err_seed` 中英文文案。
+
+**验收证据**：
+
+- `ui/mock_ux_test.go`：`TestMockAutoDeterministicMetaAndValidation` 校验自动生成不写历史与元信息「3 条 · 中文 · JSON · 种子 42」、同种子复现 / 换种子输出变化、格式切 CSV / 语言切 English / 数量切 2 均自动重生成且不写历史、显式生成写一次历史且同参数输出一致、后续自动不追加历史；数量 `0` / `1001` / `abc` 报「数量需为 1–1000 的整数」并清旧结果 / 元信息，修正后自动恢复；种子 `abc` 报「随机种子需为整数」并清旧结果，改回 42 自动恢复。`TestMockRegenerateIncrementsSeedAndHistory` 校验「换一批」将 42→43→44、输出改变、元信息更新且每次写历史；种子非法时换一批回到默认 42+1=43 并正常生成。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：首次打开 `Advance(250ms)` 后自动出现 10 条 JSON 与元信息「10 条 · 中文 · JSON · 种子 42」、不写历史；真实点击「换一批（种子 +1）」后种子 42→43、元信息与输出更新并增加一条历史；真实点击 `CSV` 后经引擎计时器自动变 CSV；数量 `0` 显示中文错误并清旧结果；英文深色下 `Mock data` / `Options` / `Generate` / `New batch (seed +1)` / `Result` / `5 rows · Chinese · JSON · seed 42` / `Copy result` 与提示完整不截断；手机端四个字段纵向堆叠、示例按钮与元信息无溢出。
+- 实际 WASM 浏览器（`?tool=mock`，1440×1000）：打开后不点按钮即显示「10 条 · 中文 · JSON · 种子 42」与 10 条数据；真实点击「换一批（种子 +1）」后输入种子 42→43、元信息变「种子 43」且首行姓名改变；把数量改为 `3` 后 180 ms 自动变「3 条 · 中文 · JSON · 种子 43」；真实点击 `CSV` 后自动变「3 条 · 中文 · CSV · 种子 43」并输出 CSV；把数量改为 `0` 后显示「数量需为 1–1000 的整数」、旧结果与元信息消失；改回 `3` 后自动恢复「3 条 · 中文 · CSV · 种子 43」；390×844 视口 `scrollWidth=390` 无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,773,021 字节（约 6.46 MB）。
