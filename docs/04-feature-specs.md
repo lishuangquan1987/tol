@@ -146,6 +146,8 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 **当前状态（v0.2.0）**：`internal/tools/unitx`、`internal/tools/colorx` 与对应页面已上线，接入侧栏「日常工具」分组、命令面板关键词、首页粘贴识别跳转与历史记录。
 
+**单位换算体验升级（2026-12，见 §4.29）**：数值、类别或输入单位变化后 160 ms 自动换算（自动不写历史），首次打开时默认 `100 米` 自动出结果（不写历史）；结果从纯文本列表改为结构化卡片：顶部原值表达式（如 `100 米 (m) =`），同类别每个目标单位独立成行（标签 + 格式化值 + 复制图标），桌面标签定宽同排、手机标签 + 复制在上 / 值下一行，底部保留「复制全部文本」；输入 >256 KiB 清空结果并暂停提示；非法数值 / 空输入给出本地化反馈并清旧结果；类别与输入单位变化触发重算；清空取消自动任务并复位数值 / 结果 / 错误 / 暂停（保留类别与输入单位）；`openWith("unit", text)` 立即按当前类别换算且不写历史。
+
 ## 4.8 流水线 recipe（差异化功能）
 
 把上面的工具串起来：`Base64 decode → gunzip → JSON 格式化 → 取某个字段`。
@@ -302,7 +304,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 一键清空与主操作快捷键
 
-- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色、单位换算；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换。
+- `App.clearButton` 统一渲染「清空」按钮：输入框恢复占位符，同时清除对应结果 / 错误信号及页面附属状态（如二维码 PNG 缓存、`lastEscOp` / `lastConvOp` / `lastCompOp` / `lastJWT` / `lastRegex` 等）。覆盖首页（仅清输入，保留历史记录）、JSON、转义、Recipe、二维码、时间戳（一并清空复用同一输入的多时区结果）、哈希、条形码、正则、文本对比、Compose、颜色；文本处理使用专用 `clearText` 清空输入 / 结果 / 查找词 / 替换词 / 忽略大小写 / 当前操作并取消待执行自动重算；格式转换使用专用 `clearConvert` 复位当前方向并取消待执行自动转换；URL/CIDR 使用专用 `clearURL` / `clearCIDR` 清空输入、文本结果、结构化结果 / 错误与暂停状态并取消待执行自动解析（以上四者视觉仍为统一「清空」按钮）；JWT 使用专用 `clearJWT` 清空令牌 / 结果 / 错误 / 过期与签名状态 / 当前模式并取消待执行自动任务（保留验签密钥）；加密工具使用专用 `clearHMAC` / `clearAES` 清空各自输入 / 结果 / 错误 / 暂停并取消待执行自动任务（`clearAES` 同时复位口令与当前方向）；证书解析使用专用 `clearCert` 清空 PEM 输入 / 文本报告 / 结构化证书结果 / 错误 / 暂停并取消待执行自动解析；命名风格使用专用 `clearNaming` 清空输入 / 六种结果 / 错误 / 暂停并取消待执行自动转换；单位换算使用专用 `clearUnit` 清空数值 / 文本结果 / 结构化行 / 来源表达式 / 错误 / 暂停并取消待执行自动换算（保留类别与输入单位）。
 - `Ctrl/Cmd+Enter`（`mgo.Shortcut(mgo.Cmd, mgo.KeyEnter)`）执行当前页主操作，与主按钮行为一致：JSON 格式化、转义按上次操作（默认去转义）、格式转换按上次操作（默认 JSON→YAML）、命名转换、Recipe 运行、URL/CIDR（优先有内容的输入）、二维码生成、JWT 解码、时间转换、哈希计算、ID 生成、条形码生成、证书解析、正则查找、文本对比、Mock 生成、Compose 转换、单位换算、颜色转换；文本输入为空时跳过，不弹错误。命令面板打开期间不触发，多行输入框内不会插入换行。
 
 ### 验收
@@ -874,3 +876,40 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：示例 `user_profile_image` 一次显示六种结果与逐项复制，`CONSTANT_CASE` 标签不换行截断；深色英文标题 / 六种标签 / 全部复制按钮不截断；手机端真实聚焦输入并键入 `get_userByID` 后不点按钮自动出现六种结果（如 `get_user_by_id` / `getUserById` / `GetUserById` / `GET_USER_BY_ID`），六行标签 + 复制在上、值在下且无横向溢出。
 - 实际 WASM 浏览器（`?tool=naming`，1440×1000）：键入 `HTTPServer get2-id` 后不点按钮立即给出 `http_server_get2_id` / `httpServerGet2Id` / `HttpServerGet2Id` / `http-server-get2-id` / `HTTP_SERVER_GET2_ID` / `http.server.get2.id`；末尾追加 ` v2` 后六种结果自动更新（如 `HTTP_SERVER_GET2_ID_V2`）；390×844 视口 `scrollWidth=390`，无横向溢出。
 - 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,733,784 字节（约 6.42 MB）。
+
+## 4.29 体验对标：单位换算自动重算、首次打开即出结果与结构化行复制
+
+**调研日期**：2026-12-20。单位换算页此前只有手动「换算」；类别 / 输入单位下拉与数值修改后必须先点按钮，且结果是一整块缩进纯文本，无法单独复制某个目标单位的数值；默认数值 `100` 存在但首次打开没有结果。按 `docs/02` §2.7 核对 UnitConverters.net、RapidTables Unit Conversion 与 OnlineConversion。
+
+**网上调研（实际访问并核对的页面）**：
+
+- [UnitConverters.net](https://www.unitconverters.net/)：顶部 Express Version 提供 Length / Temperature / Area / Volume / Weight / Time 六类与 From / To 下拉；下方还有大量分类完整转换器（长度、重量、体积、温度、面积、压力、能量、功率、速度等）与 cm→inches、kg→lbs 等常见换算直达链接。定位是「选来源单位与目标单位，得到两者换算」。
+- [RapidTables — Unit Conversion](https://www.rapidtables.com/convert/index.html)：明确写「Convert length, weight, temperature, area, volume, speed, time, energy, power, pressure, data and electrical units as you type」，上方 Quantity / From / To 两个数值框「Type in either field」（可从任一框输入反算），输入格式说明 `Accepts 1,5 · 1/2 · 2 1/4 · 1.6e-19`；列出 471 个转换器、13 个分类（长度 81、重量 43、温度 46、能量 42、功率 54、电气 69 等），并支持自定义公式转换器。是本轮最重要的体验标杆。
+- [OnlineConversion](https://www.onlineconversion.com/)：自称「Convert just about anything to anything else — Thousands of units, and millions of conversions」，按 Acceleration / Angles / Area / Astronomical / Cooking / Density / Energy / Flow Rate / Force / Frequency / Length / Light / Numbers / Power / Pressure / Speed / Temperature / Torque / Viscosity / Volume / Weight 等大量类别组织，另有 Fractions 页面；代表单位覆盖广度标杆。
+
+**对比与落地**：
+
+| 体验点 | 标杆做法（已核实） | TOL 本轮落地 | 结论 |
+| --- | --- | --- | --- |
+| 即时反馈 | RapidTables「as you type」并在两个数值框任一输入即换算；TOL 旧版数值 / 类别 / 输入单位变化后都要再点「换算」 | 数值、类别或输入单位变化后 160 ms 自动换算；首次打开默认 `100 米` 自动给出结果（不写历史）；示例立即换算；`openWith("unit", text)` 立即按当前类别 / 输入单位出结果且不写历史；显式「换算」仍可立即运行 | 补齐「输入即得结果」；TOL 旧版「默认值存在但无结果」的空窗一并消除 |
+| 结果呈现 | RapidTables 用 From / To 两框显示单个目标；UnitConverters.net 也先选目标单位；TOL 旧版是整块缩进纯文本、一次列同类别全部单位但无法单行复制 | 顶部原值表达式（如 `100 米 (m) =`，数值改为 2500 后自动变为 `2500 米 (m) =`），同类别每个目标单位独立成行（标签 + 格式化值 + 复制图标）；桌面标签宽 `t.Space(50)` 不收缩 + 值 + 复制，手机标签 + 复制在上 / 值下一行；底部保留「复制全部文本」多行报告 | 保留「一次看全类别」的广度，同时获得比纯文本更好的扫读与逐项复制；**没有** 只显示指定目标单位的精简模式 |
+| 反向输入 / 双向换算 | RapidTables 可从 From 或 To 任一数值框输入并反算；TOL 只有单一「数值」输入，结果值不可直接编辑反算 | 仍为「选输入单位 + 数值 → 列出同类别全部目标单位」单向模式；要反算需改选输入单位 | 明确落后于 RapidTables 的任一侧输入；列入未做 |
+| 输入格式 | RapidTables 接受逗号小数、分数、带分数与科学计数法；TOL 旧版 `strconv.ParseFloat` 只接受常规小数 / 科学计数法 | 保持数值解析：接受 `100`、`2.5`、`1e3` 等；非法值自动显示本地化错误并清除旧结果；空输入清空且不报错 | 常规十进制与科学计数法可用；**不支持** `1,5` / `1/2` / `2 1/4` 等格式，落后于 RapidTables，列入未做 |
+| 单位覆盖 | UnitConverters.net 与 OnlineConversion 覆盖数十类别；RapidTables 471 个转换器 / 13 类；TOL 旧版 6 类 37 个单位（长度 9、重量 7、温度 3、数据 6、时间 6、面积 6） | 保留六类 37 个单位与温度公式 / 数据 1024 进制；本轮未增单位或类别 | 覆盖广度明显小于三个标杆（尤其压力 / 能量 / 功率 / 速度 / 体积 / 频率等）；作为本地轻量常用集取舍，差距明示 |
+| 大输入 / 错误 / 清空 | 在线标杆未在抓取文本中声明大输入保护；TOL 之前无暂停 | 输入 >256 KiB 清空过期结果并暂停提示，显式按钮可立即运行；自动失败清结构化行 / 来源表达式 / 文本结果；清空取消待执行任务并复位（保留类别与输入单位）；显式空输入不报错 | 大输入有界、错误不残留旧结果；自动不写历史，显式换算 / 示例写一次历史 |
+| 离线 / 隐私 / 扩展 | 三个标杆均为在线站点；RapidTables 另有自定义公式转换器 | 全部本地 / WASM 计算，无网络；不做自定义公式、换算表、分享或下载 | 本地优先优于在线站；扩展能力明确未做 |
+
+**有意不做 / 已知差距**：体积 / 速度 / 压力 / 能量 / 功率 / 频率 / 加速度 / 密度 / 流量 / 力矩等更多类别与单位；RapidTables 式双向输入（从结果值反算）与目标单位单选模式；分数 / 带分数 / 逗号小数输入；自定义换算公式、换算表、批量换算、导出 / 分享；历史记录不保存自动换算（仅显式操作记录）；货币等实时汇率（离线工具不引入联网汇率）。
+
+**实现与边界**：
+
+- `ui/app.go`：新增 `unitRows *mgo.Signal[*[]unitRow]`、`unitSource *mgo.Signal[string]`、`unitAutoPaused *mgo.Signal[bool]` 与 `unitAutoGen int`；`openWith("unit", text)` 改为 `openWithUnit`。
+- `ui/unit.go`：`unitRow{NameKey, Value}`；`scheduleUnit` 160 ms 防抖 + 独立 generation，自动回调 `runUnitNow(false)`；输入 >256 KiB 清空 `unitOut / unitErr / unitRows / unitSource` 并暂停；`runUnit()` 显式入口（写历史），`runUnitNow(record)` 校验类别 / 输入单位，调用 `unitx.ConvertAll`，生成 `unitSource` 表达式、`unitRows`（排除源单位）与兼容旧版多行报告 `unitOut`；`clearUnit` 取消任务并清数值 / 结果 / 错误 / 暂停但保留类别与输入单位；`openWithUnit` 重置并立即不记历史换算；`unitPage` 在首次打开且默认值非空但无结果时调用 `scheduleUnit()`，使默认 `100 米` 自动出结果且不写历史。
+- 视图：数值 `ant.TextInput` 与两个 `SelectOf` 的 `OnChange` 统一接 `scheduleUnit`；类别变化先复位输入单位为 0；结果卡 `unitResultCard` 仅在 `unitRows` 非空时构建，顶部 `unitSource` 加粗、每目标单位由 `unitResultRow` 渲染（桌面标签宽 `t.Space(50)` 不收缩，手机上下排），复制按钮带 `common.copy` tooltip 与 `unit.copy_field_aria`，底部「复制全部文本」复制 `unitOut`；`internal/i18n/catalog_v22.go` 覆盖 `unit.desc` 并新增自动提示、暂停、复制全部与字段 aria 中英文文案。
+
+**验收证据**：
+
+- `ui/unit_ux_test.go`：`TestUnitAutoStructuredRowsAndHistory` 校验 `100` 米自动给出 8 个目标行（`km=0.1`、`cm=10000`、不含源单位）、来源表达式与多行报告、自动不写历史；数值改 `2.5` 自动重算不写历史；输入单位改 km 后排除源单位并得 `m=2500`；类别改温度 `100°C → °F=212 / K=373.15` 自动重算；显式换算写一次历史、后续自动不追加；非法值 `abc` 报错并清结构化行 / 来源 / 文本结果，改回有效值自动恢复。`TestUnitPauseClearAndOpenWith` 校验 >256 KiB 暂停并清结果、缩小恢复；清空取消待执行任务并复位数值 / 结果 / 错误 / 暂停但保留类别与输入单位、显式空输入不报错；`openWith("unit", " 3 ")` 立即按当前重量类别换算且不写历史。
+- MyGo Tester 实测（1440×1000 / 390×844，中文浅色 / 英文深色）：长度 100 米结构化行与逐项复制、温度 100°C 两行结果、面积类别中文及英文最长标签 `Square kilometer (km²)` 经加宽标签列后不换行；深色英文标题 / 字段 / 结果 / 复制按钮不截断；手机端标签 + 复制在上、值下一行且无横向溢出；`TestZZUnitUXFirstOpenAuto` 实测首次打开默认 `100 米` 自动出结果且不写历史。
+- 实际 WASM 浏览器（`?tool=unit`，1440×1000）：首次打开即自动显示 `100 米 (m) =` 与 8 行结果；把数值改为 `2500` 后不点按钮自动变为 `2500 米 (m) =`、`km=2.5`、`cm=250000`、`mi=1.553428` 等；改为 `abc` 后不点按钮自动显示「请输入有效数字："abc"」并清掉旧结果；点「填入示例」立即恢复；390×844 视口 `scrollWidth=390`，无横向溢出。
+- 提交前验证：`gofmt -l .` 为空，`go vet ./...` / `go test -count=1 ./...` / `mygo vet .` 全绿，六端交叉编译通过；Web 构建 wasm gzip 6,739,129 字节（约 6.43 MB）。

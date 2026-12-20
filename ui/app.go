@@ -357,11 +357,14 @@ type App struct {
 	lastCompOp string
 
 	// 单位换算
-	unitCat   *mgo.Signal[int]
-	unitFrom  *mgo.Signal[int]
-	unitValue *mgo.Signal[string]
-	unitOut   *mgo.Signal[string]
-	unitErr   *mgo.Signal[string]
+	unitCat        *mgo.Signal[int]
+	unitFrom       *mgo.Signal[int]
+	unitValue      *mgo.Signal[string]
+	unitOut        *mgo.Signal[string]
+	unitErr        *mgo.Signal[string]
+	unitRows       *mgo.Signal[*[]unitRow]
+	unitSource     *mgo.Signal[string]
+	unitAutoPaused *mgo.Signal[bool]
 
 	// 颜色转换
 	colorIn  *mgo.Signal[string]
@@ -474,6 +477,7 @@ type App struct {
 	cryptoAesAutoGen  int
 	certAutoGen       int
 	nameAutoGen       int
+	unitAutoGen       int
 	lastConvOp        string
 	lastRegex         string
 	regexAutoGen      int
@@ -792,11 +796,14 @@ func NewApp(version string) *App {
 		compOut: mgo.NewSignal(""),
 		compErr: mgo.NewSignal(""),
 
-		unitCat:   mgo.NewSignal(0),
-		unitFrom:  mgo.NewSignal(0),
-		unitValue: mgo.NewSignal("100"),
-		unitOut:   mgo.NewSignal(""),
-		unitErr:   mgo.NewSignal(""),
+		unitCat:        mgo.NewSignal(0),
+		unitFrom:       mgo.NewSignal(0),
+		unitValue:      mgo.NewSignal("100"),
+		unitOut:        mgo.NewSignal(""),
+		unitErr:        mgo.NewSignal(""),
+		unitRows:       mgo.NewSignal[*[]unitRow](nil),
+		unitSource:     mgo.NewSignal(""),
+		unitAutoPaused: mgo.NewSignal(false),
 
 		colorIn:  mgo.NewSignal("#2563eb"),
 		colorOut: mgo.NewSignal(""),
@@ -1322,7 +1329,7 @@ func (a *App) openWith(toolID, text string) {
 	case "compose":
 		a.compIn.Set(text)
 	case "unit":
-		a.unitValue.Set(strings.TrimSpace(text))
+		a.openWithUnit(text)
 	case "color":
 		a.colorIn.Set(strings.TrimSpace(text))
 	default:
