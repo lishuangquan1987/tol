@@ -55,7 +55,7 @@ func TestQRTemplateFailureClearsStaleMainResultAndSurvivesRefresh(t *testing.T) 
 
 	// 主内容刚改、自动生成尚在防抖中：显式模板失败应取消该任务，错误不能被稍后清掉。
 	a.qrIn.Set("https://example.com/pending-main")
-	a.scheduleQR()
+	a.onQRContentChanged()
 	a.applyQRTemplate()
 	if a.qrErr.Peek() != zhErr {
 		t.Fatalf("pending template failure error = %q, want %q", a.qrErr.Peek(), zhErr)
@@ -168,7 +168,7 @@ func TestQRTemplateDebounceCanceledByMainInputAndExplicitActions(t *testing.T) {
 
 	// 模板任务到期前输入新的主内容：主内容应胜出，不能被模板回写覆盖。
 	a.qrIn.Set("https://example.com/fresh-main")
-	a.scheduleQR()
+	a.onQRContentChanged()
 	waitQR(t, done, func() bool {
 		return a.qrOut.Peek() != "" && a.qrPNGFor == "https://example.com/fresh-main"
 	})
@@ -204,5 +204,103 @@ func TestQRTemplateDebounceCanceledByMainInputAndExplicitActions(t *testing.T) {
 	time.Sleep(260 * time.Millisecond)
 	if a.qrIn.Peek() != applied || a.qrPNGFor != applied || a.qrOut.Peek() == "" {
 		t.Fatalf("pending template task overwrote explicit apply content: in=%q want=%q for=%q", a.qrIn.Peek(), applied, a.qrPNGFor)
+	}
+}
+
+// TestQRTemplateAutoSurvivesNonContentOptionChanges 覆盖 Round 2 回归：模板字段输入后
+// 200 ms 等待期间修改纠错级别 / 配色（qrLevel / qrDark 的 OnChange → scheduleQR）不能
+// 取消模板自动填充；只有主内容输入（onQRContentChanged）才取消，防覆盖保持。
+func TestQRTemplateAutoSurvivesNonContentOptionChanges(t *testing.T) {
+	oldHook := postUIHook
+	done := make(chan struct{}, 32)
+	postUIHook = func(fn func()) {
+		fn()
+		done <- struct{}{}
+	}
+	defer func() { postUIHook = oldHook }()
+
+	a := newQRTestApp()
+	a.qrTplName.Set("wifi")
+	a.qrSSID.Set("MyWiFi")
+	a.scheduleQRTemplate()
+
+	// 模板任务待执行期间改纠错级别与配色：均走 scheduleQR（与 Segmented / 颜色输入框
+	// 的 OnChange 相同入口），不能取消模板自动填充。
+	a.qrLevel.Set(3)
+	a.scheduleQR()
+	a.qrDark.Set("#112233")
+	a.scheduleQR()
+
+	waitQR(t, done, func() bool {
+		return strings.Contains(a.qrIn.Peek(), "S:MyWiFi;") && a.qrOut.Peek() != "" && a.qrPNGFor == a.qrIn.Peek()
+	})
+	if a.qrErr.Peek() != "" || a.qrPNGErr.Peek() != "" {
+		t.Fatalf("template fill after level/color change: err=%q pngErr=%q", a.qrErr.Peek(), a.qrPNGErr.Peek())
+	}
+	if !strings.HasPrefix(a.qrIn.Peek(), "WIFI:T:WPA;S:MyWiFi;") {
+		t.Fatalf("template auto-fill was canceled by non-content option changes: in=%q", a.qrIn.Peek())
+	}
+	if !strings.Contains(a.qrOut.Peek(), "#112233") || a.qrLevelName() != "H" {
+		t.Fatalf("template output did not use latest level/color: level=%q out=%q", a.qrLevelName(), a.qrOut.Peek())
+	}
+	// 等过主内容自动任务的截止时间：旧主任务必须已被模板任务接管作废，不能把内容改回。
+	time.Sleep(60 * time.Millisecond)
+	if !strings.HasPrefix(a.qrIn.Peek(), "WIFI:") || a.qrPNGFor != a.qrIn.Peek() || !strings.Contains(a.qrOut.Peek(), "#112233") {
+		t.Fatalf("stale main auto-run overwrote template content: in=%q for=%q", a.qrIn.Peek(), a.qrPNGFor)
+	}
+
+	// 对照：主内容输入仍会取消挂起的模板自动填充（防覆盖语义保持）。
+	a.qrSSID.Set("NewSSID")
+	a.scheduleQRTemplate()
+	a.qrIn.Set("https://example.com/typed-main")
+	a.onQRContentChanged()
+	waitQR(t, done, func() bool {
+		return a.qrPNGFor == "https://example.com/typed-main" && a.qrOut.Peek() != ""
+	})
+	time.Sleep(60 * time.Millisecond)
+	if a.qrIn.Peek() != "https://example.com/typed-main" || a.qrPNGFor != "https://example.com/typed-main" {
+		t.Fatalf("pending template auto-fill overwrote typed main content: in=%q for=%q", a.qrIn.Peek(), a.qrPNGFor)
+	}
+}
+
+// TestQRTemplateEmptySkipKeepsUnrelatedError 覆盖：模板必填为空而自动跳过时，不得清掉
+// 无关的主二维码配色 / 批量 / 保存错误；错误继续按当前语言重译。
+func TestQRTemplateEmptySkipKeepsUnrelatedError(t *testing.T) {
+	oldHook := postUIHook
+	done := make(chan struct{}, 8)
+	postUIHook = func(fn func()) {
+		fn()
+		done <- struct{}{}
+	}
+	defer func() { postUIHook = oldHook }()
+
+	a := newQRTestApp()
+	a.qrIn.Set("https://example.com/main")
+	a.qrDark.Set("bogus")
+	a.scheduleQR()
+	waitQR(t, done, func() bool { return a.qrErr.Peek() != "" })
+	zhErr := a.qrErr.Peek()
+	if zhErr != i18n.T(i18n.ZhHans, "err.qr.color", "bogus") || a.qrErrRaw == nil {
+		t.Fatalf("color error setup: err=%q raw=%v", zhErr, a.qrErrRaw)
+	}
+
+	// WiFi 必填 SSID 为空：模板自动填充跳过，但当前配色错误必须保留。
+	a.qrTplName.Set("wifi")
+	a.qrSSID.Set("")
+	a.scheduleQRTemplate()
+	time.Sleep(260 * time.Millisecond)
+	if a.qrErr.Peek() != zhErr || a.qrErrRaw == nil {
+		t.Fatalf("empty template auto-skip cleared unrelated color error: err=%q want=%q raw=%v", a.qrErr.Peek(), zhErr, a.qrErrRaw)
+	}
+	if a.qrIn.Peek() != "https://example.com/main" {
+		t.Fatalf("empty template auto-skip changed main input: %q", a.qrIn.Peek())
+	}
+
+	// 切语言后保留同一错误并重译。
+	a.lang.Set(i18n.En)
+	a.refreshOutputs()
+	wantEn := i18n.T(i18n.En, "err.qr.color", "bogus")
+	if a.qrErr.Peek() != wantEn || a.qrErr.Peek() == zhErr {
+		t.Fatalf("color error after empty template skip not re-localized: got=%q want=%q", a.qrErr.Peek(), wantEn)
 	}
 }

@@ -109,7 +109,13 @@ func prepare(src string) (string, error) {
 	}
 	// JSONC：在保留原始空白 / 换行的前提下清理注释与尾逗号，并把清理后文本的
 	// 错误位置映射回原文（否则语法错误会错误地指向注释行）。
-	cleaned, offs := cleanJSONCMapped(src)
+	cleaned, offs, unterminated := cleanJSONCMapped(src)
+	if unterminated {
+		// 未闭合的块注释不是合法 JSONC：旧实现会把注释静默丢到末尾并接受
+		// '{"a":1} /*'，这里在输入末尾报告本地化语法错误。
+		line, col := Position(src, int64(len(src)))
+		return "", &SyntaxError{Line: line, Col: col, Key: "err.json.unclosed_comment"}
+	}
 	if cleaned != src {
 		if err := validateStrict(cleaned); err == nil {
 			return strings.TrimSpace(cleaned), nil
@@ -147,21 +153,23 @@ func validateStrict(src string) error {
 
 // CleanJSONC 去掉 // 与 /* */ 注释以及尾逗号；字符串字面量内的内容不受影响。
 func CleanJSONC(src string) string {
-	cleaned, _ := cleanJSONCMapped(src)
+	cleaned, _, _ := cleanJSONCMapped(src)
 	return cleaned
 }
 
 // cleanJSONCMapped 返回清理后的文本，以及清理后每个字节在原文中的字节偏移，
-// 供错误行列映射回原文使用。
-func cleanJSONCMapped(src string) (string, []int) {
-	cleaned, offs := stripCommentsMapped(src)
-	return stripTrailingCommasMapped(cleaned, offs)
+// 供错误行列映射回原文使用；unterminated 报告是否存在未闭合的块注释。
+func cleanJSONCMapped(src string) (string, []int, bool) {
+	cleaned, offs, unterminated := stripCommentsMapped(src)
+	cleaned, offs = stripTrailingCommasMapped(cleaned, offs)
+	return cleaned, offs, unterminated
 }
 
-func stripCommentsMapped(src string) (string, []int) {
+func stripCommentsMapped(src string) (string, []int, bool) {
 	b := []byte(src)
 	out := make([]byte, 0, len(b))
 	offs := make([]int, 0, len(b))
+	unterminated := false
 	appendByte := func(c byte, off int) {
 		out = append(out, c)
 		offs = append(offs, off)
@@ -206,6 +214,8 @@ func stripCommentsMapped(src string) (string, []int) {
 				if i+1 < len(b) {
 					i += 2
 				} else {
+					// 没有找到闭合的 */：记录未闭合，清理结果仍会继续处理但不作为合法 JSONC。
+					unterminated = true
 					i = len(b)
 				}
 				continue
@@ -217,7 +227,7 @@ func stripCommentsMapped(src string) (string, []int) {
 			i++
 		}
 	}
-	return string(out), offs
+	return string(out), offs, unterminated
 }
 
 func stripTrailingCommasMapped(src string, offs []int) (string, []int) {
@@ -590,7 +600,10 @@ func titleIdent(s string) string {
 	if out == "" {
 		return ""
 	}
-	if unicode.IsDigit(rune(out[0])) {
+	// Go 的导出标识符要求首字符为 Unicode 大写字母：数字、中文（Lo）等首 rune
+	// 不会被 encoding/json 当作可导出字段（会被直接忽略），统一加 X 前缀。
+	first, _ := utf8.DecodeRuneInString(out)
+	if !unicode.IsUpper(first) {
 		out = "X" + out
 	}
 	return out
@@ -680,16 +693,27 @@ func (g *goGen) typeFor(v any, hint string) string {
 func (g *goGen) object(name string, m map[string]any) {
 	var b strings.Builder
 	b.WriteString("type " + name + " struct {\n")
-	seen := map[string]bool{}
-	var fields []goField
+	keys := sortedKeys(m)
+	// 先判断本结构体是否需要生成 MarshalJSON / UnmarshalJSON，再命名字段：
+	// 这两个方法名必须在字段名集合中预占，避免键名 marshalJSON / unmarshalJSON
+	// 生成同名字段导致 "field and method with the same name" 编译失败。
 	needJSONMethods := false
-	for _, k := range sortedKeys(m) {
+	for _, k := range keys {
+		if !jsonTagUsable(k) {
+			needJSONMethods = true
+			break
+		}
+	}
+	seen := map[string]bool{}
+	if needJSONMethods {
+		seen["MarshalJSON"] = true
+		seen["UnmarshalJSON"] = true
+	}
+	var fields []goField
+	for _, k := range keys {
 		fn := fieldName(k, seen)
 		typ := g.typeFor(m[k], fn)
 		fields = append(fields, goField{goName: fn, key: k, typ: typ})
-		if !jsonTagUsable(k) {
-			needJSONMethods = true
-		}
 		switch {
 		case strings.Contains(k, ","):
 			// encoding/json 的 tag 语法里逗号后是选项（omitempty 等），无法表示

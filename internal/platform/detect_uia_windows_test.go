@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -288,16 +289,48 @@ func launchExternalUIAProbeWindow(t *testing.T) (*uiaProbeWindow, func()) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	var once sync.Once
 	cleanup := func() {
-		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
+		once.Do(func() {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		})
 	}
+	// 即使调用方在 defer 之前发生 Fatal/Skip，也保证不遗留辅助进程 / 窗口。
+	t.Cleanup(cleanup)
 	info := &uiaProbeWindow{
 		hwnd: want.HWnd, button: want.Button,
 		pid:        want.PID,
 		windowRect: want.WindowRect, buttonRect: want.ButtonRect,
 	}
 	return info, cleanup
+}
+
+// uiaSubtreeHasName 在最多 depth 层内查找 UIA 名称等于 want 的元素（用于
+// 区分“环境里 UIA provider 根本没暴露按钮”与“我们的下钻算法漏选”）。
+func uiaSubtreeHasName(root unsafe.Pointer, want string, depth int) bool {
+	if root == nil || depth <= 0 || uiaWalker == nil {
+		return false
+	}
+	var child unsafe.Pointer
+	if hr := uiaCall(uiaWalker, uiaWalkerIdxFirstChild, uintptr(root), uintptr(unsafe.Pointer(&child))); hr != 0 {
+		return false
+	}
+	for hops := 0; child != nil && hops < 64; hops++ {
+		found := uiaBStrProp(child, uiaElemIdxName) == want ||
+			(depth > 1 && uiaSubtreeHasName(child, want, depth-1))
+		var next unsafe.Pointer
+		hr := uiaCall(uiaWalker, uiaWalkerIdxNextSibling, uintptr(child), uintptr(unsafe.Pointer(&next)))
+		uiaRelease(child)
+		if found {
+			return true
+		}
+		if hr != 0 {
+			break
+		}
+		child = next
+	}
+	return false
 }
 
 func absInt(v int) int {
@@ -331,12 +364,17 @@ func TestUIAWindowsControlLevelDetection(t *testing.T) {
 	var descentRect Rect
 	var descentLabel string
 	descentFound := false
+	rootFound := false
+	providerHasButton := false
 	comOK := uiaWithCOM(func() {
 		root := uiaElementFromHandle(info.hwnd)
 		if root == nil {
 			return
 		}
+		rootFound = true
 		defer uiaRelease(root)
+		// 先确认此环境的 UIA provider 是否暴露了按钮，供环境限制时 Skip 判断。
+		providerHasButton = uiaSubtreeHasName(root, "TOL UIA Probe", 3)
 		child, rect, label := uiaDescend(root, cx, cy)
 		if child == nil {
 			return
@@ -348,7 +386,15 @@ func TestUIAWindowsControlLevelDetection(t *testing.T) {
 	if !comOK {
 		t.Skip("COM could not be initialized on the test thread")
 	}
+	if !rootFound {
+		t.Skip("UIA root element unavailable for the probe window in this environment")
+	}
 	if !descentFound {
+		if !providerHasButton {
+			// 无交互桌面 / UIA provider 未暴露子控件（例如 CI runner 会话限制）：
+			// 这是环境限制，不能当作回归失败；保留真实控件可见时的强断言。
+			t.Skipf("UIA provider does not expose the probe button in this environment; windowRect=%+v", info.windowRect)
+		}
 		t.Fatalf("uiaDescend from top-level root found no child control at button center (%d,%d); windowRect=%+v", cx, cy, info.windowRect)
 	}
 	if absInt(descentRect.X-info.buttonRect.X) > 2 || absInt(descentRect.Y-info.buttonRect.Y) > 2 ||
@@ -362,7 +408,10 @@ func TestUIAWindowsControlLevelDetection(t *testing.T) {
 	// 2) 公共入口：必须返回控件级矩形与标签（含名称），且不能等于父窗口整窗矩形。
 	rect, label, ok := ControlRectAtPoint(cx, cy)
 	if !ok {
-		t.Fatal("ControlRectAtPoint returned no result at probe button")
+		if _, _, gdiOK := WindowRectAtPoint(cx, cy); gdiOK {
+			t.Fatal("ControlRectAtPoint returned no result at probe button even though the GDI fallback succeeds")
+		}
+		t.Skip("probe button is not accessible in this environment (neither UIA nor GDI)")
 	}
 	if rect.W == info.windowRect.W && rect.H == info.windowRect.H {
 		t.Fatalf("ControlRectAtPoint fell back to the whole window rect %+v instead of the button %+v", rect, info.buttonRect)
@@ -457,5 +506,32 @@ func TestWindowRectAtPointFallbackOnProbeWindow(t *testing.T) {
 	// 回退路径不应把整个窗口矩形误当成按钮（坐标错位时常见）。
 	if rect == info.buttonRect {
 		t.Fatal("fallback window rect unexpectedly equals the button rect")
+	}
+
+	// 点击原生的 leaf BUTTON 中心：GDI 回退（WindowFromPoint → GetAncestor 根 →
+	// RealChildWindowFromPoint 命中 BUTTON → deepestChild 应返回叶子自身）必须
+	// 返回按钮矩形与按钮标题，而不是父窗口整窗（旧实现 deepestChild 无后代即
+	// 返回 false，best 保持根窗口）。
+	bx := info.buttonRect.X + info.buttonRect.W/2
+	by := info.buttonRect.Y + info.buttonRect.H/2
+	bpt := winPoint{X: int32(bx), Y: int32(by)}
+	bwm := windowFromPoint(bpt)
+	btop, _, _ := procGetAncestor.Call(bwm, gaRoot)
+	if bwm == 0 || btop != info.hwnd {
+		t.Skipf("probe button not topmost at (%d,%d): WindowFromPoint=%x root=%x want=%x", bx, by, bwm, btop, info.hwnd)
+	}
+	brect, btitle, bok := WindowRectAtPoint(bx, by)
+	if !bok {
+		t.Fatal("WindowRectAtPoint returned false at probe button center")
+	}
+	if brect.W == info.windowRect.W && brect.H == info.windowRect.H {
+		t.Fatalf("WindowRectAtPoint at button center fell back to the parent window rect %+v instead of button %+v", brect, info.buttonRect)
+	}
+	if absInt(brect.X-info.buttonRect.X) > 2 || absInt(brect.Y-info.buttonRect.Y) > 2 ||
+		absInt(brect.W-info.buttonRect.W) > 2 || absInt(brect.H-info.buttonRect.H) > 2 {
+		t.Errorf("WindowRectAtPoint at button center = %+v, want button rect %+v", brect, info.buttonRect)
+	}
+	if btitle != "TOL UIA Probe" {
+		t.Errorf("WindowRectAtPoint at button center title = %q, want %q", btitle, "TOL UIA Probe")
 	}
 }

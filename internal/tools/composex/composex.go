@@ -4,9 +4,11 @@ package composex
 import (
 	"errors"
 	"fmt"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -254,9 +256,21 @@ func portLongToRun(m map[string]any) (string, error) {
 	if proto != "tcp" && proto != "udp" && proto != "sctp" {
 		return "", bad("unsupported protocol " + proto)
 	}
+	if hostIP != "" {
+		// Compose 的 host_ip 必须合法；IPv6 字面量在 docker run -p 中需加方括号。
+		if net.ParseIP(hostIP) == nil {
+			return "", bad("invalid host_ip " + hostIP)
+		}
+	}
 	var b strings.Builder
 	if hostIP != "" {
-		b.WriteString(hostIP)
+		if strings.Contains(hostIP, ":") {
+			b.WriteByte('[')
+			b.WriteString(hostIP)
+			b.WriteByte(']')
+		} else {
+			b.WriteString(hostIP)
+		}
 		b.WriteByte(':')
 	}
 	if published != "" {
@@ -403,8 +417,226 @@ func volumeLongToRun(m map[string]any) (string, error) {
 	}
 }
 
+// fieldError 包装 Compose 字段级错误：带服务名与字段名，避免把 map[...] 之类
+// 的 fmt.Sprint 结果静默传给 docker run。
+func fieldError(name, field string, err error) error {
+	return i18n.E("err.compose.field", name, field, err)
+}
+
+func isScalarValue(v any) bool {
+	switch v.(type) {
+	case string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, bool:
+		return true
+	}
+	return false
+}
+
+// scalarList 解析 Compose 的字符串列表字段（nil / 字符串 / 标量列表）；遇到映射或
+// 嵌套列表时返回错误，而不是把 map[...] 当成参数值传给 docker run。
+func scalarList(v any) ([]string, error) {
+	switch x := v.(type) {
+	case nil:
+		return nil, nil
+	case string:
+		if strings.TrimSpace(x) == "" {
+			return nil, nil
+		}
+		return []string{x}, nil
+	case []string:
+		return append([]string(nil), x...), nil
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, it := range x {
+			if _, ok := it.(map[string]any); ok {
+				return nil, errors.New("nested mapping is not supported in a string list")
+			}
+			if !isScalarValue(it) {
+				return nil, errors.New("list elements must be strings")
+			}
+			out = append(out, asString(it))
+		}
+		return out, nil
+	default:
+		return nil, errors.New("expected a string or list of strings")
+	}
+}
+
+// pairsFromCompose 解析 Compose 的键值列表字段（environment / labels / logging.options）：
+// 支持映射与字符串列表；嵌套映射 / 列表值明确报错，不再静默 fmt.Sprint 成 map[...]。
+func pairsFromCompose(v any) ([]string, error) {
+	switch x := v.(type) {
+	case nil:
+		return nil, nil
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		out := make([]string, 0, len(keys))
+		for _, k := range keys {
+			val := x[k]
+			if val == nil {
+				out = append(out, k)
+				continue
+			}
+			if !isScalarValue(val) {
+				return nil, fmt.Errorf("nested value for key %q is not supported", k)
+			}
+			out = append(out, k+"="+asString(val))
+		}
+		return out, nil
+	case string:
+		if strings.TrimSpace(x) == "" {
+			return nil, nil
+		}
+		return []string{x}, nil
+	case []string:
+		return append([]string(nil), x...), nil
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, it := range x {
+			if !isScalarValue(it) {
+				return nil, errors.New("list elements must be strings")
+			}
+			out = append(out, asString(it))
+		}
+		return out, nil
+	default:
+		return nil, errors.New("expected a mapping or list of strings")
+	}
+}
+
+// envFileEntry 解析 env_file 长语法项 {path, required}。docker run --env-file 不支持
+// 可选文件（缺失会失败），required: false 需明确拒绝，不能静默当必填或输出 map[...]。
+func envFileEntry(m map[string]any) (string, error) {
+	for k, val := range m {
+		switch k {
+		case "path", "required":
+		default:
+			if val != nil {
+				return "", fmt.Errorf("unsupported field %s", k)
+			}
+		}
+	}
+	if rawPath, ok := m["path"]; ok && rawPath != nil && !isScalarValue(rawPath) {
+		return "", errors.New("path must be a string")
+	}
+	path := strings.TrimSpace(asString(m["path"]))
+	if path == "" {
+		return "", errors.New("missing path")
+	}
+	if rawReq, ok := m["required"]; ok && rawReq != nil {
+		req, isBool := rawReq.(bool)
+		if !isBool {
+			return "", errors.New("required must be a boolean")
+		}
+		if !req {
+			return "", errors.New("required: false is not supported by docker run --env-file")
+		}
+	}
+	return path, nil
+}
+
+// envFilesFromCompose 支持 env_file 的字符串 / 字符串列表 / 长语法映射（path）。
+func envFilesFromCompose(v any) ([]string, error) {
+	switch x := v.(type) {
+	case nil:
+		return nil, nil
+	case string:
+		if strings.TrimSpace(x) == "" {
+			return nil, nil
+		}
+		return []string{x}, nil
+	case []string:
+		return append([]string(nil), x...), nil
+	case map[string]any:
+		p, err := envFileEntry(x)
+		if err != nil {
+			return nil, err
+		}
+		return []string{p}, nil
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, it := range x {
+			switch e := it.(type) {
+			case string:
+				if strings.TrimSpace(e) != "" {
+					out = append(out, e)
+				}
+			case map[string]any:
+				p, err := envFileEntry(e)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, p)
+			default:
+				return nil, errors.New("env_file entries must be strings or path mappings")
+			}
+		}
+		return out, nil
+	default:
+		return nil, errors.New("expected a string, list, or mapping")
+	}
+}
+
+// networksFromCompose 解析 Compose 的 networks：字符串、名称列表或映射（网络名 →
+// 配置映射）。单网络由调用方转成 --network；多网络由调用方给出本地化错误。
+func networksFromCompose(v any) ([]string, error) {
+	switch x := v.(type) {
+	case nil:
+		return nil, nil
+	case string:
+		if s := strings.TrimSpace(x); s != "" {
+			return []string{s}, nil
+		}
+		return nil, nil
+	case []string:
+		out := make([]string, 0, len(x))
+		for _, s := range x {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out, nil
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, it := range x {
+			s, ok := it.(string)
+			if !ok {
+				return nil, errors.New("network list entries must be names")
+			}
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out, nil
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		out := make([]string, 0, len(keys))
+		for _, k := range keys {
+			if strings.TrimSpace(k) == "" {
+				return nil, errors.New("empty network name")
+			}
+			if val := x[k]; val != nil {
+				if _, ok := val.(map[string]any); !ok {
+					return nil, fmt.Errorf("network %q configuration must be a mapping", k)
+				}
+			}
+			out = append(out, k)
+		}
+		return out, nil
+	default:
+		return nil, errors.New("expected a network name, list, or mapping")
+	}
+}
+
 // extraHostsFromCompose 同时支持列表（host:ip）与映射（host: ip）两种写法。
-func extraHostsFromCompose(v any) []string {
+func extraHostsFromCompose(v any) ([]string, error) {
 	if m, ok := v.(map[string]any); ok {
 		keys := make([]string, 0, len(m))
 		for k := range m {
@@ -413,15 +645,48 @@ func extraHostsFromCompose(v any) []string {
 		sort.Strings(keys)
 		out := make([]string, 0, len(keys))
 		for _, k := range keys {
-			if m[k] == nil {
-				out = append(out, k)
-			} else {
-				out = append(out, k+":"+asString(m[k]))
+			if strings.TrimSpace(k) == "" {
+				return nil, errors.New("empty host name")
 			}
+			val := m[k]
+			if val == nil {
+				out = append(out, k)
+				continue
+			}
+			if !isScalarValue(val) {
+				return nil, fmt.Errorf("nested value for host %q is not supported", k)
+			}
+			out = append(out, k+":"+asString(val))
 		}
-		return out
+		return out, nil
 	}
-	return asStringList(v)
+	return scalarList(v)
+}
+
+// stopTimeoutSeconds 把 Compose 的 stop_grace_period（Go duration 字符串，如 30s /
+// 1m30s，或整数秒）转成 docker run --stop-timeout 需要的整数秒。
+func stopTimeoutSeconds(v string) (int64, error) {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return 0, errors.New("empty duration")
+	}
+	if secs, err := strconv.ParseInt(s, 10, 64); err == nil {
+		if secs < 0 {
+			return 0, fmt.Errorf("negative duration %q", v)
+		}
+		return secs, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("invalid duration %q", v)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("negative duration %q", v)
+	}
+	if d%time.Second != 0 {
+		return 0, fmt.Errorf("duration %q is not a whole number of seconds", v)
+	}
+	return int64(d / time.Second), nil
 }
 
 // gpusFromDeploy 从 deploy.resources.reservations.devices 还原简单的 --gpus 参数。
@@ -457,7 +722,7 @@ func gpusFromDeploy(v any) []string {
 			out = append(out, count)
 			continue
 		}
-		if ids := asStringList(m["device_ids"]); len(ids) > 0 {
+		if ids, err := scalarList(m["device_ids"]); err == nil && len(ids) > 0 {
 			out = append(out, "device="+strings.Join(ids, ","))
 		}
 	}
@@ -530,19 +795,28 @@ func ComposeToRun(src string) (string, error) {
 		add("-u", asString(svcRaw["user"]))
 		add("-w", asString(svcRaw["working_dir"]))
 		add("--restart", asString(svcRaw["restart"]))
+		if raw, ok := svcRaw["stop_grace_period"]; ok && raw != nil {
+			secs, err := stopTimeoutSeconds(asString(raw))
+			if err != nil {
+				return "", fieldError(name, "stop_grace_period", err)
+			}
+			add("--stop-timeout", strconv.FormatInt(secs, 10))
+		}
 		add("-m", asString(svcRaw["mem_limit"]))
 		add("--cpus", asString(svcRaw["cpus"]))
 		netMode := asString(svcRaw["network_mode"])
-		if netMode == "" {
-			if nets := asStringList(svcRaw["networks"]); len(nets) > 0 {
+		if netMode == "" && svcRaw["networks"] != nil {
+			nets, err := networksFromCompose(svcRaw["networks"])
+			if err != nil {
+				return "", fieldError(name, "networks", err)
+			}
+			if len(nets) > 1 {
+				// docker run 一次只能指定一个 --network，无法表达多网络；明确报错，
+				// 不能只取第一个网络或输出 map[...]。
+				return "", i18n.E("err.compose.networks_multi", name, strings.Join(nets, ", "))
+			}
+			if len(nets) == 1 {
 				netMode = nets[0]
-			} else if nm, ok := svcRaw["networks"].(map[string]any); ok && len(nm) > 0 {
-				names := make([]string, 0, len(nm))
-				for k := range nm {
-					names = append(names, k)
-				}
-				sort.Strings(names)
-				netMode = names[0]
 			}
 		}
 		add("--network", netMode)
@@ -556,21 +830,67 @@ func ComposeToRun(src string) (string, error) {
 			return "", err
 		}
 		addMany("-v", volumes)
-		addMany("--env-file", asStringList(svcRaw["env_file"]))
-		addMany("-e", mapToKVs(svcRaw["environment"]))
-		addMany("-l", mapToKVs(svcRaw["labels"]))
-		addMany("--add-host", extraHostsFromCompose(svcRaw["extra_hosts"]))
-		addMany("--dns", asStringList(svcRaw["dns"]))
-		addMany("--tmpfs", asStringList(svcRaw["tmpfs"]))
+		envFiles, err := envFilesFromCompose(svcRaw["env_file"])
+		if err != nil {
+			return "", fieldError(name, "env_file", err)
+		}
+		addMany("--env-file", envFiles)
+		envVals, err := pairsFromCompose(svcRaw["environment"])
+		if err != nil {
+			return "", fieldError(name, "environment", err)
+		}
+		addMany("-e", envVals)
+		labelVals, err := pairsFromCompose(svcRaw["labels"])
+		if err != nil {
+			return "", fieldError(name, "labels", err)
+		}
+		addMany("-l", labelVals)
+		hostVals, err := extraHostsFromCompose(svcRaw["extra_hosts"])
+		if err != nil {
+			return "", fieldError(name, "extra_hosts", err)
+		}
+		addMany("--add-host", hostVals)
+		dnsVals, err := scalarList(svcRaw["dns"])
+		if err != nil {
+			return "", fieldError(name, "dns", err)
+		}
+		addMany("--dns", dnsVals)
+		tmpfsVals, err := scalarList(svcRaw["tmpfs"])
+		if err != nil {
+			return "", fieldError(name, "tmpfs", err)
+		}
+		addMany("--tmpfs", tmpfsVals)
 		if b, ok := svcRaw["privileged"].(bool); ok && b {
 			args = append(args, "--privileged")
 		}
-		addMany("--cap-add", asStringList(svcRaw["cap_add"]))
-		addMany("--cap-drop", asStringList(svcRaw["cap_drop"]))
+		capAddVals, err := scalarList(svcRaw["cap_add"])
+		if err != nil {
+			return "", fieldError(name, "cap_add", err)
+		}
+		addMany("--cap-add", capAddVals)
+		capDropVals, err := scalarList(svcRaw["cap_drop"])
+		if err != nil {
+			return "", fieldError(name, "cap_drop", err)
+		}
+		addMany("--cap-drop", capDropVals)
 		addMany("--gpus", gpusFromDeploy(svcRaw["deploy"]))
 		if lg, ok := svcRaw["logging"].(map[string]any); ok {
+			if drv, exists := lg["driver"]; exists && drv != nil && !isScalarValue(drv) {
+				return "", fieldError(name, "logging.driver", errors.New("expected a string"))
+			}
 			add("--log-driver", asString(lg["driver"]))
-			addMany("--log-opt", mapToKVs(lg["options"]))
+			if optsVal, exists := lg["options"]; exists && optsVal != nil {
+				if _, isMap := optsVal.(map[string]any); !isMap {
+					return "", fieldError(name, "logging.options", errors.New("expected a mapping"))
+				}
+				opts, err := pairsFromCompose(optsVal)
+				if err != nil {
+					return "", fieldError(name, "logging.options", err)
+				}
+				addMany("--log-opt", opts)
+			}
+		} else if lgVal := svcRaw["logging"]; lgVal != nil {
+			return "", fieldError(name, "logging", errors.New("expected a mapping"))
 		}
 		if ul, ok := svcRaw["ulimits"].(map[string]any); ok {
 			keys := make([]string, 0, len(ul))
@@ -581,8 +901,16 @@ func ComposeToRun(src string) (string, error) {
 			for _, k := range keys {
 				switch u := ul[k].(type) {
 				case map[string]any:
-					soft := strings.TrimSpace(asString(u["soft"]))
-					hard := strings.TrimSpace(asString(u["hard"]))
+					softVal, softExists := u["soft"]
+					hardVal, hardExists := u["hard"]
+					if softExists && softVal != nil && !isScalarValue(softVal) {
+						return "", fieldError(name, "ulimits", fmt.Errorf("nested soft value for %q is not supported", k))
+					}
+					if hardExists && hardVal != nil && !isScalarValue(hardVal) {
+						return "", fieldError(name, "ulimits", fmt.Errorf("nested hard value for %q is not supported", k))
+					}
+					soft := strings.TrimSpace(asString(softVal))
+					hard := strings.TrimSpace(asString(hardVal))
 					switch {
 					case soft != "" && hard != "":
 						add("--ulimit", k+"="+soft+":"+hard)
@@ -592,13 +920,19 @@ func ComposeToRun(src string) (string, error) {
 						add("--ulimit", k+"="+hard+":"+hard)
 					}
 				default:
+					if ul[k] != nil && !isScalarValue(ul[k]) {
+						return "", fieldError(name, "ulimits", fmt.Errorf("unsupported value for %q", k))
+					}
 					if v := strings.TrimSpace(asString(ul[k])); v != "" {
 						add("--ulimit", k+"="+v)
 					}
 				}
 			}
+		} else if ulRaw := svcRaw["ulimits"]; ulRaw != nil {
+			return "", fieldError(name, "ulimits", errors.New("expected a mapping"))
 		}
-		ep, err := argvField(svcRaw["entrypoint"])
+		epRaw, epPresent := svcRaw["entrypoint"]
+		ep, err := argvField(epRaw)
 		if err != nil {
 			return "", argvError(name, "entrypoint", err)
 		}
@@ -606,11 +940,20 @@ func ComposeToRun(src string) (string, error) {
 		if err != nil {
 			return "", argvError(name, "command", err)
 		}
-		if len(ep) > 0 {
+		if epPresent && epRaw != nil && len(ep) == 0 {
+			// 空字符串 / 空列表 entrypoint 在 Compose 中用于清除镜像默认 ENTRYPOINT；
+			// docker run 的等价写法是 --entrypoint ""（直接省略会保留镜像默认 entrypoint）。
+			args = append(args, "--entrypoint", shellQuote(""))
+		} else if len(ep) > 0 {
 			if ep[0] == "" {
-				return "", argvError(name, "entrypoint", errors.New("first entrypoint element is empty"))
+				if len(ep) > 1 {
+					return "", argvError(name, "entrypoint", errors.New("empty first entrypoint element with additional arguments"))
+				}
+				// 与 RunToCompose 对 --entrypoint "" 的正向输出对齐：保留 "清除 entrypoint" 语义。
+				args = append(args, "--entrypoint", shellQuote(""))
+			} else {
+				add("--entrypoint", ep[0])
 			}
-			add("--entrypoint", ep[0])
 		}
 		args = append(args, shellQuote(image))
 		// docker run 的 --entrypoint 只接受可执行文件；多段 entrypoint 的其余元素
@@ -934,8 +1277,9 @@ func RunToCompose(src string) (string, error) {
 				return needValue(flag)
 			}
 			switch flag {
-			case "-d", "--detach", "-i", "-t", "-it", "-ti", "--init", "--rm":
-				// 忽略
+			case "-d", "--detach", "-i", "--interactive", "-t", "--tty", "-it", "-ti", "--init", "--rm", "--sig-proxy":
+				// 常见布尔开关（长短形式等价）：docker run 的前台 / 交互 / TTY / init 等
+				// 选项在 Compose 中由服务运行方式决定，不生成额外字段。
 			case "--privileged":
 				privileged = true
 			case "-p", "--publish":

@@ -5,6 +5,7 @@ package platform
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -90,4 +91,30 @@ func TestReadMD5KeyFromConfigDir(t *testing.T) {
 			t.Fatalf("corrupt prefs got %q", got)
 		}
 	})
+}
+
+// TestReadMD5DecryptKeyFromEnvConfigDir 通过各平台真实的用户配置目录环境变量
+// （Windows APPDATA / macOS HOME / Linux XDG_CONFIG_HOME）写入 preferences.json，
+// 验证 ReadMD5DecryptKey 入口在 CI runner（含 macOS / Windows）上可稳定读取，
+// 且不依赖真实用户目录里的既有偏好。
+func TestReadMD5DecryptKeyFromEnvConfigDir(t *testing.T) {
+	base := t.TempDir()
+	var dir string
+	switch runtime.GOOS {
+	case "windows":
+		t.Setenv("APPDATA", base)
+		t.Setenv("LOCALAPPDATA", base)
+		dir = filepath.Join(base, "TOL")
+	case "darwin":
+		t.Setenv("HOME", base)
+		dir = filepath.Join(base, "Library", "Application Support", "TOL")
+	default:
+		t.Setenv("XDG_CONFIG_HOME", base)
+		t.Setenv("HOME", base)
+		dir = filepath.Join(base, "TOL")
+	}
+	writePrefs(t, dir, `{"store.theme":"dark","store.md5decrypt.key":"env-key"}`)
+	if got := ReadMD5DecryptKey(); got != "env-key" {
+		t.Fatalf("ReadMD5DecryptKey under env config dir = %q, want env-key", got)
+	}
 }

@@ -46,6 +46,10 @@ const (
 	// MaxLineWorkBytes 是一次流水线中所有行级操作累计处理的输入字节上限（16 MiB），
 	// 防止多个行级步骤反复复制同一份大输入放大内存与耗时。
 	MaxLineWorkBytes = 16 << 20
+	// MaxTotalOutputBytes 是一次流水线中所有步骤累计输出的字节上限（64 MiB），
+	// 防止 gzip 解压 / Base64 编码等步骤逐步放大输出（如 32 MiB 解压后连续编码）
+	// 让内存与耗时涨到 GB 级。
+	MaxTotalOutputBytes = 64 << 20
 	// MaxShareBytes 是分享串编码前后允许的最大字节数。
 	MaxShareBytes = 512 << 10
 )
@@ -114,6 +118,8 @@ func SampleInput() string {
 
 // Run 依次执行步骤。遇到失败时停止，返回已执行（含失败步）的结果。
 // 超过 MaxSteps 的额外步骤不会执行（Decode / 界面均会先限制步骤数）。
+// 所有步骤的累计输出受 MaxTotalOutputBytes 约束：某步输出算完但会使累计超出
+// 预算时，该步 Output 清空、Err 为 err.recipe.output_budget 并停止后续步骤。
 func Run(input string, steps []Step) []Result {
 	if len(steps) > MaxSteps {
 		steps = steps[:MaxSteps]
@@ -121,12 +127,24 @@ func Run(input string, steps []Step) []Result {
 	results := make([]Result, 0, len(steps))
 	cur := input
 	budget := &lineBudget{}
+	totalOutput := 0
 	for _, st := range steps {
 		next, err := applyBudget(cur, st, budget)
+		if err == nil && int64(totalOutput)+int64(len(next)) > MaxTotalOutputBytes {
+			// 本步输出已成功计算但超出累计预算：不保留该输出，明确报错并停止。
+			results = append(results, Result{
+				Op:     st.Op,
+				Arg:    st.Arg,
+				Output: "",
+				Err:    i18n.E("err.recipe.output_budget", MaxTotalOutputBytes>>20),
+			})
+			return results
+		}
 		results = append(results, Result{Op: st.Op, Arg: st.Arg, Output: next, Err: err})
 		if err != nil {
 			return results
 		}
+		totalOutput += len(next)
 		cur = next
 	}
 	return results

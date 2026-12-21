@@ -229,8 +229,10 @@ func replacePCREWithin(pattern, input, replacement string, opt Options, budget t
 // writePCREExpansion 展开一个匹配对应的替换串，语义对齐 regexp2 的 $ 替换规则。
 func writePCREExpansion(out *strings.Builder, rep string, m *regexp2.Match, input string, start, end int) {
 	groups := m.Groups()
-	lastGroup := -1
-	if len(groups) > 1 {
+	// $+ 指最后一个捕获组；没有任何捕获组时 regexp2 的 GroupCount()-1 == 0，
+	// 即整个匹配（group 0），不能输出空串。
+	lastGroup := 0
+	if len(groups) > 0 {
 		lastGroup = len(groups) - 1
 	}
 	for i := 0; i < len(rep); {

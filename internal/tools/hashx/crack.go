@@ -43,8 +43,8 @@ const (
 const (
 	// MaxCrackCandidates 是单次反查的候选硬上限（多模式共享）：约 1.5×10^7
 	// 次 MD5 校验，与 CrackTimeBudget 共同保证最坏情况在数秒内结束。
-	// 更长的空间（如 8 位纯数字 1e8、6 位小写 3.2e8）会在预算耗尽时返回
-	// CrackBudget，提示用户收窄模式或长度。
+	// 各模式默认上限（digits 6 位 = 1e6、lower 4 位 ≈ 4.75e5、alnum 4 位
+	// ≈ 1.73e6）都可在默认预算内完整枚举；超出模式上限的长度请求会被拒绝。
 	MaxCrackCandidates = 15_000_000
 	// CrackTimeBudget 是单次本地反查的默认时间预算（覆盖全部模式和候选生成）；
 	// 可用 CrackMD5Context / CrackMD5MultiContext 传入更短的 context 取消。
@@ -53,20 +53,20 @@ const (
 	maxDictLen = 64
 )
 
-// 每种枚举模式允许的最大长度：候选总量受 MaxCrackCandidates 约束，
-// 默认预算下 digits ≤7（1e7）/ lower ≤5（约 1.24e7）/ alnum ≤4（约 1.73e6）
-// 可完整枚举；更长的合法空间会在时间 / 候选预算耗尽时返回 CrackBudget。
+// 每种枚举模式允许的最大长度（默认实际可完整枚举空间，远低于候选 / 时间预算）：
+// digits ≤6（1e6）、lower ≤4（约 4.75e5）、alnum ≤4（约 1.73e6）。
+// 超出上限的 MaxLen 请求由 CrackMD5 返回本地化错误；多模式总尝试仍共享预算。
 var modeMaxLen = map[CrackMode]int{
 	ModeDict:   maxDictLen,
-	ModeDigits: 8,
-	ModeLower:  6,
-	ModeAlnum:  5,
+	ModeDigits: 6,
+	ModeLower:  4,
+	ModeAlnum:  4,
 }
 
 // CrackOptions 控制反查策略。
 type CrackOptions struct {
 	Mode   CrackMode
-	MaxLen int // 0 表示取该模式默认上限
+	MaxLen int // 0 表示取该模式默认上限；大于模式上限会返回本地化错误
 }
 
 // NormalizeHash 清理并校验 32 位 MD5 十六进制串，返回小写规范形式。
@@ -93,10 +93,9 @@ func NormalizeHash(s string) (string, error) {
 	return t, nil
 }
 
-// CrackExceedsLimit 报告目标原文长度是否超出某模式的枚举上限（如 9 位纯
-// 数字对 digits 模式）。只有能从哈希看出目标属于该字符集且长度超限时才返回
-// true（MD5 无法得知原文，这里只做保守判断：枚举模式不存在此判断场景，
-// 实际的超限提示由「模式上限即硬边界」保证——超限候选根本不会被枚举到）。
+// CrackExceedsLimit 报告请求的原文长度 maxLen 是否超出某模式的默认枚举上限
+// （例如 digits 模式上限为 6 位，请求 7 位返回 true）。目标哈希非法或模式
+// 未知 / 字典模式时返回 false；目标本身不能从 MD5 反推长度，这里只比较请求值。
 func CrackExceedsLimit(target string, mode CrackMode, maxLen int) bool {
 	_, ok := modeMaxLen[mode]
 	if !ok || mode == ModeDict {
@@ -206,7 +205,11 @@ func CrackMD5Context(ctx context.Context, target string, opt CrackOptions) (stri
 	if !ok {
 		return "", "", i18n.E("err.hashx.crack_mode", string(mode))
 	}
-	// MaxLen 只能收窄范围，不允许超出模式默认上限（不给无界暴力开口子）。
+	// MaxLen 只能收窄范围；显式请求超过模式上限时明确报错（不再静默截断成
+	// 模式上限后返回 not_found，避免用户误以为已尝试更长空间）。
+	if opt.MaxLen > maxLen {
+		return "", "", i18n.E("err.hashx.crack_max_len", string(mode), maxLen, opt.MaxLen)
+	}
 	if opt.MaxLen > 0 && opt.MaxLen < maxLen {
 		maxLen = opt.MaxLen
 	}

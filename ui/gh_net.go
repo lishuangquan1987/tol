@@ -3,14 +3,12 @@
 package ui
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +23,9 @@ const (
 	ghAPITimeout    = 10 * time.Second
 	ghProbeTimeout  = 3 * time.Second
 	ghMirrorTimeout = 30 * time.Second // 竞速下载的响应头等待上限（覆盖慢镜像）
+	// maxGhAPIResponseBytes 是单个 GitHub API 响应体的总量上限（4 MiB）：按整体
+	// 限流读取，防止多行 / 超大 JSON 突破逐行扫描的 4 MiB 单行上限后无界占用内存。
+	maxGhAPIResponseBytes = 4 << 20
 )
 
 // postUI 把 fn 调度到主线程执行（信号只能在主线程写）。后台 goroutine 完成
@@ -148,7 +149,9 @@ func ghAPIGet(url string) ([]byte, error) {
 }
 
 // ghAPIGetOne 请求单个 API 地址（直连或镜像包装），200 返回响应体；
-// 403/429 报限流，其余非 2xx 报状态错误。ctx 取消时中止。
+// 403/429 报限流，其余非 2xx 报状态错误。响应体总量超过 maxGhAPIResponseBytes
+// 时报本地化的 err.ghx.api_too_large（多源 / 镜像竞速里该通道按失败处理，其余
+// 通道仍可胜出；全部过大时 ghAPIGet 返回该错误）。ctx 取消时中止。
 func ghAPIGetOne(ctx context.Context, client *http.Client, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -166,14 +169,15 @@ func ghAPIGetOne(ctx context.Context, client *http.Client, url string) ([]byte, 
 	if resp.StatusCode != http.StatusOK {
 		return nil, i18n.E("err.ghx.api_status", resp.StatusCode)
 	}
-	var buf strings.Builder
-	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 64*1024), 4<<20)
-	for sc.Scan() {
-		buf.WriteString(sc.Text())
-		buf.WriteString("\n")
+	// 读取到 limit+1 字节即可判断是否超限；LimitReader 保证不会把整个超大响应读进内存。
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxGhAPIResponseBytes+1))
+	if err != nil {
+		return nil, err
 	}
-	return []byte(buf.String()), sc.Err()
+	if len(body) > maxGhAPIResponseBytes {
+		return nil, i18n.E("err.ghx.api_too_large", maxGhAPIResponseBytes>>20)
+	}
+	return body, nil
 }
 
 // downloadViaMirrors 竞速下载附件：向全部镜像候选**同时**发起请求，

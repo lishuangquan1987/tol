@@ -24,6 +24,9 @@ const (
 	diffCodeFont      = "Consolas, 'Courier New', monospace"
 )
 
+// diffLimit 是行级对比的资源上限入口；测试可替换为更紧的预算以覆盖 guard 分支。
+var diffLimit = diffx.DefaultLimit
+
 // diffViewState 是并排占色预览的数据快照。Rows 仅在规模可控时生成；
 // Omitted 为 true 时提示用户查看或复制下方的文本结果，避免一次创建上万节点。
 type diffViewState struct {
@@ -198,7 +201,19 @@ func (a *App) runDiffNow() {
 		IgnoreSpace: a.diffIgnoreSpace.Peek(),
 		IgnoreCase:  a.diffIgnoreCase.Peek(),
 	}
-	lines, limited := diffx.LinesGuardOpt(left, right, opt, diffx.DefaultLimit())
+	lines, limited := diffx.LinesGuardOpt(left, right, opt, diffLimit())
+	// 预算在切分前直接拒绝（超行数 / 超字节预算）时 lines 为空：没有保底差异行，
+	// 不能沿用“结果以整体替换呈现”的说明并展示 0/0/0 摘要与空结果。
+	if limited && len(lines) == 0 {
+		a.diffNote.Set(a.t("diff.guard_no_result"))
+		a.diffSum.Set("")
+		a.diffWord.Set("")
+		a.diffOut.Set("")
+		a.diffUni.Set("")
+		a.diffView.Set(&diffViewState{})
+		a.pushHistory("diff", left)
+		return
+	}
 	if limited {
 		a.diffNote.Set(a.t("diff.guard_note"))
 	} else {

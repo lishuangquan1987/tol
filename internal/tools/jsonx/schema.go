@@ -39,8 +39,15 @@ const (
 	// schemaMaxDepth 是文档 / 组合 schema 的最大嵌套深度。
 	schemaMaxDepth = 64
 	// schemaMaxSteps 是单次校验允许访问的 schema 节点 / 组合分支总步数，
-	// 用于兜住共享 $ref 造成的指数级分支（即使没有形成环）。
+	// 用于兜住共享 $ref 造成的指数级分支（即使没有形成环）。每个 schema
+	// 节点只计一次（validateAny 对 map 不再重复计步）；20 万步可覆盖约 6.6 万行
+	// 的常见对象数组，同时仍能在 1 秒内中止恶意指数 DAG。
 	schemaMaxSteps = 200_000
+	// schemaMaxNumberLen / schemaMaxNumberExp 是 json.Number 的复杂度上限：
+	// big.Rat.SetString 对 1e1000000 这类大指数会构造数 MB 的整数并耗时数百毫秒，
+	// 1KB 输入可放大成数十秒；超出上限的数字在校验开始前直接拒绝。
+	schemaMaxNumberLen = 4096
+	schemaMaxNumberExp = 4096
 )
 
 type schemaValidator struct {
@@ -85,6 +92,12 @@ func ValidateSchema(src, schemaSrc string) ([]SchemaIssue, error) {
 	rawSchema, err := Decode(schemaSrc)
 	if err != nil {
 		return nil, err
+	}
+	// 在任何 asRat / big.Rat.SetString 之前先对文档与 schema 中的数字做复杂度
+	// 预检：文本过长或指数绝对值过大直接返回本地化 fatal error，保证后续精确
+	// 有理数运算只运行在有界输入上（普通大整数 / 高精度小数 / 1e3 仍精确比较）。
+	if hasTooComplexNumber(doc) || hasTooComplexNumber(rawSchema) {
+		return nil, i18n.E("err.schema.number_too_large", schemaMaxNumberLen)
 	}
 	var sch map[string]any
 	switch x := rawSchema.(type) {
@@ -166,11 +179,71 @@ func asRat(v any) (*big.Rat, bool) {
 	if !ok {
 		return nil, false
 	}
+	if !numberComplexityOK(n.String()) {
+		return nil, false
+	}
 	r, ok := new(big.Rat).SetString(n.String())
 	if !ok {
 		return nil, false
 	}
 	return r, true
+}
+
+// numberComplexityOK 预检 JSON 数字文本是否在精确有理数运算的有界范围内：
+// 文本长度不超过 schemaMaxNumberLen，且科学计数法指数绝对值不超过 schemaMaxNumberExp。
+// 只做线性扫描，不构造 big.Int / big.Rat。
+func numberComplexityOK(s string) bool {
+	if len(s) > schemaMaxNumberLen {
+		return false
+	}
+	i := strings.IndexAny(s, "eE")
+	if i < 0 {
+		return true
+	}
+	exp := s[i+1:]
+	if exp == "" {
+		return false
+	}
+	if exp[0] == '+' || exp[0] == '-' {
+		exp = exp[1:]
+	}
+	if exp == "" {
+		return false
+	}
+	v := 0
+	for j := 0; j < len(exp); j++ {
+		c := exp[j]
+		if c < '0' || c > '9' {
+			return false
+		}
+		v = v*10 + int(c-'0')
+		if v > schemaMaxNumberExp {
+			return false
+		}
+	}
+	return true
+}
+
+// hasTooComplexNumber 递归检查 JSON 值（对象键是字符串，无需检查）中是否有
+// 超出复杂度上限的数字。
+func hasTooComplexNumber(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		return !numberComplexityOK(x.String())
+	case []any:
+		for _, item := range x {
+			if hasTooComplexNumber(item) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, item := range x {
+			if hasTooComplexNumber(item) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // numberText 保留 schema 中数字的原始十进制文本（如 9007199254740993、1.50）。
@@ -196,6 +269,9 @@ func jsonEqual(a, b any) bool {
 
 // numberKey 把 JSON 数字转成精确、可比较的规范键；无法解析时退回原始写法。
 func numberKey(s string) string {
+	if !numberComplexityOK(s) {
+		return "raw:" + s
+	}
 	if r, ok := new(big.Rat).SetString(s); ok {
 		return r.RatString()
 	}
@@ -260,15 +336,20 @@ func canonicalKey(v any) string {
 
 // validateAny 校验任意 JSON Schema（兼容 true / false 布尔 schema）。
 func (v *schemaValidator) validateAny(doc any, sch any, path string, depth int) {
-	if !v.step() || depth > schemaMaxDepth {
+	if depth > schemaMaxDepth {
 		return
 	}
 	switch s := sch.(type) {
 	case bool:
+		if !v.step() {
+			return
+		}
 		if !s {
 			v.add(path, "schema.not")
 		}
 	case map[string]any:
+		// step 在 validate 内统一计数，避免 map schema 每次被 validateAny 与
+		// validate 各扣一步导致合法的大对象数组提前耗尽预算（双计数）。
 		v.validate(doc, s, path, depth)
 	}
 }
@@ -295,7 +376,10 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 		return
 	}
 	if ref, ok := sch["$ref"].(string); ok {
-		key := canonicalRef(ref)
+		// 环检测必须绑定“同一实例位置”：递归 schema 对子节点再次 $ref 同一
+		// 目标是合法的（path 变化），只有同一 path 上重复进入同一目标才是
+		// 不会终止的 schema 环（自环 / 互环 / allOf 等组合子重入）。
+		key := canonicalRef(ref) + "\x00" + path
 		if v.activeRef[key] {
 			v.fatal = i18n.E("err.schema.ref_cycle", ref)
 			return

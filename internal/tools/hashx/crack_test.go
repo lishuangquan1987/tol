@@ -64,18 +64,23 @@ func TestCrackMD5Digits(t *testing.T) {
 	if err != nil || status != CrackFound || got != "98765" {
 		t.Errorf("digits: got=%q status=%s err=%v", got, status, err)
 	}
-	// 9 位数超出 digits 枚举空间，且完整 8 位空间（1e8）超过默认候选 / 时间预算：
-	// 必须在数秒内返回 CrackBudget（而不是旧实现那样枚举半分钟以上）。
+	// 默认上限为 6 位：6 位数字必须在默认预算内完整枚举并命中。
+	got, status, err = CrackMD5(md5hex("123456"), CrackOptions{Mode: ModeDigits})
+	if err != nil || status != CrackFound || got != "123456" {
+		t.Errorf("6-digit digits: got=%q status=%s err=%v", got, status, err)
+	}
+	// 9 位数不在 6 位枚举空间内：完整空间仅 1e6，应快速 not_found，
+	// 不再像旧 8 位上限那样耗到预算。
 	start := time.Now()
 	_, status, err = CrackMD5(md5hex("123456789"), CrackOptions{Mode: ModeDigits})
 	if err != nil {
-		t.Fatalf("digits budget: %v", err)
+		t.Fatalf("digits out of space: %v", err)
 	}
-	if status != CrackBudget {
-		t.Errorf("超上限 9 位数应因预算耗尽返回 budget, got %s", status)
+	if status != CrackNotFound {
+		t.Errorf("超上限 9 位数应快速 not_found, got %s", status)
 	}
-	if elapsed := time.Since(start); elapsed > 6*time.Second {
-		t.Errorf("default crack budget not enforced: took %v", elapsed)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("6-digit space enumeration too slow: %v", elapsed)
 	}
 }
 
@@ -84,12 +89,65 @@ func TestCrackMD5Lower(t *testing.T) {
 	if err != nil || status != CrackFound || got != "tol" {
 		t.Errorf("lower: got=%q status=%s err=%v", got, status, err)
 	}
+	// 4 位小写是默认上限，必须命中；5 位超出空间，完整 4 位空间很快枚举完并 not_found。
+	got, status, err = CrackMD5(md5hex("zzzz"), CrackOptions{Mode: ModeLower})
+	if err != nil || status != CrackFound || got != "zzzz" {
+		t.Errorf("4-char lower: got=%q status=%s err=%v", got, status, err)
+	}
+	if _, status, err := CrackMD5(md5hex("tolxy"), CrackOptions{Mode: ModeLower}); err != nil || status != CrackNotFound {
+		t.Errorf("5-char lower should be out of default space → not_found: status=%s err=%v", status, err)
+	}
 }
 
 func TestCrackMD5Alnum(t *testing.T) {
 	got, status, err := CrackMD5(md5hex("a3f"), CrackOptions{Mode: ModeAlnum})
 	if err != nil || status != CrackFound || got != "a3f" {
 		t.Errorf("alnum: got=%q status=%s err=%v", got, status, err)
+	}
+	got, status, err = CrackMD5(md5hex("0000"), CrackOptions{Mode: ModeAlnum})
+	if err != nil || status != CrackFound || got != "0000" {
+		t.Errorf("4-char alnum: got=%q status=%s err=%v", got, status, err)
+	}
+}
+
+func TestCrackMD5RejectsMaxLenAboveModeLimit(t *testing.T) {
+	cases := []struct {
+		mode CrackMode
+		max  int
+	}{
+		{ModeDigits, 7},
+		{ModeLower, 5},
+		{ModeAlnum, 5},
+		{ModeDict, maxDictLen + 1},
+	}
+	for _, c := range cases {
+		_, _, err := CrackMD5(md5hex("x"), CrackOptions{Mode: c.mode, MaxLen: c.max})
+		if err == nil {
+			t.Errorf("%s MaxLen=%d should be rejected", c.mode, c.max)
+			continue
+		}
+		var ie *i18n.Error
+		if !errors.As(err, &ie) || ie.Key != "err.hashx.crack_max_len" {
+			t.Errorf("%s MaxLen=%d: want localized err.hashx.crack_max_len, got %T %v", c.mode, c.max, err, err)
+			continue
+		}
+		for _, lang := range i18n.Langs() {
+			text := i18n.FormatError(lang, err)
+			if strings.Contains(text, "%!") || strings.Contains(text, "%v") || !strings.Contains(text, string(c.mode)) || !strings.Contains(text, "7") && c.mode == ModeDigits {
+				t.Errorf("%s %s error malformed: %q", c.mode, lang, text)
+			}
+		}
+		if c.mode != ModeDict && !CrackExceedsLimit(md5hex("x"), c.mode, c.max) {
+			t.Errorf("CrackExceedsLimit(%s, %d) should be true", c.mode, c.max)
+		}
+		limit := modeMaxLen[c.mode]
+		if c.mode != ModeDict && CrackExceedsLimit(md5hex("x"), c.mode, limit) {
+			t.Errorf("CrackExceedsLimit(%s, %d) at default limit should be false", c.mode, limit)
+		}
+	}
+	// 默认上限：digits 6 / lower 4 / alnum 4。
+	if modeMaxLen[ModeDigits] != 6 || modeMaxLen[ModeLower] != 4 || modeMaxLen[ModeAlnum] != 4 {
+		t.Fatalf("modeMaxLen = %v, want digits=6 lower=4 alnum=4", modeMaxLen)
 	}
 }
 
@@ -111,17 +169,17 @@ func TestCrackMD5BadInput(t *testing.T) {
 }
 
 func TestCrackMD5ContextCancelAndBudget(t *testing.T) {
-	// 最坏路径（6 位小写空间）在调用方 100ms 预算内返回 CrackBudget。
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	// 6 位数字完整空间约 1e6 次 MD5：给 10ms 预算仍应在预算内中止并返回 CrackBudget。
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, status, err := CrackMD5Context(ctx, md5hex("zzzzzz"), CrackOptions{Mode: ModeLower})
+	_, status, err := CrackMD5Context(ctx, md5hex("999999"), CrackOptions{Mode: ModeDigits})
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("context crack: %v", err)
 	}
 	if status != CrackBudget {
-		t.Fatalf("100ms budget on 6-char lowercase target: status=%s, want budget", status)
+		t.Fatalf("10ms budget on 6-digit target: status=%s, want budget", status)
 	}
 	if elapsed > time.Second {
 		t.Fatalf("context deadline not honored promptly: took %v", elapsed)
@@ -130,7 +188,7 @@ func TestCrackMD5ContextCancelAndBudget(t *testing.T) {
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	cancel2()
 	start = time.Now()
-	if _, status, err := CrackMD5Context(ctx2, md5hex("zzzzzz"), CrackOptions{Mode: ModeLower}); err != nil || status != CrackBudget {
+	if _, status, err := CrackMD5Context(ctx2, md5hex("999999"), CrackOptions{Mode: ModeDigits}); err != nil || status != CrackBudget {
 		t.Fatalf("canceled context: status=%s err=%v", status, err)
 	}
 	if time.Since(start) > 500*time.Millisecond {
@@ -167,10 +225,11 @@ func TestCrackMD5MultiInvalidHashNotSwallowed(t *testing.T) {
 }
 
 func TestCrackMD5MultiContextBudgetAndCancel(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	// digits（1e6）+ lower（4.75e5）在 10ms 预算内不可能跑完：应返回 CrackBudget。
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, status, err := CrackMD5MultiContext(ctx, md5hex("zzzzzz"), []CrackMode{ModeDigits, ModeLower, ModeAlnum})
+	_, status, err := CrackMD5MultiContext(ctx, md5hex("999999"), []CrackMode{ModeDigits, ModeLower})
 	if err != nil {
 		t.Fatalf("multi context: %v", err)
 	}
@@ -199,9 +258,9 @@ func TestCommonPasswords(t *testing.T) {
 	}
 }
 
-func BenchmarkCrackDigits8(b *testing.B) {
+func BenchmarkCrackDigits(b *testing.B) {
 	for i := 0; i < b.N; i++ {
-		// 4 位数落在默认时间预算内，适合做吞吐基准；8 位会按设计耗尽预算。
+		// 4 位数落在 digits 默认 6 位空间内，适合做吞吐基准。
 		CrackMD5(md5hex("9999"), CrackOptions{Mode: ModeDigits})
 	}
 }

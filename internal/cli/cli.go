@@ -49,6 +49,10 @@ const (
 	maxCLIGithubAPIBytes = 4 << 20
 )
 
+// cliInputLimit 是运行时生效的输入文件 / stdin 上限；生产恒为
+// maxCLIInputBytes，测试可临时调小以覆盖超限分支。
+var cliInputLimit int64 = maxCLIInputBytes
+
 // Run 执行命令行：args 为 os.Args[1:]，返回进程退出码。
 func Run(args []string, version string) int {
 	if len(args) == 0 {
@@ -289,23 +293,34 @@ func readFileLimited(path string, limit int64) ([]byte, error) {
 	return readAllLimited(f, limit)
 }
 
+// readInputFile 读取 -i / 位置参数/图片/二维码/diff 的本地文件输入：
+// 统一套用 cliInputLimit，超限返回 cli.input_too_large（不包成 read_fail），
+// 其它 I/O 错误包成 cli.read_fail。
+func readInputFile(path string) ([]byte, error) {
+	data, err := readFileLimited(path, cliInputLimit)
+	if err != nil {
+		var ie *i18n.Error
+		if errors.As(err, &ie) {
+			return nil, err // 体积超限等结构化错误原样上抛
+		}
+		return nil, i18n.E("cli.read_fail", err)
+	}
+	return data, nil
+}
+
 func readStdin() ([]byte, error) {
 	info, err := os.Stdin.Stat()
 	if err == nil && info.Mode()&os.ModeCharDevice != 0 {
 		return nil, i18n.E("cli.no_input")
 	}
-	return readAllLimited(os.Stdin, maxCLIInputBytes)
+	return readAllLimited(os.Stdin, cliInputLimit)
 }
 
 func readInput(p parsed, positional string) (string, error) {
 	if file := p.flag("i", ""); file != "" {
-		data, err := readFileLimited(file, maxCLIInputBytes)
+		data, err := readInputFile(file)
 		if err != nil {
-			var ie *i18n.Error
-			if errors.As(err, &ie) {
-				return "", err // 体积超限等结构化错误原样上抛，不包成"读取失败"
-			}
-			return "", i18n.E("cli.read_fail", err)
+			return "", err
 		}
 		return string(data), nil
 	}
@@ -487,15 +502,23 @@ func cmdDiff(args []string) error {
 	if fa == "" || fb == "" {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.diff_usage"))
 	}
-	a, err := os.ReadFile(fa)
+	a, err := readInputFile(fa)
 	if err != nil {
-		return i18n.E("cli.read_fail", err)
+		return err
 	}
-	b, err := os.ReadFile(fb)
+	b, err := readInputFile(fb)
 	if err != nil {
-		return i18n.E("cli.read_fail", err)
+		return err
 	}
 	lines, limited := diffx.LinesGuardOpt(string(a), string(b), diffx.Options{}, diffLimit)
+	if limited && len(lines) == 0 {
+		// 行数 / 预算预检直接拒绝时没有保底差异：不要输出只有两行头部的空差异，
+		// 也不要声称“以上是保底结果”。
+		if err := writeOut(p, nil); err != nil {
+			return err
+		}
+		return i18n.E("cli.diff_no_result")
+	}
 	out := diffx.UnifiedFromLines(lines, fa, fb)
 	if err := writeOut(p, []byte(out+"\n")); err != nil {
 		return err
@@ -943,9 +966,9 @@ func cmdImage(args []string) error {
 	if in == "" {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.image_usage"))
 	}
-	data, err := os.ReadFile(in)
+	data, err := readInputFile(in)
 	if err != nil {
-		return i18n.E("cli.read_fail", err)
+		return err
 	}
 	out := p.flag("o", "")
 	// 先校验所有数值参数，即使本次走 --favicon 分支也拒绝非法取值。
@@ -1030,9 +1053,9 @@ func cmdQR(args []string) error {
 		if len(p.pos) < 2 {
 			return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
 		}
-		data, err := os.ReadFile(p.pos[1])
+		data, err := readInputFile(p.pos[1])
 		if err != nil {
-			return i18n.E("cli.read_fail", err)
+			return err
 		}
 		out, err := qrx.Decode(data)
 		if err != nil {

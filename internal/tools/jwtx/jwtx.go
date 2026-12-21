@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"math/big"
 	"strconv"
@@ -49,6 +50,18 @@ func decodeObject(raw []byte) (map[string]any, error) {
 	return m, nil
 }
 
+func ensureJSONEOF(dec *json.Decoder) error {
+	var extra any
+	switch err := dec.Decode(&extra); err {
+	case io.EOF:
+		return nil
+	case nil:
+		return errors.New("unexpected trailing content after JSON object")
+	default:
+		return err
+	}
+}
+
 // decodeNumberObject 与 decodeObject 相同，但用 json.Number 保留数字原文，
 // 供时间声明做精确整数判定。
 func decodeNumberObject(raw []byte) (map[string]any, error) {
@@ -64,6 +77,11 @@ func decodeNumberObject(raw []byte) (map[string]any, error) {
 	}
 	if m == nil {
 		m = map[string]any{}
+	}
+	// 必须确认输入已完整消费：只 Decode 一次会静默接受 `{...} garbage`、`{...}{...}`
+	// 或尾部注释。第二个 JSON 值必须不存在（只允许空白后返回 io.EOF）。
+	if err := ensureJSONEOF(dec); err != nil {
+		return nil, err
 	}
 	return m, nil
 }

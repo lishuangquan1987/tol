@@ -294,7 +294,7 @@ func TestReadAllLimited(t *testing.T) {
 func TestDiffLimitedReturnsWarningAndNonZero(t *testing.T) {
 	orig := diffLimit
 	t.Cleanup(func() { diffLimit = orig })
-	// 极小预算强制走 limited 保底分支。
+	// 行数预检直接拒绝：没有保底差异，不能输出只有两行头部的空结果或声称已输出保底。
 	diffLimit = diffx.Limit{MaxCells: 1, MaxBytes: 1, MaxLines: 1, Timeout: time.Nanosecond}
 	tmp := t.TempDir()
 	a := filepath.Join(tmp, "a.txt")
@@ -311,12 +311,20 @@ func TestDiffLimitedReturnsWarningAndNonZero(t *testing.T) {
 		t.Fatal("limited diff should return a non-nil error so the CLI exits non-zero")
 	}
 	var ie *i18n.Error
-	if !errors.As(err, &ie) || ie.Key != "cli.diff_limited" {
-		t.Fatalf("diff error = %v, want cli.diff_limited", err)
+	if !errors.As(err, &ie) || ie.Key != "cli.diff_no_result" {
+		t.Fatalf("diff error = %v, want cli.diff_no_result", err)
 	}
-	// 保底差异仍应写出，方便用户看到已有结果。
+	if data, rerr := os.ReadFile(out); rerr != nil || len(data) != 0 {
+		t.Fatalf("no-result diff should not write headers/empty diff: len=%d err=%v", len(data), rerr)
+	}
+	// 进入比较后超限：应输出保底差异并返回 cli.diff_limited。
+	diffLimit = diffx.Limit{MaxCells: 1, MaxBytes: diffx.DefaultLimit().MaxBytes, MaxLines: 100, Timeout: time.Second}
+	err = cmdDiff([]string{"-a", a, "-b", b, "-o", out})
+	if !errors.As(err, &ie) || ie.Key != "cli.diff_limited" {
+		t.Fatalf("fallback diff error = %v, want cli.diff_limited", err)
+	}
 	if data, rerr := os.ReadFile(out); rerr != nil || len(data) == 0 {
-		t.Fatalf("limited diff output missing: len=%d err=%v", len(data), rerr)
+		t.Fatalf("fallback diff output missing: len=%d err=%v", len(data), rerr)
 	}
 	// 正常预算：不报错。
 	diffLimit = diffx.DefaultLimit()
@@ -350,5 +358,57 @@ func TestSubcommandHelp(t *testing.T) {
 	}
 	if got := subcommandUsage("nope", nil); got != "" {
 		t.Fatalf("unknown command usage key = %q", got)
+	}
+}
+
+// TestCLIFileReadLimits 覆盖所有本地文件输入入口（diff 两个文件、image、
+// qr decode、-i）都走 cliInputLimit，超限返回结构化的 cli.input_too_large。
+func TestCLIFileReadLimits(t *testing.T) {
+	orig := cliInputLimit
+	t.Cleanup(func() { cliInputLimit = orig })
+	tmp := t.TempDir()
+	writeFile := func(name string, data []byte) string {
+		t.Helper()
+		p := filepath.Join(tmp, name)
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	ten := []byte("0123456789") // > 小测试上限 8 字节
+	aBig := writeFile("a-big.txt", ten)
+	bBig := writeFile("b-big.txt", ten)
+	aSmall := writeFile("a-small.txt", []byte("1234"))
+	imgIn := writeFile("in.png", append(append([]byte{}, imgx.Sample()...), 0))
+	qrIn := writeFile("qr.bin", []byte("this is not a qr png and is longer than 8 bytes"))
+	out := filepath.Join(tmp, "out.txt")
+
+	assertTooLarge := func(name string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: expected cli.input_too_large, got nil", name)
+		}
+		var ie *i18n.Error
+		if !errors.As(err, &ie) || ie.Key != "cli.input_too_large" {
+			t.Fatalf("%s: error = %v, want cli.input_too_large", name, err)
+		}
+	}
+
+	cliInputLimit = 8
+	assertTooLarge("diff first file", cmdDiff([]string{"-a", aBig, "-b", aSmall, "-o", out}))
+	// 第二个文件同样受限：a 很小、b 超限时也必须报错。
+	assertTooLarge("diff second file", cmdDiff([]string{"-a", aSmall, "-b", bBig, "-o", out}))
+	assertTooLarge("image input", cmdImage([]string{"-i", imgIn}))
+	assertTooLarge("qr decode input", cmdQR([]string{"decode", qrIn}))
+	_, err := readInput(parsed{flags: map[string]string{"i": aBig}, bools: map[string]bool{}}, "")
+	assertTooLarge("readInput -i", err)
+
+	// 调回正常上限：同样的文件不再是体积错误。
+	cliInputLimit = orig
+	if err := cmdDiff([]string{"-a", aSmall, "-b", bBig, "-o", out}); err != nil {
+		t.Fatalf("normal-limit diff failed: %v", err)
+	}
+	if got, err := readInput(parsed{flags: map[string]string{"i": aBig}, bools: map[string]bool{}}, ""); err != nil || got != string(ten) {
+		t.Fatalf("normal-limit readInput = %q, %v", got, err)
 	}
 }

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -58,10 +59,10 @@ func TestCrackInputChangeAndClearInvalidateInFlight(t *testing.T) {
 
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
-	crackLocalAPI = func(raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus) {
+	crackLocalAPI = func(ctx context.Context, raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus, error) {
 		started <- struct{}{}
 		<-release
-		return "password", hashx.CrackFound
+		return "password", hashx.CrackFound, nil
 	}
 
 	a := newCrackTestApp(i18n.ZhHans)
@@ -91,10 +92,10 @@ func TestCrackInputChangeAndClearInvalidateInFlight(t *testing.T) {
 	// 清空：running 立即复位，在途查询的迟到结果不能写回。
 	started2 := make(chan struct{}, 1)
 	release2 := make(chan struct{})
-	crackLocalAPI = func(raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus) {
+	crackLocalAPI = func(ctx context.Context, raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus, error) {
 		started2 <- struct{}{}
 		<-release2
-		return "password", hashx.CrackFound
+		return "password", hashx.CrackFound, nil
 	}
 	a.crackIn.Set(testMD5Password)
 	a.runCrack()
@@ -134,11 +135,11 @@ func TestCrackAsyncResultsRenderInCurrentLanguage(t *testing.T) {
 		started := make(chan struct{}, 1)
 		release := make(chan struct{})
 		calls := 0
-		crackLocalAPI = func(raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus) {
+		crackLocalAPI = func(ctx context.Context, raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus, error) {
 			calls++
 			started <- struct{}{}
 			<-release
-			return "password", hashx.CrackFound
+			return "password", hashx.CrackFound, nil
 		}
 		a := newCrackTestApp(i18n.ZhHans)
 		a.crackIn.Set(testMD5Password)
@@ -178,11 +179,11 @@ func TestCrackAsyncResultsRenderInCurrentLanguage(t *testing.T) {
 		started := make(chan struct{}, 1)
 		release := make(chan struct{})
 		calls := 0
-		crackLocalAPI = func(raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus) {
+		crackLocalAPI = func(ctx context.Context, raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus, error) {
 			calls++
 			started <- struct{}{}
 			<-release
-			return "", hashx.CrackBudget
+			return "", hashx.CrackBudget, nil
 		}
 		a := newCrackTestApp(i18n.En)
 		a.crackIn.Set(testMD5Password)
@@ -285,8 +286,8 @@ func TestCrackEmptyAndNotFoundErrorsRelocalize(t *testing.T) {
 	// 未命中：保留结构化状态，切语言只重译。
 	queue := make(chan func(), 4)
 	postUIHook = func(fn func()) { queue <- fn }
-	crackLocalAPI = func(raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus) {
-		return "", hashx.CrackNotFound
+	crackLocalAPI = func(ctx context.Context, raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus, error) {
+		return "", hashx.CrackNotFound, nil
 	}
 	a.lang.Set(i18n.ZhHans)
 	a.crackIn.Set(testMD5Password)
@@ -314,9 +315,9 @@ func TestCrackInvalidLocalHashShowsFormatError(t *testing.T) {
 	oldLocal := crackLocalAPI
 	defer func() { crackLocalAPI = oldLocal }()
 	called := false
-	crackLocalAPI = func(raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus) {
+	crackLocalAPI = func(ctx context.Context, raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus, error) {
 		called = true
-		return "", hashx.CrackNotFound
+		return "", hashx.CrackNotFound, nil
 	}
 	a := newCrackTestApp(i18n.ZhHans)
 	a.crackIn.Set("abc")
@@ -339,4 +340,89 @@ func TestCrackInvalidLocalHashShowsFormatError(t *testing.T) {
 	if en == zh || en != wantEn {
 		t.Fatalf("invalid-hash error not re-localized: zh=%q en=%q want=%q", zh, en, wantEn)
 	}
+}
+
+// TestCrackSingleFlightBusyBlocksOverlappingRuns 覆盖单飞守卫与本地 context 取消：
+// 输入变化后 crackRunning 立即复位，但旧 goroutine 未结束（回调尚未执行）时，
+// 再次点本地 / 在线反查都不能进入 API 叠加第二轮；旧回调执行后解除 busy，才允许
+// 新查询。同时验证输入变化会取消本地计算的 context。
+func TestCrackSingleFlightBusyBlocksOverlappingRuns(t *testing.T) {
+	oldHook := postUIHook
+	oldLocal := crackLocalAPI
+	oldOnline := crackOnlineAPI
+	defer func() {
+		postUIHook = oldHook
+		crackLocalAPI = oldLocal
+		crackOnlineAPI = oldOnline
+	}()
+
+	queue := make(chan func(), 8)
+	postUIHook = func(fn func()) { queue <- fn }
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	localCalls := 0
+	crackLocalAPI = func(ctx context.Context, raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus, error) {
+		localCalls++
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			// 输入变化时 invalidateCrack 取消 context，旧任务及时退出。
+			return "", hashx.CrackBudget, nil
+		case <-release:
+			return "password", hashx.CrackFound, nil
+		}
+	}
+	onlineCalls := 0
+	crackOnlineAPI = func(raw, key string) ([]platform.MD5Result, error) {
+		onlineCalls++
+		return nil, i18n.E("err.hashx.crack_online_none")
+	}
+
+	a := newCrackTestApp(i18n.ZhHans)
+	a.crackIn.Set(testMD5Password)
+	a.runCrack()
+	waitCrackStart(t, started)
+	if localCalls != 1 || !a.crackBusy {
+		t.Fatalf("first run setup: calls=%d busy=%v", localCalls, a.crackBusy)
+	}
+
+	// 输入变化：running 立即复位、context 被取消，但旧回调还没回到主线程 -> busy 仍为 true。
+	a.crackIn.Set(testMD5Hello)
+	a.onCrackInputChanged()
+	if a.crackRunning.Peek() {
+		t.Fatal("input change should reset visible crackRunning immediately")
+	}
+	cb := waitCrackCallback(t, queue) // 旧任务因 ctx 取消完成并排队 postUI 回调
+	if !a.crackBusy {
+		t.Fatal("crackBusy must stay true until the stale callback is delivered")
+	}
+
+	// 旧回调尚未解除 busy 时再次点本地 / 在线反查：不得进入 API 叠加第二轮。
+	a.runCrack()
+	a.runCrackOnline()
+	if localCalls != 1 || onlineCalls != 0 {
+		t.Fatalf("overlapping runs entered API while old task in flight: local=%d online=%d", localCalls, onlineCalls)
+	}
+
+	// 执行迟到的旧回调：清 busy、丢弃过期结果。
+	cb()
+	if a.crackBusy || a.crackRunning.Peek() || a.crackOut.Peek() != "" || a.crackErr.Peek() != "" {
+		t.Fatalf("stale callback state: busy=%v running=%v out=%q err=%q", a.crackBusy, a.crackRunning.Peek(), a.crackOut.Peek(), a.crackErr.Peek())
+	}
+
+	// busy 解除后新查询才真正进入 API；返回结果按当前语言渲染。
+	crackLocalAPI = func(ctx context.Context, raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus, error) {
+		localCalls++
+		return "password", hashx.CrackFound, nil
+	}
+	a.crackIn.Set(testMD5Hello)
+	a.runCrack()
+	cb = waitCrackCallback(t, queue)
+	cb()
+	want := i18n.T(i18n.ZhHans, "hash.crack_found", "password")
+	if localCalls != 2 || a.crackOut.Peek() != want || a.crackErr.Peek() != "" || a.crackBusy || a.crackRunning.Peek() {
+		t.Fatalf("second run after busy cleared: calls=%d out=%q want=%q err=%q busy=%v running=%v", localCalls, a.crackOut.Peek(), want, a.crackErr.Peek(), a.crackBusy, a.crackRunning.Peek())
+	}
+	close(release) // 释放可能仍阻塞的首次 stub（已取消，不会再用到）
 }

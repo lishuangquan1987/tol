@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -370,7 +371,7 @@ func (a *App) selectedCrackModes() []hashx.CrackMode {
 // crackLocalAPI / crackOnlineAPI 是反查计算的入口；测试可替换为桩以确定性地
 // 驱动「输入变化 / 清空 / 切语言发生在异步结果返回之前」的竞态。
 var (
-	crackLocalAPI  = hashx.CrackMD5Multi
+	crackLocalAPI  = hashx.CrackMD5MultiContext
 	crackOnlineAPI = platform.LookupMD5
 )
 
@@ -385,9 +386,15 @@ const (
 )
 
 // invalidateCrack 作废进行中的反查回调并清掉结果 / 错误 / 运行态（保留输入）。
-// 输入变化、清空与新的显式查询都会递增代次，迟到的旧回调据此被丢弃。
+// 输入变化、清空与新的显式查询都会递增代次并取消本地计算 context，迟到的旧回调
+// 据此被丢弃。注意：crackBusy 由在途 goroutine 的回调负责清除（单飞守卫），这里
+// 只复位界面可见的 crackRunning，不会让旧任务未结束时叠加新一轮反查。
 func (a *App) invalidateCrack() {
 	a.crackGen++
+	if a.crackCancel != nil {
+		a.crackCancel()
+		a.crackCancel = nil
+	}
 	a.crackRunning.Set(false)
 	a.crackStatus = ""
 	a.crackPlain = ""
@@ -460,7 +467,7 @@ func (a *App) crackEmptyInput() {
 // 预算为全部模式共享一份：多选时总尝试次数仍受 MaxCrackCandidates 约束。
 // 结果绑定代次与发起时的输入；输入变化 / 清空 / 新查询后迟到的回调一律丢弃。
 func (a *App) runCrack() {
-	if a.crackRunning.Peek() {
+	if a.crackRunning.Peek() || a.crackBusy {
 		return
 	}
 	raw := a.crackIn.Peek()
@@ -479,21 +486,35 @@ func (a *App) runCrack() {
 	}
 	a.invalidateCrack()
 	gen := a.crackGen
+	ctx, cancel := context.WithCancel(context.Background())
+	a.crackCancel = cancel
+	a.crackBusy = true
 	a.crackRunning.Set(true)
 	modes := a.selectedCrackModes()
 	// 信号只能在主线程写：后台算完经 postUI（Window.Update）回主线程更新。
 	go func() {
-		plain, status := crackLocalAPI(raw, modes)
+		plain, status, err := crackLocalAPI(ctx, raw, modes)
 		a.postUI(func() {
+			// 单飞守卫由本次回调解除：即使结果已过期 / 被取消，也先清 busy。
+			a.crackBusy = false
+			cancel()
 			if gen != a.crackGen {
 				return
 			}
+			a.crackCancel = nil
 			if raw != a.crackIn.Peek() {
 				// 输入已变但未走 OnChange（例如测试直接写信号）：只结束运行态，不写结果。
 				a.crackRunning.Set(false)
 				return
 			}
 			a.crackRunning.Set(false)
+			if err != nil {
+				// 非法哈希等具体错误保留原始 error，按当前语言渲染。
+				a.crackErrRaw = err
+				a.crackStatus = crackStateError
+				a.renderCrack()
+				return
+			}
 			a.crackErrRaw = nil
 			switch status {
 			case hashx.CrackFound:
@@ -516,7 +537,7 @@ func (a *App) runCrack() {
 // md5decrypt key 来自设置页（本地偏好存储）。与本地反查相同，结果按代次 +
 // 输入绑定，并由结构化状态按当前语言渲染。
 func (a *App) runCrackOnline() {
-	if a.crackRunning.Peek() {
+	if a.crackRunning.Peek() || a.crackBusy {
 		return
 	}
 	raw := a.crackIn.Peek()
@@ -526,11 +547,13 @@ func (a *App) runCrackOnline() {
 	}
 	a.invalidateCrack()
 	gen := a.crackGen
+	a.crackBusy = true
 	a.crackRunning.Set(true)
 	key := a.md5decryptKey.Peek()
 	go func() {
 		res, err := crackOnlineAPI(raw, key)
 		a.postUI(func() {
+			a.crackBusy = false
 			if gen != a.crackGen {
 				return
 			}

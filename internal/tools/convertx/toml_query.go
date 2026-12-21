@@ -259,6 +259,10 @@ type queryNode struct {
 	list  []string
 }
 
+// maxQueryArrayIndex 是 query 数组下标硬上限：避免 a[999999999] 构造十亿长度
+// 的切片导致 OOM；a[0]..a[100000] 仍可正常解析（结果含 100001 个槽位）。
+const maxQueryArrayIndex = 100_000
+
 func (n *queryNode) childMapKey(k string) *queryNode {
 	if n.m == nil {
 		n.m = map[string]*queryNode{}
@@ -301,28 +305,50 @@ func queryIndexToken(tok queryToken) (int, bool) {
 	return idx, true
 }
 
-func (n *queryNode) set(tokens []queryToken, val string) {
+// set 把一对 query 键值写入节点树。同一节点混用对象键、数组下标或标量值会
+// 静默丢数据（value 只能返回其中一种），因此显式返回本地化错误；数组下标
+// 超过 maxQueryArrayIndex 也直接报错，不分配超大切片。
+func (n *queryNode) set(tokens []queryToken, val, path string) error {
 	if len(tokens) == 0 {
+		if len(n.m) > 0 || len(n.a) > 0 {
+			return i18n.E("err.convert.query_mixed", path)
+		}
 		if n.isSet || len(n.list) > 0 {
 			if len(n.list) == 0 {
 				n.list = []string{n.leaf}
 			}
 			n.list = append(n.list, val)
-			return
+			return nil
 		}
 		n.leaf = val
 		n.isSet = true
-		return
+		return nil
 	}
 	tok := tokens[0]
 	rest := tokens[1:]
 	// 数值下标作用于任意深度（包括最后一个 token）：a[0]=x 必须生成 {"a":["x"]}，
 	// a[0][b]=x 生成 {"a":[{"b":"x"}]}，而 a[b]=x 仍是对象键。
 	if idx, ok := queryIndexToken(tok); ok {
-		n.childIndex(idx).set(rest, val)
-		return
+		if idx > maxQueryArrayIndex {
+			return i18n.E("err.convert.query_index", idx, maxQueryArrayIndex)
+		}
+		if len(n.m) > 0 || n.isSet || len(n.list) > 0 {
+			return i18n.E("err.convert.query_mixed", path)
+		}
+		return n.childIndex(idx).set(rest, val, path+"["+tok.key+"]")
 	}
-	n.childMapKey(tok.key).set(rest, val)
+	if len(n.a) > 0 || n.isSet || len(n.list) > 0 {
+		return i18n.E("err.convert.query_mixed", path)
+	}
+	nextPath := tok.key
+	if path != "" {
+		if tok.bracketed {
+			nextPath = path + "[" + tok.key + "]"
+		} else {
+			nextPath = path + "." + tok.key
+		}
+	}
+	return n.childMapKey(tok.key).set(rest, val, nextPath)
 }
 
 func (n *queryNode) value() any {
@@ -396,7 +422,9 @@ func QueryToJSON(src string) (string, error) {
 		if p.Key == "" {
 			continue
 		}
-		root.set(splitQueryKeyTokens(p.Key), p.Value)
+		if err := root.set(splitQueryKeyTokens(p.Key), p.Value, ""); err != nil {
+			return "", err
+		}
 	}
 	v := root.value()
 	out, err := json.MarshalIndent(v, "", "  ")

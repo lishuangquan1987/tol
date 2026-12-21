@@ -39,7 +39,7 @@ var convertGroups = []convertGroup{
 			{"convert.to_ini", "to_ini"},
 			{"convert.to_env", "to_env"},
 			{"convert.to_toml", "to_toml"},
-			{"convert.to_sql", "to_sql"},
+			{"convert.to_sql_mysql", "to_sql"},
 			{"convert.to_query", "to_query"},
 		},
 	},
@@ -65,6 +65,7 @@ func (a *App) convertPage() {
 	col.Children(func() {
 		ant.Title(tr("convert.title"), ant.H3)
 		ant.Paragraph(tr("convert.desc"))
+		ant.Paragraph(tr("convert.sql_dialect_hint"), ant.TextSecondary())
 
 		textArea(a.convIn,
 			ant.Placeholder(tr("convert.placeholder")),

@@ -18,6 +18,32 @@ const (
 	barcodeAutoMaxBytes = 256 << 10
 )
 
+// setBarcodeErr 保存条码错误的原始值并按当前语言渲染；传 nil 清空。
+func (a *App) setBarcodeErr(err error) {
+	a.barcodeErrRaw = err
+	if err == nil {
+		a.barcodeErr.Set("")
+		return
+	}
+	a.barcodeErr.Set(a.errText(err))
+}
+
+// refreshBarcodeTexts 在语言切换后只重译条码错误与元信息，不重新生成 SVG / PNG：
+// 避免保存对话框等动作错误被重算清掉，也保留 PNG 预算失败时仍有效的 SVG。
+func (a *App) refreshBarcodeTexts() {
+	if a.barcodeErrRaw != nil {
+		a.barcodeErr.Set(a.errText(a.barcodeErrRaw))
+	}
+	if strings.TrimSpace(a.barcodeOut.Peek()) != "" {
+		a.barcodeMeta.Set(a.barcodeMetaText(
+			a.barcodeIn.Peek(),
+			barcodex.Symbology(a.barcodeSym.Peek()),
+			int(a.barcodeModule.Peek()),
+			int(a.barcodeHeight.Peek()),
+		))
+	}
+}
+
 func barcodeLabel(sym string) string {
 	switch barcodex.Symbology(sym) {
 	case barcodex.EAN13:
@@ -102,9 +128,11 @@ func (a *App) barcodePage() {
 				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearBarcode))
 				mgo.Dynamic(func() {
 					_ = a.barcodePNGSig.Get()
-					has := len(a.barcodePNG) > 0
-					ant.Button(tr("barcode.save_png"), ant.Disabled(!has), ant.OnClick(a.saveBarcodePNG))
-					ant.Button(tr("barcode.save_svg"), ant.Disabled(!has), ant.OnClick(a.saveBarcodeSVG))
+					svg := strings.TrimSpace(a.barcodeOut.Get())
+					hasPNG := len(a.barcodePNG) > 0
+					// SVG 不受 PNG 8MP 预算限制：即使位图过大，只要 SVG 已生成仍可保存。
+					ant.Button(tr("barcode.save_png"), ant.Disabled(!hasPNG), ant.OnClick(a.saveBarcodePNG))
+					ant.Button(tr("barcode.save_svg"), ant.Disabled(svg == ""), ant.OnClick(a.saveBarcodeSVG))
 				})
 			})
 			ant.Paragraph(tr("barcode.live_hint", barcodeAutoMaxBytes/1024), ant.TextSecondary())
@@ -196,7 +224,7 @@ func (a *App) scheduleBarcode() {
 	seq := a.barcodeAutoGen
 	if len(a.barcodeIn.Peek()) > barcodeAutoMaxBytes {
 		a.barcodeOut.Set("")
-		a.barcodeErr.Set("")
+		a.setBarcodeErr(nil)
 		a.barcodeMeta.Set("")
 		a.barcodeMsg.Set("")
 		a.barcodePNG = nil
@@ -208,7 +236,7 @@ func (a *App) scheduleBarcode() {
 	// 参数 / 内容已变：先让旧结果失效，避免 180 ms 防抖期间保存导出旧条码。
 	// SVG / PNG 保存入口在为空时会同步按当前输入重新生成。
 	a.barcodeOut.Set("")
-	a.barcodeErr.Set("")
+	a.setBarcodeErr(nil)
 	a.barcodeMsg.Set("")
 	a.barcodeMeta.Set("")
 	a.barcodePNG = nil
@@ -219,7 +247,7 @@ func (a *App) scheduleBarcode() {
 		}
 		if strings.TrimSpace(a.barcodeIn.Peek()) == "" {
 			a.barcodeOut.Set("")
-			a.barcodeErr.Set("")
+			a.setBarcodeErr(nil)
 			a.barcodeMeta.Set("")
 			a.barcodeMsg.Set("")
 			a.barcodePNG = nil
@@ -236,7 +264,7 @@ func (a *App) scheduleBarcode() {
 }
 
 func (a *App) renderBarcode(record bool) {
-	a.barcodeErr.Set("")
+	a.setBarcodeErr(nil)
 	a.barcodeMsg.Set("")
 	content := a.barcodeIn.Peek()
 	clear := func() {
@@ -248,7 +276,7 @@ func (a *App) renderBarcode(record bool) {
 	if strings.TrimSpace(content) == "" {
 		clear()
 		if record {
-			a.barcodeErr.Set(a.t("err.barcode.empty"))
+			a.setBarcodeErr(i18n.E("err.barcode.empty"))
 		}
 		return
 	}
@@ -258,18 +286,22 @@ func (a *App) renderBarcode(record bool) {
 	svg, err := barcodex.SVG(content, sym, module, height)
 	if err != nil {
 		clear()
-		a.barcodeErr.Set(a.errText(err))
+		a.setBarcodeErr(err)
 		return
 	}
+	// SVG 成功后计算 PNG；两者都算完再一起发布信号，避免观察者看到「元信息已更新、
+	// PNG 尚未写入」的半成品状态。PNG 位图受 8MP 预算限制，失败时只清 PNG 缓存并
+	// 保留 SVG，不能把成功的矢量结果一起清掉。
 	pngData, err := barcodex.PNG(content, sym, module, height)
+	a.barcodeOut.Set(svg)
+	a.barcodeMeta.Set(a.barcodeMetaText(content, sym, module, height))
 	if err != nil {
-		clear()
-		a.barcodeErr.Set(a.errText(err))
+		a.barcodePNG = nil
+		a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
+		a.setBarcodeErr(err)
 		return
 	}
-	a.barcodeOut.Set(svg)
 	a.barcodePNG = pngData
-	a.barcodeMeta.Set(a.barcodeMetaText(content, sym, module, height))
 	a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
 	if record {
 		a.pushHistory("barcode", content)
@@ -281,7 +313,7 @@ func (a *App) clearBarcode() {
 	a.barcodeAutoGen++
 	a.barcodeIn.Set("")
 	a.barcodeOut.Set("")
-	a.barcodeErr.Set("")
+	a.setBarcodeErr(nil)
 	a.barcodeMeta.Set("")
 	a.barcodeMsg.Set("")
 	a.barcodeAutoPaused.Set(false)
@@ -306,7 +338,7 @@ func (a *App) openWithBarcode(text string) {
 	a.barcodeAutoGen++
 	a.barcodeIn.Set(text)
 	a.barcodeOut.Set("")
-	a.barcodeErr.Set("")
+	a.setBarcodeErr(nil)
 	a.barcodeMeta.Set("")
 	a.barcodeMsg.Set("")
 	a.barcodePNG = nil
@@ -324,11 +356,11 @@ func (a *App) saveBarcodePNG() {
 			return
 		}
 	}
-	a.barcodeErr.Set("")
+	a.setBarcodeErr(nil)
 	a.barcodeMsg.Set("")
 	saved, err := platform.SaveFile(a.t("barcode.save_png"), "tol-barcode.png", a.barcodePNG)
 	if err != nil {
-		a.barcodeErr.Set(a.errText(err))
+		a.setBarcodeErr(err)
 		return
 	}
 	if saved != "" {
@@ -345,11 +377,11 @@ func (a *App) saveBarcodeSVG() {
 			return
 		}
 	}
-	a.barcodeErr.Set("")
+	a.setBarcodeErr(nil)
 	a.barcodeMsg.Set("")
 	saved, err := platform.SaveFile(a.t("barcode.save_svg"), "tol-barcode.svg", []byte(svg))
 	if err != nil {
-		a.barcodeErr.Set(a.errText(err))
+		a.setBarcodeErr(err)
 		return
 	}
 	if saved != "" {

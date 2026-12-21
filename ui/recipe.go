@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -51,7 +52,9 @@ func (a *App) initRecipe() {
 		}
 	}
 	steps, ok := loadSavedRecipe()
-	if !ok || len(steps) == 0 {
+	// 只有从未保存过（key 不存在 / 已存值无效）才注入默认示例；用户删空全部
+	// 步骤后持久化的空列表（ok=true, len=0）必须保留为空流水线。
+	if !ok {
 		steps = []recipe.Step{
 			{Op: "base64_decode"},
 			{Op: "gzip_decompress"},
@@ -285,8 +288,24 @@ func (a *App) saveRecipeNow() {
 // recipeStepsEdited 在步骤操作类型 / jq 参数被用户编辑后立即持久化当前步骤并触发
 // 自动重跑。操作类型是离散选择，参数通常是很短的 jq 表达式；直接落盘可避免防抖
 // 窗口内退出应用或重启时丢掉刚编辑的步骤。主输入变化仍只走防抖，不写盘。
+// 编辑结果先经 recipe.Validate：无效步骤（如 jq 参数超过上限）不写入偏好、保留
+// 上一次有效快照，显示具体错误并取消待执行的自动任务，避免稍后自动运行清掉错误。
 func (a *App) recipeStepsEdited() {
-	a.saveRecipeNow()
+	steps := a.recipeStepsNow()
+	if len(steps) > 0 {
+		if err := recipe.Validate(steps); err != nil {
+			a.recipeAutoGen++
+			var ie *i18n.Error
+			if errors.As(err, &ie) {
+				a.setRecipeErr(ie.Key, ie.Args...)
+			} else {
+				a.setRecipeErr("err.recipe.share")
+			}
+			return
+		}
+	}
+	a.setRecipeErr("")
+	saveRecipe(steps)
 	a.scheduleRecipe()
 }
 

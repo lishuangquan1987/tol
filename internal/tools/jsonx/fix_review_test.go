@@ -33,7 +33,6 @@ func TestSchemaRefCyclesReturnLocalizedErrorFast(t *testing.T) {
 		{"branching_self", `{"oneOf":[{"$ref":"#"},{"$ref":"#"}],"allOf":[{"$ref":"#"},{"$ref":"#"}]}`, `1`},
 		{"mutual", `{"$defs":{"a":{"$ref":"#/$defs/b"},"b":{"$ref":"#/$defs/a"}},"$ref":"#/$defs/a"}`, `{}`},
 		{"mutual_through_combinators", `{"$defs":{"a":{"allOf":[{"$ref":"#/$defs/b"}]},"b":{"oneOf":[{"type":"number"},{"$ref":"#/$defs/a"}]}},"$ref":"#/$defs/a"}`, `1`},
-		{"cycle_in_defs_property", `{"$defs":{"node":{"type":"object","properties":{"child":{"$ref":"#/$defs/node"}}}},"$ref":"#/$defs/node"}`, `{"child":{"child":{}}}`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -755,3 +755,14 @@ func (a *App) refreshGhTexts() {
 	a.ghMirrorsOut.Set(a.ghMirrorsText(l, links))
 	a.ghGitOut.Set(a.gitSnippet(links[0].Base, lang))
 }
+
+// ghTreeNeedsRefresh 报告搜索结果树里是否有保存了原始错误的节点（Releases 拉取 /
+// 解析失败）；refreshOutputs 据此决定是否调用 refreshGhTexts 重译节点错误。
+func (a *App) ghTreeNeedsRefresh() bool {
+	for i := range a.ghTree {
+		if a.ghTree[i].ErrRaw != nil {
+			return true
+		}
+	}
+	return false
+}

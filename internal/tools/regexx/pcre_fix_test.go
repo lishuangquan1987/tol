@@ -130,6 +130,10 @@ func TestPCREReplaceTokensMatchRegexp2Semantics(t *testing.T) {
 		{`(?<word>\w+)`, "hi there", "$_", "hi there hi there"},
 		{`(a)|(b)`, "ab", "[$+]", "[][b]"},
 		{`(a)|(b)`, "ab", "[$1][$2]", "[a][][][b]"},
+		// $+ 在没有任何捕获组时指向 group 0（整个匹配），不是空串。
+		{`abc`, "abc", "[$+]", "[abc]"},
+		{`abc`, "xabcx", "<$+>", "x<abc>x"},
+		{`a(b)?`, "a ab", "[$+]", "[] [b]"},
 		{`(你好)`, "前缀你好后缀", "[$1]", "前缀[你好]后缀"},
 		{`x*`, "ab", "-", "-a-b-"},
 	}

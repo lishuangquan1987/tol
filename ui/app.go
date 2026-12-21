@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -267,6 +268,8 @@ type App struct {
 	crackStatus  string               // 结构化反查状态（命中 / 未命中 / 预算 / 在线 / 错误），按当前语言渲染
 	crackPlain   string               // 本地命中的明文（crackStatus == crackStateFound 时有效）
 	crackOnline  []platform.MD5Result // 在线渠道命中结果（结构化保存）
+	crackBusy    bool                 // 单飞守卫：旧 goroutine 未结束时不允许叠加新反查
+	crackCancel  context.CancelFunc   // 取消当前本地反查（输入变化 / 清空 / 新查询）
 
 	// md5decrypt.net 免费 API key（设置页录入，桌面偏好存储）
 	md5decryptKey *mgo.Signal[string]
@@ -465,6 +468,7 @@ type App struct {
 	barcodeHeight     *mgo.Signal[float64]
 	barcodeOut        *mgo.Signal[string]
 	barcodeErr        *mgo.Signal[string]
+	barcodeErrRaw     error // 仅 UI 线程读写，语言切换后据此重译条码错误（含 PNG 预算失败）
 	barcodeMeta       *mgo.Signal[string]
 	barcodeAutoPaused *mgo.Signal[bool]
 	barcodePNG        []byte
@@ -1126,15 +1130,15 @@ func (a *App) refreshOutputs() {
 		a.refreshCrackTexts()
 	}
 	if a.ghErrRaw != nil || a.ghKindOut.Peek() != "" || a.ghMirrorsOut.Peek() != "" || a.ghBrowseErrR != nil ||
+		a.ghTreeNeedsRefresh() ||
 		a.ghBrowseMsgKey != "" || a.ghSpeedReady || a.ghSpeedErrRaw != nil || a.ghHostsReady || a.ghHostsErrRaw != nil {
 		a.refreshGhTexts()
 	}
 	if a.idErr.Peek() != "" {
 		a.runID()
 	}
-	if a.barcodeOut.Peek() != "" || a.barcodeErr.Peek() != "" {
-		a.barcodeAutoGen++
-		a.renderBarcode(false)
+	if a.barcodeErrRaw != nil || a.barcodeOut.Peek() != "" || a.barcodeMeta.Peek() != "" {
+		a.refreshBarcodeTexts()
 	}
 	if a.baseOut.Peek() != "" || a.baseErr.Peek() != "" {
 		a.baseAutoGen++
@@ -1153,7 +1157,7 @@ func (a *App) refreshOutputs() {
 		}
 		a.runRegex(a.lastRegex)
 	}
-	if a.diffSum.Peek() != "" {
+	if a.diffSum.Peek() != "" || a.diffNote.Peek() != "" || a.diffOut.Peek() != "" || a.diffUni.Peek() != "" {
 		a.runDiff()
 	}
 	if len(a.recipeResults) > 0 {

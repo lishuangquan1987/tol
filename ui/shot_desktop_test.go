@@ -5,6 +5,10 @@ package ui
 import (
 	"image"
 	"image/color"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -516,7 +520,39 @@ func TestShotDragAnnotation(t *testing.T) {
 	}
 }
 
+// requireLiveWindowProbe 在缺少真实窗口探测条件的 CI 环境跳过 live 探测测试：
+//   - Windows：始终强制运行（GDI 不依赖外部工具）；
+//   - Linux：需要 X11 DISPLAY 非空 + PATH 里有 xdotool；
+//   - macOS：需要 osascript，且实际探测不到窗口（如未授予辅助功能权限）时跳过；
+//   - 其他平台：跳过。
+//
+// 预检本身调用平台探测；Windows 不做预检以免掩盖真实回归。
+func requireLiveWindowProbe(t *testing.T, x, y int) {
+	t.Helper()
+	switch runtime.GOOS {
+	case "windows":
+		return
+	case "linux":
+		if strings.TrimSpace(os.Getenv("DISPLAY")) == "" {
+			t.Skip("live window probe requires DISPLAY on Linux (Wayland / headless session skipped)")
+		}
+		if _, err := exec.LookPath("xdotool"); err != nil {
+			t.Skip("live window probe requires xdotool on Linux")
+		}
+	case "darwin":
+		if _, err := exec.LookPath("osascript"); err != nil {
+			t.Skip("live window probe requires osascript on macOS")
+		}
+	default:
+		t.Skipf("live window probe not supported on %s", runtime.GOOS)
+	}
+	if _, _, ok := platform.ControlRectAtPoint(x, y); !ok {
+		t.Skipf("live window probe unavailable in this environment (no accessible window at %d,%d)", x, y)
+	}
+}
+
 func TestShotDetectFollowsMouse(t *testing.T) {
+	requireLiveWindowProbe(t, 660, 400)
 	// 测试进程无 mygo 主循环：把 postUI 换成同步直执行，让异步探测链路
 	// 的主线程侧信号更新可以在单测里落地（生产路径不受影响）。
 	postUIHook = func(fn func()) { fn() }
@@ -538,14 +574,21 @@ func TestShotDetectFollowsMouse(t *testing.T) {
 		ed.detectWindowAt(660, 400)
 	}
 	if ed.detectRect.W <= 0 {
+		if runtime.GOOS != "windows" {
+			t.Skipf("live window probe returned no window in this environment: busy=%v pending=%v", ed.detectBusy, ed.detectPending)
+		}
 		t.Fatalf("detectRect never populated: busy=%v pending=%v", ed.detectBusy, ed.detectPending)
 	}
 	t.Logf("detectRect = %+v title=%q", ed.detectRect, ed.detectTitle)
 }
 func TestShotDetectDirectCall(t *testing.T) {
+	requireLiveWindowProbe(t, 660, 400)
 	// 直接同步调用平台探测（不经异步链），验证平台层在测试进程内可用
 	rect, label, ok := platform.ControlRectAtPoint(660, 400)
 	if !ok {
+		if runtime.GOOS != "windows" {
+			t.Skip("live window probe unavailable in this environment")
+		}
 		t.Fatal("platform.ControlRectAtPoint failed in test process")
 	}
 	t.Logf("direct: %dx%d@(%d,%d) %q", rect.W, rect.H, rect.X, rect.Y, label)

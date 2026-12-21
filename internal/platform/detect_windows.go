@@ -177,7 +177,7 @@ func WindowRectAtPoint(x, y int) (Rect, string, bool) {
 		return Rect{}, "", false
 	}
 	if child := realChildWindowAtPoint(hwnd, pt); child != 0 && child != hwnd {
-		if deeper, area, ok := deepestChild(child, &pt, windowArea(child)); ok && area < bestArea {
+		if deeper, area, ok := deepestChild(child, &pt, bestArea); ok && area < bestArea {
 			best, bestArea = deeper, area
 		}
 	}
@@ -185,15 +185,27 @@ func WindowRectAtPoint(x, y int) (Rect, string, bool) {
 	if rect.W < minDetectWinSide || rect.H < minDetectWinSide {
 		return Rect{}, "", false
 	}
-	_ = bestArea
 	return rect, windowTitle(best), true
 }
 
-// deepestChild 深度优先找包含 pt 的面积最小可见子窗口。
+// deepestChild 深度优先找包含 pt 的面积最小可见子窗口；某个子窗口自身包含
+// 探测点且没有更小的可见子窗口时，返回它自身（叶子命中）。调用方传入的
+// hwnd 是 RealChildWindowFromPoint 命中的候选子窗口（本身就可能已是按钮 /
+// 面板叶子），旧实现只看它的后代、无后代就返回 false，导致回退到根窗口整窗。
+// limitArea 是父窗口面积：自身与每个子窗口都必须严格小于父窗口。
 // 子窗口枚举必须用 GetWindow(child, GW_HWNDNEXT) 走兄弟链；用 GW_CHILD 会跳到
 // 下一层子窗口，导致只能看到第一个子窗口。所有矩形均为可见屏幕物理坐标。
-func deepestChild(hwnd uintptr, pt *winPoint, area int) (uintptr, int, bool) {
-	if area <= 0 {
+func deepestChild(hwnd uintptr, pt *winPoint, limitArea int) (uintptr, int, bool) {
+	if hwnd == 0 || limitArea <= 0 {
+		return 0, 0, false
+	}
+	selfRect := windowVisibleRect(hwnd)
+	selfArea := selfRect.W * selfRect.H
+	if selfArea <= 0 || selfArea >= limitArea {
+		return 0, 0, false
+	}
+	if pt.X < int32(selfRect.X) || pt.X >= int32(selfRect.X+selfRect.W) ||
+		pt.Y < int32(selfRect.Y) || pt.Y >= int32(selfRect.Y+selfRect.H) {
 		return 0, 0, false
 	}
 	for child, _, _ := procGetTopWindow.Call(hwnd); child != 0; child, _, _ = procGetWindow.Call(child, gwHwndNext) {
@@ -205,18 +217,20 @@ func deepestChild(hwnd uintptr, pt *winPoint, area int) (uintptr, int, bool) {
 		}
 		cr := windowVisibleRect(child)
 		a := cr.W * cr.H
-		if cr.W <= 0 || cr.H <= 0 || a <= 0 || a >= area {
+		if cr.W <= 0 || cr.H <= 0 || a <= 0 || a >= selfArea {
 			continue
 		}
 		if pt.X < int32(cr.X) || pt.X >= int32(cr.X+cr.W) || pt.Y < int32(cr.Y) || pt.Y >= int32(cr.Y+cr.H) {
 			continue
 		}
-		if deeper, da, ok := deepestChild(child, pt, a); ok {
+		if deeper, da, ok := deepestChild(child, pt, selfArea); ok {
 			return deeper, da, true
 		}
+		// 子窗口包含点但递归判定不可用（例如矩形在调用间隙变化）：仍以它自身为准。
 		return child, a, true
 	}
-	return 0, 0, false
+	// 没有更小的可见子窗口：hwnd 自身就是叶子命中。
+	return hwnd, selfArea, true
 }
 
 func windowArea(hwnd uintptr) int {

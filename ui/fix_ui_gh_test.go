@@ -3,7 +3,10 @@
 package ui
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -560,5 +563,99 @@ func TestGhSaveDialogTitleLocalized(t *testing.T) {
 	_, _ = a.ghPickSavePath("app.zip")
 	if gotTitle != i18n.T(i18n.ZhHans, "gh.save_attachment") || gotTitle != "保存附件" {
 		t.Fatalf("save dialog zh title = %q", gotTitle)
+	}
+}
+
+// TestGhTreeReleaseErrorReLocalizesOnLanguageSwitch 覆盖 Round 2：只有展开仓库的
+// Releases 节点错误（无其它 gh 状态）时，切语言 refreshOutputs 也必须重译树节点错误。
+func TestGhTreeReleaseErrorReLocalizesOnLanguageSwitch(t *testing.T) {
+	setupTempGhAppData(t)
+	oldHook := postUIHook
+	done := make(chan struct{}, 32)
+	postUIHook = func(fn func()) {
+		fn()
+		done <- struct{}{}
+	}
+	defer func() { postUIHook = oldHook }()
+
+	origSearch := ghSearchAPI
+	origReleases := ghReleasesAPI
+	defer func() {
+		ghSearchAPI = origSearch
+		ghReleasesAPI = origReleases
+	}()
+	ghSearchAPI = func(url string) ([]byte, error) { return ghSearchBody("lang", 1), nil }
+	ghReleasesAPI = func(url string) ([]byte, error) {
+		// Releases API 期望 JSON 数组；对象会让 ParseReleases 返回
+		// err.ghx.releases_parse 的原始 i18n 错误（含具体解析细节参数）。
+		return []byte(`{"message":"not an array"}`), nil
+	}
+
+	a := newGhTestApp()
+	a.ghQuery.Set("lang")
+	a.runGhSearch()
+	waitGh(t, done, func() bool { return len(a.ghTree) == 1 && a.ghBrowseMsg.Peek() == "" })
+	a.ghToggleRepo(0, false)
+	waitGh(t, done, func() bool {
+		return len(a.ghTree) == 1 && !a.ghTree[0].Loading && a.ghTree[0].Err != ""
+	})
+	zhErr := a.ghTree[0].Err
+	if a.ghTree[0].ErrRaw == nil || !strings.Contains(zhErr, "Release 数据解析失败") {
+		t.Fatalf("release error setup: err=%q raw=%v", zhErr, a.ghTree[0].ErrRaw)
+	}
+
+	// 此时 gh 链接转换 / 搜索 / 测速 / hosts 均无输出或错误，仅树节点错误存在。
+	a.lang.Set(i18n.En)
+	a.refreshOutputs()
+	enErr := a.ghTree[0].Err
+	if enErr == zhErr || !strings.Contains(enErr, "Failed to parse release data") || a.ghTree[0].ErrRaw == nil {
+		t.Fatalf("tree release error not re-localized: zh=%q en=%q raw=%v", zhErr, enErr, a.ghTree[0].ErrRaw)
+	}
+	a.lang.Set(i18n.ZhHans)
+	a.refreshOutputs()
+	if got := a.ghTree[0].Err; got != zhErr {
+		t.Fatalf("tree release error zh roundtrip = %q, want %q", got, zhErr)
+	}
+}
+
+// TestGhAPIGetOneResponseSizeLimit 覆盖 Round 2：ghAPIGetOne 用整体 LimitReader
+// 限制总响应大小，多行超大响应返回可重译的 err.ghx.api_too_large；正常多行响应原样返回。
+func TestGhAPIGetOneResponseSizeLimit(t *testing.T) {
+	normalBody := "{\n  \"items\": [\n    {\"full_name\": \"owner/repo\"}\n  ]\n}\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(normalBody))
+	}))
+	defer srv.Close()
+	body, err := ghAPIGetOne(context.Background(), srv.Client(), srv.URL)
+	if err != nil || string(body) != normalBody {
+		t.Fatalf("normal multi-line API response: err=%v body=%q", err, string(body))
+	}
+
+	// 每行都很短，但总大小超过 4 MiB 上限：旧的 Scanner 逐行上限无法拦住整体膨胀。
+	const line = "{\"id\": \"abcdefghij\"}\n"
+	bigLines := maxGhAPIResponseBytes/len(line) + 100
+	srvBig := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := []byte(line)
+		for i := 0; i < bigLines; i++ {
+			if _, werr := w.Write(chunk); werr != nil {
+				return
+			}
+		}
+	}))
+	defer srvBig.Close()
+	_, err = ghAPIGetOne(context.Background(), srvBig.Client(), srvBig.URL)
+	if err == nil {
+		t.Fatal("oversized multi-line API response must fail")
+	}
+	var ie *i18n.Error
+	if !errors.As(err, &ie) || ie.Key != "err.ghx.api_too_large" {
+		t.Fatalf("oversized response error = %v, want err.ghx.api_too_large", err)
+	}
+	zh := i18n.FormatError(i18n.ZhHans, err)
+	en := i18n.FormatError(i18n.En, err)
+	wantZh := i18n.T(i18n.ZhHans, "err.ghx.api_too_large", maxGhAPIResponseBytes>>20)
+	wantEn := i18n.T(i18n.En, "err.ghx.api_too_large", maxGhAPIResponseBytes>>20)
+	if zh != wantZh || en != wantEn || zh == en {
+		t.Fatalf("too-large error localization: zh=%q want=%q en=%q want=%q", zh, wantZh, en, wantEn)
 	}
 }

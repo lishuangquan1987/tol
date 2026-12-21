@@ -136,15 +136,100 @@ func decodeLogo(logo []byte) (image.Image, error) {
 	return src, nil
 }
 
+// logoDecodeHook 仅供包内测试统计 Logo 完整解码次数；生产路径为 nil。
+var logoDecodeHook func()
+
+// logoSample 是某目标半径下按 drawLogo 相同映射预采样的 Logo 中心正方形
+// （行主序，(2*radius)×(2*radius)）；RGBA 为源图 RGBA() 的预乘 16 位值。
+type logoSample struct {
+	radius int
+	rgba   []color.RGBA64
+}
+
+// logoSource 封装一次解码后的 Logo，并按目标半径缓存预缩放采样结果。
+// 批量导出时每张二维码共享同一个 logoSource，避免每行重复解码 / 重采样 Logo。
+type logoSource struct {
+	src     image.Image
+	samples map[int]*logoSample
+}
+
+// newLogoSource 校验并完整解码一次 Logo；后续 encode / draw 复用解码结果。
+func newLogoSource(logo []byte) (*logoSource, error) {
+	src, err := decodeLogo(logo)
+	if err != nil {
+		return nil, err
+	}
+	if logoDecodeHook != nil {
+		logoDecodeHook()
+	}
+	return &logoSource{src: src}, nil
+}
+
+// sample 返回目标半径对应的预采样缓存；同一半径只采样一次。
+func (l *logoSource) sample(radius int) (*logoSample, error) {
+	if l == nil {
+		return nil, i18n.E("err.qr.logo_decode", "empty image")
+	}
+	if s, ok := l.samples[radius]; ok {
+		return s, nil
+	}
+	sb := l.src.Bounds()
+	sw, sh := sb.Dx(), sb.Dy()
+	if sw == 0 || sh == 0 {
+		return nil, i18n.E("err.qr.logo_decode", "empty image")
+	}
+	crop := sw
+	if sh < crop {
+		crop = sh
+	}
+	ox := sb.Min.X + (sw-crop)/2
+	oy := sb.Min.Y + (sh-crop)/2
+	side := 2 * radius
+	rgba := make([]color.RGBA64, side*side)
+	// 与 drawLogo 完全相同的源坐标映射；圆外像素不采样（保持零值，绘制时跳过）。
+	for y := -radius; y < radius; y++ {
+		for x := -radius; x < radius; x++ {
+			if x*x+y*y > radius*radius {
+				continue
+			}
+			sx := ox + (x+radius)*crop/side
+			sy := oy + (y+radius)*crop/side
+			r, g, b, a := l.src.At(sx, sy).RGBA()
+			rgba[(y+radius)*side+(x+radius)] = color.RGBA64{R: uint16(r), G: uint16(g), B: uint16(b), A: uint16(a)}
+		}
+	}
+	s := &logoSample{radius: radius, rgba: rgba}
+	if l.samples == nil {
+		l.samples = map[int]*logoSample{}
+	}
+	l.samples[radius] = s
+	return s, nil
+}
+
+// logoRadius 由二维码位图边长计算 drawLogo 使用的 Logo 半径。
+func logoRadius(w int) int {
+	side := w / 5
+	if side < 8 {
+		side = 8
+	}
+	return side / 2
+}
+
+// encodePNG 是单张入口：每次调用校验并解码一次 Logo，然后复用同一 encode 路径。
 func encodePNG(content, level string, size int, logo []byte, dark, light color.RGBA) ([]byte, error) {
-	var logoSrc image.Image
+	var ls *logoSource
 	if len(logo) > 0 {
-		src, err := decodeLogo(logo)
+		var err error
+		ls, err = newLogoSource(logo)
 		if err != nil {
 			return nil, err
 		}
-		logoSrc = src
 	}
+	return encodePNGWithLogo(content, level, size, ls, dark, light)
+}
+
+// encodePNGWithLogo 用已解码（可按需缓存预缩放采样）的 Logo 生成一张二维码 PNG。
+func encodePNGWithLogo(content, level string, size int, logo *logoSource, dark, light color.RGBA) ([]byte, error) {
 	m, err := Matrix(content, level)
 	if err != nil {
 		return nil, err
@@ -182,10 +267,12 @@ func encodePNG(content, level string, size int, logo []byte, dark, light color.R
 			}
 		}
 	}
-	if logoSrc != nil {
-		if err := drawLogo(img, logoSrc, color.RGBA{255, 255, 255, 255}); err != nil {
+	if logo != nil {
+		sample, err := logo.sample(logoRadius(dim))
+		if err != nil {
 			return nil, err
 		}
+		drawLogoSample(img, sample, color.RGBA{255, 255, 255, 255})
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
@@ -194,16 +281,17 @@ func encodePNG(content, level string, size int, logo []byte, dark, light color.R
 	return buf.Bytes(), nil
 }
 
-// drawLogo 在二维码中心绘制圆形白底与覆盖其上的 Logo。
-func drawLogo(dst *image.RGBA, src image.Image, bg color.RGBA) error {
+// drawLogoSample 把预采样 Logo 合成到二维码中心：先画白色圆形底板，再绘制圆内
+// 不透明像素（源图 RGBA 预乘 alpha 与白色底板合成）。
+func drawLogoSample(dst *image.RGBA, s *logoSample, bg color.RGBA) {
+	if s == nil {
+		return
+	}
 	b := dst.Bounds()
 	w, h := b.Dx(), b.Dy()
-	side := w / 5
-	if side < 8 {
-		side = 8
-	}
 	cx, cy := w/2, h/2
-	radius := side / 2
+	radius := s.radius
+	side := 2 * radius
 	// 白底圆角底板（用圆形近似）
 	for y := cy - radius - 2; y <= cy+radius+2; y++ {
 		for x := cx - radius - 2; x <= cx+radius+2; x++ {
@@ -213,38 +301,38 @@ func drawLogo(dst *image.RGBA, src image.Image, bg color.RGBA) error {
 			}
 		}
 	}
-	sb := src.Bounds()
-	sw, sh := sb.Dx(), sb.Dy()
-	if sw == 0 || sh == 0 {
-		return i18n.E("err.qr.logo_decode", "empty image")
-	}
-	crop := sw
-	if sh < crop {
-		crop = sh
-	}
-	ox := sb.Min.X + (sw-crop)/2
-	oy := sb.Min.Y + (sh-crop)/2
 	for y := -radius; y < radius; y++ {
 		for x := -radius; x < radius; x++ {
 			if x*x+y*y > radius*radius {
 				continue
 			}
-			sx := ox + (x+radius)*crop/(2*radius)
-			sy := oy + (y+radius)*crop/(2*radius)
-			r, g, bl, a := src.At(sx, sy).RGBA()
-			if a == 0 {
+			p := s.rgba[(y+radius)*side+(x+radius)]
+			if p.A == 0 {
 				continue
 			}
 			// 源图 RGBA() 为预乘 alpha；与白色底板合成后输出不透明像素。
-			inv := uint32(65535) - uint32(a)
+			inv := uint32(65535) - uint32(p.A)
 			dst.SetRGBA(cx+x, cy+y, color.RGBA{
-				R: uint8((uint32(r) + inv) / 257),
-				G: uint8((uint32(g) + inv) / 257),
-				B: uint8((uint32(bl) + inv) / 257),
+				R: uint8((uint32(p.R) + inv) / 257),
+				G: uint8((uint32(p.G) + inv) / 257),
+				B: uint8((uint32(p.B) + inv) / 257),
 				A: 255,
 			})
 		}
 	}
+}
+
+// drawLogo 在二维码中心绘制圆形白底与覆盖其上的 Logo。
+func drawLogo(dst *image.RGBA, src image.Image, bg color.RGBA) error {
+	if src == nil {
+		return i18n.E("err.qr.logo_decode", "empty image")
+	}
+	ls := &logoSource{src: src}
+	sample, err := ls.sample(logoRadius(dst.Bounds().Dx()))
+	if err != nil {
+		return err
+	}
+	drawLogoSample(dst, sample, bg)
 	return nil
 }
 
@@ -398,23 +486,8 @@ func queryEscape(s string) string {
 	return b.String()
 }
 
-// BatchZIP 把多行内容逐行生成二维码 PNG 并打包为 zip（文件名 qr-001.png ...）；
-// 空行跳过，最多 500 条。
-func BatchZIP(contents []string, level string, size int, logo []byte) ([]byte, error) {
-	return batchZIP(contents, func(content string) ([]byte, error) {
-		return EncodePNG(content, level, size, logo)
-	})
-}
-
-// BatchZIPStyled 与 BatchZIP 相同，但逐张使用指定的前景 / 背景色，保证批量导出
-// 与页面实时预览的配色一致。
-func BatchZIPStyled(contents []string, level string, size int, logo []byte, dark, light string) ([]byte, error) {
-	return batchZIP(contents, func(content string) ([]byte, error) {
-		return EncodePNGStyled(content, level, size, logo, dark, light)
-	})
-}
-
-func batchZIP(contents []string, encode func(string) ([]byte, error)) ([]byte, error) {
+// batchLines 规范化批量导出的输入行：跳过空行，校验非空、500 条上限与 UTF-8。
+func batchLines(contents []string) ([]string, error) {
 	var lines []string
 	for _, l := range contents {
 		l = strings.TrimSpace(l)
@@ -430,6 +503,75 @@ func batchZIP(contents []string, encode func(string) ([]byte, error)) ([]byte, e
 	}
 	if !utf8.ValidString(strings.Join(lines, "")) {
 		return nil, i18n.E("err.qr.encode", "invalid utf-8")
+	}
+	return lines, nil
+}
+
+// BatchZIP 把多行内容逐行生成二维码 PNG 并打包为 zip（文件名 qr-001.png ...）；
+// 空行跳过，最多 500 条。Logo 只校验 / 解码一次，并按目标尺寸缓存预缩放结果，
+// 供每张二维码复用（不会每行重复解码同一个 Logo）。
+func BatchZIP(contents []string, level string, size int, logo []byte) ([]byte, error) {
+	return batchZIPWithLogo(contents, logo, func(content string, ls *logoSource) ([]byte, error) {
+		return encodePNGWithLogo(content, level, size, ls, color.RGBA{0, 0, 0, 255}, color.RGBA{255, 255, 255, 255})
+	})
+}
+
+// BatchZIPStyled 与 BatchZIP 相同，但逐张使用指定的前景 / 背景色，保证批量导出
+// 与页面实时预览的配色一致。颜色在批量开始前校验一次，Logo 同样只解码一次。
+func BatchZIPStyled(contents []string, level string, size int, logo []byte, dark, light string) ([]byte, error) {
+	d, ok := hexToRGBA(dark)
+	if !ok {
+		return nil, i18n.E("err.qr.color", dark)
+	}
+	l, ok := hexToRGBA(light)
+	if !ok {
+		return nil, i18n.E("err.qr.color", light)
+	}
+	return batchZIPWithLogo(contents, logo, func(content string, ls *logoSource) ([]byte, error) {
+		return encodePNGWithLogo(content, level, size, ls, d, l)
+	})
+}
+
+// batchZIPWithLogo 是批量导出的共享实现：输入行与 Logo 各只处理一次，每行复用
+// 同一个 logoSource 及其按目标半径缓存的预缩放采样。
+func batchZIPWithLogo(contents []string, logo []byte, encode func(string, *logoSource) ([]byte, error)) ([]byte, error) {
+	lines, err := batchLines(contents)
+	if err != nil {
+		return nil, err
+	}
+	var ls *logoSource
+	if len(logo) > 0 {
+		ls, err = newLogoSource(logo)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for i, l := range lines {
+		data, err := encode(l, ls)
+		if err != nil {
+			return nil, err
+		}
+		w, err := zw.Create(fmt.Sprintf("qr-%03d.png", i+1))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := w.Write(data); err != nil {
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// batchZIP 保留旧签名（逐行回调编码、不缓存 Logo），供既有包内调用兼容。
+func batchZIP(contents []string, encode func(string) ([]byte, error)) ([]byte, error) {
+	lines, err := batchLines(contents)
+	if err != nil {
+		return nil, err
 	}
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)

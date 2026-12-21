@@ -88,7 +88,7 @@ func (a *App) qrPage() {
 			ant.Placeholder(tr("qr.placeholder")),
 			ant.TextAreaRows(3),
 			ant.AriaLabel(tr("qr.aria")),
-			ant.OnChange(a.scheduleQR))
+			ant.OnChange(a.onQRContentChanged))
 
 		ant.Paragraph(tr("qr.batch_hint"), ant.TextSecondary())
 		ant.Paragraph(tr("qr.live_hint", qrAutoMaxBytes/1024), ant.TextSecondary())
@@ -358,13 +358,20 @@ func (a *App) runQRNow(record bool) {
 	}
 }
 
+// onQRContentChanged 在主二维码「内容」被用户输入修改时调用：先作废挂起的模板
+// 自动填充（避免模板任务到期回写旧模板内容、覆盖用户刚输入的主内容），再走通用
+// 防抖生成。纠错级别 / 配色等非内容选项变化仍直接走 scheduleQR，不取消挂起的模板
+// 自动填充——模板字段输入后 200 ms 内改级别 / 配色，模板仍应按时填入。
+func (a *App) onQRContentChanged() {
+	a.qrTplAutoGen++
+	a.scheduleQR()
+}
+
 // scheduleQR 在内容 / 纠错级别 / 配色变化后 200 ms 自动生成（不写历史）；>256 KiB
 // 清空过期结果并暂停自动生成。窗口上下文用 MyGo 引擎计时器，单测回退 timer。
+// 注意：这里不取消挂起的模板自动任务；内容变化时由 onQRContentChanged 负责取消。
 func (a *App) scheduleQR() {
 	a.qrAutoGen++
-	// 主内容 / 参数已变化：取消挂起的模板自动填充，避免先排队的模板任务在新主内容
-	// 输入后回写旧模板内容把它覆盖。
-	a.qrTplAutoGen++
 	seq := a.qrAutoGen
 	if len(a.qrIn.Peek()) > qrAutoMaxBytes {
 		a.qrOut.Set("")
@@ -598,8 +605,8 @@ func (a *App) scheduleQRTemplate() {
 		content, err := qrx.Template(a.qrTemplateKind(), a.qrTemplateData())
 		if err != nil {
 			if isQREmptyError(err) {
-				// 必填字段为空：跳过自动填充，不取消主内容自动任务；清掉之前的错误。
-				a.setQRErr(nil)
+				// 必填字段为空：跳过自动填充，不取消主内容自动任务，也**不清**当前错误
+				// （可能是无关的配色 / 批量 / 保存错误，不能被空模板静默清掉）。
 				return
 			}
 			// 模板明确失败：取消主内容待执行任务，避免稍后主生成清掉这条错误。

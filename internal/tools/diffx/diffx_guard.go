@@ -12,8 +12,9 @@ type Limit struct {
 	// MaxBytes 是本次对比可用的总内存预算（默认 32 MiB）：同时计入行索引切分、
 	// Equal / 增删输出行与回溯带快照，防止大输入在切分 / 输出阶段绕过预算。
 	MaxBytes int
-	// MaxLines 是单侧允许参与拆分的最大行数（默认 200_000）；超过时不做整段
-	// 拆分与 diff，直接返回 limited=true 且 lines 为空的安全结果。
+	// MaxLines 是单侧允许参与拆分的最大逻辑行数（默认 200_000；尾随换行不算
+	// 额外一行）；超过时不做整段拆分与 diff，直接返回 limited=true 且 lines
+	// 为空的安全结果。
 	MaxLines int
 	// Timeout 是本次对比的时间预算；超时或超限后返回「全部删除 + 全部新增」的保底结果。
 	Timeout time.Duration
@@ -111,7 +112,27 @@ func countLines(s string) int {
 	if s == "" {
 		return 0
 	}
-	return strings.Count(s, "\n") + 1
+	// 逻辑行数：尾随换行不额外算一行（如 "a\n" 是 1 行、"\n" 是 1 个空行），
+	// 与界面 / 文档“单侧 20 万行”的口径一致。
+	n := strings.Count(s, "\n")
+	if strings.HasSuffix(s, "\n") {
+		n--
+	}
+	return n + 1
+}
+
+// splitElementCount 返回 splitLines 实际产生的元素数：尾随换行会多产生一个
+// 空元素（"a\n" → ["a",""]），预检索引 / 输出成本时把这个元素也算进去，
+// 避免低估内存。
+func splitElementCount(s string) int {
+	if s == "" {
+		return 0
+	}
+	n := countLines(s)
+	if strings.HasSuffix(s, "\n") {
+		n++
+	}
+	return n
 }
 
 // splitLinesGuarded 在真正切分（strings.ReplaceAll / strings.Split）与预分配前
@@ -123,8 +144,11 @@ func splitLinesGuarded(a, b string, l *limiter) ([]string, []string, bool) {
 		l.limited = true
 		return nil, nil, false
 	}
-	indexCost := (na + nb) * lineIndexCostBytes
-	worstOutput := (na + nb) * lineCostBytes
+	// 预算估算使用切分元素数（含尾随换行产生的空元素），口径比逻辑行数略大，
+	// 不会低估实际分配。
+	ea, eb := splitElementCount(a), splitElementCount(b)
+	indexCost := (ea + eb) * lineIndexCostBytes
+	worstOutput := (ea + eb) * lineCostBytes
 	if l.bytes+indexCost+worstOutput > l.maxBytes {
 		l.limited = true
 		return nil, nil, false
