@@ -235,7 +235,7 @@ func Accelerate(raw, customPrefix string) ([]MirrorLink, error) {
 		})
 	}
 	if rawCP := strings.TrimSpace(customPrefix); rawCP != "" {
-		cp, err := validateMirrorPrefix(rawCP)
+		cp, err := NormalizeMirrorPrefix(rawCP)
 		if err != nil {
 			return nil, err
 		}
@@ -249,8 +249,11 @@ func Accelerate(raw, customPrefix string) ([]MirrorLink, error) {
 	return out, nil
 }
 
-// validateMirrorPrefix 校验并规范化自定义镜像前缀。
-func validateMirrorPrefix(cp string) (string, error) {
+// NormalizeMirrorPrefix 校验并规范化自定义镜像前缀（去空白并保证尾部 /）。
+// 供 CLI 的 links / config 两种模式共用，避免 config 绕过校验把非法内容带进
+// shell 命令片段。
+func NormalizeMirrorPrefix(cp string) (string, error) {
+	cp = strings.TrimSpace(cp)
 	if cp == "" {
 		return "", i18n.E("err.ghx.custom_prefix")
 	}

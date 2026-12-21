@@ -74,6 +74,7 @@ type App struct {
 	shotKeyErr        *mgo.Signal[string]
 	wakeKeyErr        *mgo.Signal[string]
 	trayErr           *mgo.Signal[string]
+	trayErrRaw        error // 托盘创建失败的原始错误，切语言后重译
 	settingsResetDone *mgo.Signal[bool]
 	trayClose         *mgo.Signal[bool] // 关闭窗口时隐藏到托盘
 	trayMin           *mgo.Signal[bool] // 最小化窗口时隐藏到托盘
@@ -91,6 +92,8 @@ type App struct {
 	homeIn              *mgo.Signal[string]
 	homeRev             *mgo.Signal[int]
 	homeAutoPaused      *mgo.Signal[bool]
+	homeDropErr         *mgo.Signal[string]
+	homeDropErrRaw      error
 	homeDetect          detect.Result
 	homeViewList        []homeView
 	homeAnalyzed        bool
@@ -318,6 +321,7 @@ type App struct {
 	ghProbes         []ghx.MirrorProbe
 	ghDownloading    bool
 	ghAvatars        map[string]mgo.ImageSource // 头像 URL → 已解码位图（会话缓存）
+	ghAvatarTried    map[string]bool            // 已请求过（含加载中 / 失败负缓存）
 	ghAvatarMu       sync.Mutex
 
 	// 密码箱（桌面专属：全局加密文件 + 主口令）
@@ -450,8 +454,10 @@ type App struct {
 	diffNote *mgo.Signal[string]
 
 	// 桌面截图
-	shotErr *mgo.Signal[string]
-	shotMsg *mgo.Signal[string]
+	shotErr    *mgo.Signal[string]
+	shotMsg    *mgo.Signal[string]
+	shotErrRaw error  // 最近一次截图失败 / 拖入错误原文，切语言后重译
+	shotMsgKey string // 最近一次截图成功提示的文案 key，切语言后重译
 
 	// ID 生成
 	idKind      *mgo.Signal[string]
@@ -530,6 +536,8 @@ type App struct {
 	diffAutoGen       int
 	lastEscOp         string
 	escAutoGen        int
+	escPickGen        int
+	escPickErrRaw     error
 	queryAutoGen      int
 	hashAutoGen       int
 	pwAutoGen         int
@@ -637,6 +645,7 @@ func NewApp(version string) *App {
 		homeIn:              mgo.NewSignal(""),
 		homeRev:             mgo.NewSignal(0),
 		homeAutoPaused:      mgo.NewSignal(false),
+		homeDropErr:         mgo.NewSignal(""),
 		homeDetect:          detect.Detect(""),
 		homeAnalyzed:        true,
 		homeHistoryQuery:    mgo.NewSignal(""),
@@ -802,14 +811,15 @@ func NewApp(version string) *App {
 		ghSpeedRunning: mgo.NewSignal(false),
 		ghHostsRunning: mgo.NewSignal(false),
 
-		ghQuery:     mgo.NewSignal(""),
-		ghTreeRev:   mgo.NewSignal(0),
-		ghDlRev:     mgo.NewSignal(0),
-		ghDownloads: map[string]string{},
-		ghRelOpen:   map[string]bool{},
-		ghAvatars:   map[string]mgo.ImageSource{},
-		ghBrowseMsg: mgo.NewSignal(""),
-		ghBrowseErr: mgo.NewSignal(""),
+		ghQuery:       mgo.NewSignal(""),
+		ghTreeRev:     mgo.NewSignal(0),
+		ghDlRev:       mgo.NewSignal(0),
+		ghDownloads:   map[string]string{},
+		ghRelOpen:     map[string]bool{},
+		ghAvatars:     map[string]mgo.ImageSource{},
+		ghAvatarTried: map[string]bool{},
+		ghBrowseMsg:   mgo.NewSignal(""),
+		ghBrowseErr:   mgo.NewSignal(""),
 
 		vaultRev:      mgo.NewSignal(0),
 		vaultUiRev:    mgo.NewSignal(0),
@@ -1069,8 +1079,27 @@ func (a *App) refreshOutputs() {
 	if (a.jsonOut.Peek() != "" || a.jsonErr.Peek() != "") && a.lastJSONOp != "" {
 		a.runJSON(a.lastJSONOp)
 	}
-	if (a.escOut.Peek() != "" || a.escErr.Peek() != "") && a.lastEscOp != "" {
+	if a.escIn.Peek() == "" {
+		// 清空输入后 180 ms 防抖尚未执行就切语言时，不能再拿旧 lastEscOp
+		// 对空输入重跑出伪结果 / 伪错误。
+		a.escOut.Set("")
+		a.escErr.Set("")
+		a.escSmart.Set(&escapeSmartState{})
+		a.escPickErrRaw = nil
+		a.bumpEscRev()
+	} else if a.escPickErrRaw != nil {
+		a.escErr.Set(a.errText(a.escPickErrRaw))
+	} else if (a.escOut.Peek() != "" || a.escErr.Peek() != "") && a.lastEscOp != "" {
 		a.runEscape(a.lastEscOp)
+	}
+	if a.shotErrRaw != nil {
+		a.shotErr.Set(a.errText(a.shotErrRaw))
+	}
+	if a.shotMsgKey != "" {
+		a.shotMsg.Set(a.t(a.shotMsgKey))
+	}
+	if a.homeDropErrRaw != nil {
+		a.homeDropErr.Set(a.errText(a.homeDropErrRaw))
 	}
 	if (a.convOut.Peek() != "" || a.convErr.Peek() != "") && a.lastConvOp != "" {
 		a.runConvertNow(a.lastConvOp)
@@ -1432,8 +1461,10 @@ func (a *App) openWith(toolID, text string) {
 		a.runJSON("format")
 	case "escape":
 		a.escAutoGen++
+		a.escPickGen++
 		a.escIn.Set(text)
 		a.lastEscOp = ""
+		a.escPickErrRaw = nil
 		a.escOut.Set("")
 		a.escErr.Set("")
 		a.escAutoPaused.Set(false)

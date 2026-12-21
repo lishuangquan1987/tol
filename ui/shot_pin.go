@@ -108,6 +108,9 @@ func (a *App) openShotPin(img image.Image, scale float64, wantX, wantY int) {
 		Content:         mgo.View(p.view),
 	})
 	p.win = win
+	// OS 级关闭同样从全局列表移除并释放对大图 / 窗口的引用，避免热键反复
+	// 钉图后漂浮对象长期占用内存。
+	win.OnClosed(func() { p.forget() })
 	shotPins = append(shotPins, p)
 }
 
@@ -193,7 +196,7 @@ func (p *shotPin) copy() {
 		return
 	}
 	if p.app != nil {
-		p.app.shotMsg.Set(p.app.t("shot.copied"))
+		p.app.setShotMsg("shot.copied")
 	}
 }
 
@@ -218,7 +221,7 @@ func (p *shotPin) save() {
 	if dir := filepath.Dir(saved); dir != "" && dir != "." {
 		_ = platform.StoreSet("shot.saveDir", dir)
 	}
-	p.app.shotMsg.Set(p.app.t("shot.saved"))
+	p.app.setShotMsg("shot.saved")
 }
 
 func (p *shotPin) close() {
@@ -227,10 +230,19 @@ func (p *shotPin) close() {
 		p.win = nil
 		w.Close()
 	}
+	p.forget()
+}
+
+// forget 幂等移除钉图并清空引用（正常关闭与系统关闭共用）。
+func (p *shotPin) forget() {
+	p.win = nil
+	p.dragging = false
 	for i, o := range shotPins {
 		if o == p {
 			shotPins = append(shotPins[:i], shotPins[i+1:]...)
 			break
 		}
 	}
+	p.img = nil
+	p.bm = nil
 }

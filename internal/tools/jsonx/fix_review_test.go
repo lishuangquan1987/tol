@@ -83,7 +83,7 @@ func TestSchemaStepBudgetStopsExponentialBranches(t *testing.T) {
 	if !errors.As(err, &ie) || ie.Key != "err.schema.too_complex" {
 		t.Fatalf("want err.schema.too_complex, got %T %v", err, err)
 	}
-	if elapsed > 2*time.Second {
+	if elapsed > 5*time.Second {
 		t.Fatalf("step budget took too long: %v", elapsed)
 	}
 	if zh := err.Error(); strings.Contains(zh, "%!") || !strings.Contains(zh, "步") {

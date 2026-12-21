@@ -222,6 +222,8 @@ func TestRecipeStepChangesAndOpenWith(t *testing.T) {
 	}
 
 	// openWith：新 App 已重置步骤后立即自动运行（不写历史）。
+	queued := make(chan func(), 2)
+	postUIHook = func(fn func()) { queued <- fn }
 	b := NewApp("ux-test")
 	b.lang.Set(i18n.ZhHans)
 	b.suppressHis = false
@@ -231,7 +233,17 @@ func TestRecipeStepChangesAndOpenWith(t *testing.T) {
 	if b.selected.Peek() != "recipe" || !strings.Contains(b.recipeIn.Peek(), recipe.SampleInput()) || len(b.recipeResults) != 0 {
 		t.Fatalf("openWith recipe initial: selected=%q inLen=%d res=%d", b.selected.Peek(), len(b.recipeIn.Peek()), len(b.recipeResults))
 	}
-	waitRecipe(t, done, func() bool { return len(b.recipeResults) == 3 && b.recipeSummary.Peek() != "" })
+	// 防抖任务由测试显式执行，避免高负载下 220 ms 定时器与断言竞速。
+	var runAuto func()
+	select {
+	case runAuto = <-queued:
+	case <-time.After(2 * time.Second):
+		t.Fatal("openWith recipe auto task was not scheduled")
+	}
+	runAuto()
+	if len(b.recipeResults) != 3 || b.recipeSummary.Peek() == "" {
+		t.Fatalf("openWith recipe auto: res=%d summary=%q", len(b.recipeResults), b.recipeSummary.Peek())
+	}
 	if len(b.history) != hist2 || b.recipeErr.Peek() != "" {
 		t.Fatalf("openWith recipe: hist=%d->%d err=%q", hist2, len(b.history), b.recipeErr.Peek())
 	}

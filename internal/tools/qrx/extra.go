@@ -358,6 +358,14 @@ type TemplateFields struct {
 
 // Template 按模板类型生成二维码内容。
 // 支持的 kind：text / url / wifi / vcard / sms / geo / email / tel。
+func ValidTemplateKind(kind string) bool {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "", "text", "url", "wifi", "vcard", "sms", "geo", "email", "tel":
+		return true
+	}
+	return false
+}
+
 func Template(kind string, f TemplateFields) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "", "text":

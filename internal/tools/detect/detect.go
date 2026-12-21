@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/url"
 	"strings"
-	"unicode"
 
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 	"github.com/lishuangquan1987/tol/internal/tools/jsonx"
@@ -283,8 +282,8 @@ func isTimestamp(s string) bool {
 	if len(s) != 10 && len(s) != 13 && len(s) != 16 && len(s) != 19 {
 		return false
 	}
-	for _, r := range s {
-		if !unicode.IsDigit(r) {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
 	}

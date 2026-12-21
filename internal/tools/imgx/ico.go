@@ -257,9 +257,17 @@ func decodeDIB(payload []byte) (image.Image, error) {
 			img.Pix[px+3] = a
 		}
 	}
-	// 低于 32 位（以及 32 位但 alpha 字节全 0 的旧式图标）用 AND 掩码决定透明：
+	// 32 位但 alpha 字节全 0 的旧式图标按不透明处理（透明信息由 AND 掩码
+	// 表达），必须先填 255 再应用掩码；否则掩码位为 0 的像素仍是 alpha=0，
+	// 整张图会变成全透明。
+	if bpp == 32 && !hasAlpha {
+		for i := 3; i < len(img.Pix); i += 4 {
+			img.Pix[i] = 255
+		}
+	}
+	// 低于 32 位（以及 32 位旧式图标带掩码时）用 AND 掩码决定透明：
 	// 掩码位为 1 表示透明。
-	if bpp < 32 || (!hasAlpha && mask != nil) {
+	if bpp < 32 || (bpp == 32 && !hasAlpha && mask != nil) {
 		if mask != nil {
 			for y := 0; y < height; y++ {
 				srcRow := y
@@ -274,12 +282,6 @@ func decodeDIB(payload []byte) (image.Image, error) {
 					}
 				}
 			}
-		}
-	}
-	if bpp == 32 && !hasAlpha && mask == nil {
-		// 32 位但 alpha 全 0 且没有掩码：按不透明处理，避免整张图变为透明。
-		for i := 3; i < len(img.Pix); i += 4 {
-			img.Pix[i] = 255
 		}
 	}
 	return img, nil

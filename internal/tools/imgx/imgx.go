@@ -219,7 +219,7 @@ func FaviconSizes(data []byte, sizes []int) ([]byte, error) {
 	var pngs [][]byte
 	for _, sz := range sizes {
 		if sz <= 0 || sz > 256 {
-			return nil, i18n.E("err.image.favicon_size", sz)
+			return nil, i18n.E("err.image.favicon_size")
 		}
 		b := img.Bounds()
 		side := b.Dx()

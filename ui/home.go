@@ -47,6 +47,11 @@ func (a *App) homePage() {
 		ant.Title(tr("home.title"), ant.H3)
 		ant.Paragraph(tr("home.desc"))
 		ant.Paragraph(tr("home.drop_hint"), ant.TextSecondary())
+		mgo.Dynamic(func() {
+			if e := a.homeDropErr.Get(); e != "" {
+				ant.Alert(tr("home.drop_failed"), ant.AlertType(ant.StatusError), ant.AlertDescription(e))
+			}
+		})
 
 		textArea(a.homeIn,
 			ant.Placeholder(tr("home.placeholder")),

@@ -192,8 +192,7 @@ func replacePCREWithin(pattern, input, replacement string, opt Options, budget t
 	}
 	deadline := time.Now().Add(budget)
 	offs := pcreRuneOffsets(input)
-	var out strings.Builder
-	out.Grow(len(input))
+	out := newReplaceBuf(MaxOutputBytes, len(input))
 	last := 0
 	var m *regexp2.Match
 	for {
@@ -218,16 +217,19 @@ func replacePCREWithin(pattern, input, replacement string, opt Options, budget t
 		if start < last {
 			start, end = last, last
 		}
-		out.WriteString(input[last:start])
-		writePCREExpansion(&out, replacement, m, input, start, end)
+		out.addString(input[last:start])
+		writePCREExpansion(out, replacement, m, input, start, end)
+		if out.err != nil {
+			return "", out.err
+		}
 		last = end
 	}
-	out.WriteString(input[last:])
-	return out.String(), nil
+	out.addString(input[last:])
+	return out.result()
 }
 
 // writePCREExpansion 展开一个匹配对应的替换串，语义对齐 regexp2 的 $ 替换规则。
-func writePCREExpansion(out *strings.Builder, rep string, m *regexp2.Match, input string, start, end int) {
+func writePCREExpansion(out *replaceBuf, rep string, m *regexp2.Match, input string, start, end int) {
 	groups := m.Groups()
 	// $+ 指最后一个捕获组；没有任何捕获组时 regexp2 的 GroupCount()-1 == 0，
 	// 即整个匹配（group 0），不能输出空串。
@@ -235,34 +237,34 @@ func writePCREExpansion(out *strings.Builder, rep string, m *regexp2.Match, inpu
 	if len(groups) > 0 {
 		lastGroup = len(groups) - 1
 	}
-	for i := 0; i < len(rep); {
+	for i := 0; i < len(rep) && out.err == nil; {
 		c := rep[i]
 		if c != '$' {
-			out.WriteByte(c)
+			out.addByte(c)
 			i++
 			continue
 		}
 		if i+1 >= len(rep) {
-			out.WriteByte('$')
+			out.addByte('$')
 			i++
 			continue
 		}
 		j := i + 1
 		switch rep[j] {
 		case '$':
-			out.WriteByte('$')
+			out.addByte('$')
 			i = j + 1
 			continue
 		case '&':
-			out.WriteString(m.String())
+			out.addString(m.String())
 			i = j + 1
 			continue
 		case '`':
-			out.WriteString(input[:start])
+			out.addString(input[:start])
 			i = j + 1
 			continue
 		case '\'':
-			out.WriteString(input[end:])
+			out.addString(input[end:])
 			i = j + 1
 			continue
 		case '+':
@@ -270,7 +272,7 @@ func writePCREExpansion(out *strings.Builder, rep string, m *regexp2.Match, inpu
 			i = j + 1
 			continue
 		case '_':
-			out.WriteString(input)
+			out.addString(input)
 			i = j + 1
 			continue
 		}
@@ -300,7 +302,7 @@ func writePCREExpansion(out *strings.Builder, rep string, m *regexp2.Match, inpu
 				}
 			}
 			// 未识别的数字引用：$ 按字面保留，后续字符继续按普通文本处理。
-			out.WriteByte('$')
+			out.addByte('$')
 			i++
 			continue
 		}
@@ -316,14 +318,14 @@ func writePCREExpansion(out *strings.Builder, rep string, m *regexp2.Match, inpu
 			}
 		}
 		// 无法识别的 $ 序列：按 regexp2 规则只把 $ 当字面量，后续字符继续解析。
-		out.WriteByte('$')
+		out.addByte('$')
 		i++
 	}
 }
 
-func writePCREGroup(out *strings.Builder, groups []regexp2.Group, idx int, m *regexp2.Match) {
+func writePCREGroup(out *replaceBuf, groups []regexp2.Group, idx int, m *regexp2.Match) {
 	if idx == 0 {
-		out.WriteString(m.String())
+		out.addString(m.String())
 		return
 	}
 	if idx < 0 || idx >= len(groups) {
@@ -333,7 +335,7 @@ func writePCREGroup(out *strings.Builder, groups []regexp2.Group, idx int, m *re
 	if len(g.Captures) == 0 {
 		return
 	}
-	out.WriteString(g.Captures[len(g.Captures)-1].String())
+	out.addString(g.Captures[len(g.Captures)-1].String())
 }
 
 func pcreGroupIndexByName(groups []regexp2.Group, name string) int {

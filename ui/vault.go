@@ -40,7 +40,7 @@ func (a *App) vaultPage() {
 			}
 			if a.vaultUnlocked {
 				a.vaultListBody(tr)
-			} else if vaultx.Exists() {
+			} else if platform.VaultExists() {
 				a.vaultUnlockBody(tr)
 			} else {
 				a.vaultCreateBody(tr)

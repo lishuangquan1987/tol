@@ -134,6 +134,8 @@ type xWindow struct {
 }
 
 // parseXWindowIDs 解析 `xdotool search ...` 的输出（每行一个十进制窗口 ID）。
+// 输出按 X11 stacking 自底向上排序；超过 maxXWindows 时保留末尾（最顶层）
+// 的窗口而不是开头，否则顶层窗口会被截掉导致吸附选错下层窗口。
 func parseXWindowIDs(out string) []int {
 	var ids []int
 	seen := map[int]bool{}
@@ -147,10 +149,11 @@ func parseXWindowIDs(out string) []int {
 			continue
 		}
 		seen[id] = true
-		ids = append(ids, id)
 		if len(ids) >= maxXWindows {
-			break
+			delete(seen, ids[0])
+			ids = ids[1:]
 		}
+		ids = append(ids, id)
 	}
 	return ids
 }

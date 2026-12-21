@@ -1582,3 +1582,55 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **QueryToJSON 字节估算修正**：`jsonPrettyStringBytes` 原先对 `\b`、`\f`（实际 2 字节）与非法 UTF-8 替换 U+FFFD（实际 3 字节）按 6 字节保守高估，极端 1.5M 个 `%08`（4.5MB 输入、实际输出 3,000,013B < 8MiB）会被误拒。修复后与 `encoding/json` 逐字节一致；补 `\b`/`\f`、非法 UTF-8 单字节/序列、控制字符、U+2028/U+2029、emoji、HTML 对照与 1.5M `%08` 合法大值测试；100/500 层拒绝、深度/槽位边界与单 `a[100000]`（约 1.0MB）仍保持。
 
 **最终验证**：全量 `gofmt -l .`、`git diff --check`、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译通过；Web 构建通过，最终 wasm gzip **6,948,185 字节（约 6.63 MB）**。**结论**：Round 1 的 1 Critical + 30+ Important、Round 2/3/4/5 复审发现的全部 Important 与已修 Minor 均已关闭并经探针/回归/交叉构建复核；无未关闭的 Critical/Important，可标记总目标完成。**仅余环境限制**：真实 Linux X11 桌面 + xdotool / reparenting WM、macOS Retina/System Events、Scoop 实机、受限 Windows CI 的 Skip 分支与 `-race` 未在本机实机验证（WSL 仅跑假 xdotool 的 Linux 测试二进制）。
+
+## 4.51 第六轮全量独立复审与修复（Round 6，2026-12-21）
+
+**范围与方法**：在 Round 1–5 收口基线 `4713367` 上重新安排 6 个只读独立审查代理，按「UI 异步状态」「UI 功能与平台入口」「核心解析工具」「运行时工具」「平台 / CLI / 发布」「跨模块 i18n / 分层 / 入口」分片逐文件审查；主代理独立复核 README/CLI 行为并运行探针。代理只读仓库、探针放仓库外临时目录或测试 overlay，主代理汇总后用实际输入/测试复验再统一修复。共确认并修复 **15 项 Important + 20 余项 Minor**（无 Critical）；以下按层记录。
+
+### CLI / 平台
+
+- **`tol hash <算法>` 位置参数被忽略**：`cmdHash` 只读 `-a/-s`，`tol hash sha256 -i file` 输出全部算法；改为首个位置参数也作为算法（未知算法报错，未指定仍输出全部兼容）。补位置 / `-a` / 默认全量 / 未知算法回归。
+- **`tol image` 默认输出扩展名与编码不符**：JPEG 输入或 `-format jpg` 未给 `-o` 时把 JPEG 字节写成 `output.png`；改为按 `imgx.Resize` 实际编码格式选择 `output.jpg` / `output.png`。补 JPEG / 显式 `-format jpg` 回归。
+- **`tol github -mode config` 绕过自定义前缀校验**：links 模式经 `ghx.Accelerate` 拒绝非法前缀，config 模式却直接拼进 shell/git 配置；导出 `ghx.NormalizeMirrorPrefix` 供两模式共用，拒绝含引号 / 控制字符 / 非 http(s) 的前缀并规范化尾 `/`。
+- **`tol diff` 无保底结果时截断已有 `-o` 文件**：预算预检失败此前仍 `writeOut(nil)` 把已有输出清空；改为失败不触碰目标文件，回归断言既有内容保留。
+- **`tol time cron` 静默忽略非法起始时间**：`ParseLoose` 错误被吞掉、退回当前时间；改为返回本地化解析错误且不输出计划。
+- **非法布尔开关值被当作 false**：`--online=garbage` / `--sort=invalid` 等落入普通字符串 flag 并静默按未设置执行；`parsed` 记录 `cli.bad_bool`，所有子命令解析后先返回参数错误。合法 `true/false/1/0` 保持。
+- **`tol qr template` 显式内容仍先要求模板字段**：第三位置内容覆盖此前在校验 `wifi` 等必填字段之后才生效；改为有显式内容时跳过字段生成，但仍校验模板类型（`qrx.ValidTemplateKind`）。
+- **Linux `xdotool search` 超过 256 窗口截断最顶层**：`parseXWindowIDs` 原先保留开头 256 个（自底向上 stack 的底部），反向选顶层时最顶层窗口丢失；改为保留末尾 256 个，满时淘汰最旧并同步 seen，重新出现的旧 ID 可按最新 stacking 保留。
+- **macOS / Linux 窗口级回退恒 false**：`WindowRectAtPoint` 在非 Windows 平台是占位 false，导致按下后探测失效的回退直接退出截图；改为转发现有 `darwinWindowAtPoint` / `linuxWindowAtPoint`（与 `ControlRectAtPoint` 同口径）。
+
+### 核心工具
+
+- **JSONC 块注释删除后拼接 token**：`[1/*c*/2]` 被清成 `[12]`、`tru/*c*/e` 被清成 `true` 并通过校验；块注释起始处保留一个分隔空格（内部换行继续保留以映射行列），上述输入重新报语法错误，合法 `[1, /*c*/ 2]` 正常。
+- **正则替换输出无上限**：RE2 / PCRE 替换可由小输入放大到 GB 级（`a` × 8 KiB 替换成 8 KiB、PCRE `$_` / `$`` / `$'`）；新增 `MaxOutputBytes = 8 MiB` 预算写入器，逐段追加前检查并返回 `err.regex.output_too_large`（不再先构造巨大字符串）；RE2 改预算感知 `$name/${name}/$$` 展开，并限制最多收集 200,000 处替换匹配（`err.regex.replace_matches`）与 64 捕获组；与标准库展开语法回归对照（命名组 / `$0` / `$$` / `$&` / multiline / Unicode）。空替换仍走标准库（只缩不增）。
+- **JSON Schema 深度上限静默跳过校验**：`depth > 64` 直接 return 会让 70 层 `allOf` / `anyOf` 包裹的约束被当成通过；改为设置致命 `err.schema.too_deep` 并中止，浅层正常报 type issue。
+- **jq 非有限值透传英文裸错**：`nan` / `infinite` 的 `json.Encoder` 错误改为本地化 `err.jsonx.jq_encode`（中英均可用）。
+- **非法 UTF-8 输出随 Format 选项不一致**：`json.Compact`/`Indent` 原样复制非法字节，而 SortKeys / Encoder / 流式替换为 U+FFFD；格式化前先规范化字符串字面量内非法 UTF-8，使默认 / SortKeys / EscapeNonASCII / FormatStream 输出均为合法 UTF-8 且解码等价。
+- **远未来时间相对时间负数溢出**：`TimeAgo` 对超过约 292 年的未来时间 `-MinInt64` 再次溢出；饱和到 `MaxInt64` 后输出非负的「N 天后 / N 天前」。补 9999 / 公元 1 年与正常方向回归。
+- **detect 把非 ASCII 数字串误判时间戳**：`unicode.IsDigit` 按字节长匹配，阿拉伯-印度数字 5 个（10 字节）被识别为 timestamp；改为仅接受 ASCII `0-9` 字节，与 `timex.ParseLoose` 一致。
+- **INI `\u` 代理对损坏、ENV Unicode 首尾空白丢失**：INI 双引号值合并 UTF-16 高/低代理为 emoji（孤立代理为 U+FFFD）；`JSONToENV` 对首尾 Unicode 空白强制加引号，`JSONToENV→ENVToJSON` 不再静默裁剪 NBSP / `\v` / 全角空格。
+- **basex / imgx / unitx i18n 实参不匹配**：`err.basex.no_digits`、`err.image.favicon_size` 多余实参导致 `%!(EXTRA …)`；`err.unit.value` 缺 `%q` 实参露出裸占位符；调用与文案对齐，单位换算对 NaN/Inf 给出带值的本地化错误。
+
+### 运行时工具
+
+- **Compose→docker run 丢失 RunToCompose 自己产出的扩展字段**：`pull_policy` / `platform` / `shm_size` / `stop_signal` / `ipc` / `pid` / `read_only` / `security_opt` / `devices` / `sysctls` 此前全部静默丢弃；`ComposeToRun` 按对称类型映射回 `--pull` / `--platform` / `--shm-size` / `--stop-signal` / `--ipc` / `--pid` / `--read-only` / `--security-opt` / `--device` / `--sysctl`，标量与 map/list 坏类型报字段错误。补 Run→Compose→Run→Compose 稳定性与直接 Compose map/list 回归。
+- **32bpp 旧式 ICO 全透明**：alpha 字节全 0 且有 AND 掩码时先填 255 再用掩码清透明位；掩码 0 的像素恢复不透明，掩码 1 仍透明（彩色与 alpha 正确）。
+- **JWT 解码拒绝合法大数**：`Decode` 此前用 float64 解析 PayloadClaims，`1e400` 让整条 JWT 解码失败、`BuildClaims→Sign` 产物无法回读；对象解析改 `UseNumber` 并对范围内数字仍输出 float64（保持既有调用方），`Exp/Iat/Nbf` 继续用精确整数判定（`9223372036854775807` 等保持精确，修复过程中已验证未回归）。手工 payload / 签发往返均覆盖。
+- **颜色 NaN / Inf 组件、单位换算溢出**：`rgb/hsl/hsv/cmyk` 拒绝 NaN/Inf 并报 `err.color.parse`；单位换算结果溢出返回本地化 `err.unit.out_of_range`（而非 `+Inf`），非有限输入错误带原值。
+
+### UI / 架构
+
+- **GitHub 头像在渲染回调同步联网**：`ghFetchAvatar` 在 `mgo.Dynamic` 视图构建中同步 HTTP（5 秒超时、失败无负缓存），慢头像可逐页冻结界面约 15×5 秒；改为缓存命中同步返回、未命中立即返回占位并后台下载，完成后 `postUI` 解码写缓存并 bump `ghTreeRev`；失败 / 解码失败记入已请求负缓存，避免重建重复请求。回归用阻塞 `httptest` 证明渲染不等待网络、成功缓存不二次请求、失败不重试。
+- **GitHub 竞速下载 / 超时响应体泄漏**：`downloadViaMirrors` 胜出后取消会丢失落选 / 迟到已建立的 `*ghAssetStream`；`ghOpenStream` 响应头超时也遗留响应体。增加 WaitGroup + cleanup 排空 channel 并关闭所有未消费流、幂等 `ghAssetStream.Close` 释放请求 context；超时分支取消并等待内部请求返回后关闭已到达响应体。回归统计 3 镜像全关闭 + 超时后迟到响应关闭（注入短超时与计数 RoundTripper）。
+- **截图覆盖层 / 钉图被系统关闭后状态卡死**：`Alt+F4` / `Cmd+W` / WM close 不走 `ed.close()`，`shotOpen` 永不复位、主窗口保持隐藏、钉图长期占用引用；为覆盖层与钉图注册 `win.OnClosed`，`shotEditor.afterWindowClosed` 与 `shotPin.forget` 幂等清理（新增测试直接验证状态复位与引用释放；真实按键仍待实机复验）。
+- **截图 / 托盘提示语言残留与拖入错误错页**：`shotErr` / `shotMsg` / `trayErr` 保存 raw error 或文案 key，`refreshOutputs` / `refreshDesktopUI` 切语言重译；拖入文件失败不再写截图页 `shotErr`，改存首页 `homeDropErr`（含 raw 重译），错误时回首页显示 Alert；`platform.ReadFile` 统计 / 读取错误包装为 `err.platform.read_failed_detail`，不再在中文界面裸露英文 OS 错误。新增非文本落点提示 `home.drop_not_text`。
+- **Escape 图片选择异步竞态 / 错误语言 / 清空切语言伪结果**：新增独立 `escPickGen`，打开 / 输入 / 选项 / 明确运行 / 清空使迟到选择回调失效；选择错误保存 `escPickErrRaw` 并在切语言重译（不被旧 `lastEscOp` 重跑抹掉），错误时清旧图 URI；`scheduleEscape` 清旧 picker 错误；`refreshOutputs` 在 `escIn` 为空时直接清结果 / 错误 / 智能候选，不再对空输入重跑旧操作。新增可替换 `pickImageFileData` 测迟到成功 / 失败重译 / 空输入切语言。
+- **Recipe 导入分享串错误丢参数**：`importRecipeShare` 把 `*i18n.Error` 的 `Args` 一并传入 `setRecipeErr`，`err.recipe.op` 等不再渲染裸 `%s`。
+- **JWT 表单 TTL 校验**：非空 TTL 经 `ParseInt` 严格解析，非整数 / 溢出 / 负数报可重译 `err.jwt.ttl_invalid` 并保留上一次有效 claims；空 / `0` / 正整数维持原语义（0 不写有效期）。
+- **密码箱分层违规**：`internal/tools/vaultx` 此前直接导入 `os/path/filepath` 做文件 I/O；收敛为纯函数 `Encode` / `Decode`（校验、PBKDF2 随机盐、v2 信封、旧格式识别），文件路径 / 存在性 / 原子写入 / 旧格式迁移下沉到 `internal/platform` 的 `VaultFilePath` / `VaultExists` / `VaultLoad` / `VaultSave`（`vault_other.go`，Web `vault_js.go` 降级返回 `ErrUnsupported` / false）。UI 与测试改用平台入口，密码箱功能与权限 / 篡改 / 迁移回归保持通过。
+
+### 验证与保留边界
+
+- **Round 6 全量验证**：`gofmt -l .`、`git diff --check`、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过；用 WSL Ubuntu 24.04 实跑重新编译的 linux/amd64 `internal/platform` 测试二进制（含新增顶层 ID 截断回归与既有窗口探测 / 假 xdotool 测试）PASS；Web `mygo build -platform web` 与 `tools/pages` 通过，最终 wasm gzip **6,961,776 字节（约 6.64 MB）**。
+- **新增回归文件**：`internal/cli/review6_more_test.go`、`internal/platform/vault_test.go`、`internal/platform/review6_desktop_test.go`、`internal/tools/{basex,colorx,composex,convertx,detect,imgx,jsonx,jwtx,regexx,timex,unitx}/review6_fix_test.go`、`ui/review6_fix_test.go`；并更新 CLI / vault / JSON 预算测试。`vaultx_test.go` 改为纯 `Encode/Decode` 回归，文件层迁移 / 权限 / 篡改覆盖移到 `platform/vault_test.go`。
+- **保留边界（已确认取舍）**：`JSONToQuery→QueryToJSON` 对对象字面键中含 `[` / `]` 仍不可无损往返（query 语法里方括号是结构分隔符，本实现不新增私有转义语法；此前 §4.46「结构等价」仅指常规键名，字面方括号键按有损边界保留）；`internal/tools/vaultx` 的纯 `Encode/Decode` 不再自行写文件，旧格式迁移由平台 `VaultLoad` 尽力写回；`-race` 因本机无可用 cgo/gcc 仍未运行；真实 Linux X11 + xdotool / reparenting WM、macOS Retina / System Events、Scoop 实机、受限 Windows CI Skip 分支与真实硬件多屏混合 DPI 仍依赖用户环境复验。其它 §4.46–§4.50 记录边界不变。

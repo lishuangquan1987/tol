@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/vaultx"
 )
 
@@ -20,7 +21,7 @@ func (a *App) vaultUnlock() {
 		a.vaultErr.Set(a.errText(a.vaultErrRaw))
 		return
 	}
-	entries, err := vaultx.Load(pass)
+	entries, err := platform.VaultLoad(pass)
 	if err != nil {
 		a.vaultErrRaw = err
 		a.vaultErr.Set(a.errText(err))
@@ -54,7 +55,7 @@ func (a *App) vaultCreate() {
 		a.vaultErr.Set(a.errText(a.vaultErrRaw))
 		return
 	}
-	if err := vaultx.Save(p1, nil); err != nil {
+	if err := platform.VaultSave(p1, nil); err != nil {
 		a.vaultErrRaw = err
 		a.vaultErr.Set(a.errText(err))
 		return
@@ -138,7 +139,7 @@ func (a *App) vaultSaveEntry() {
 		a.vaultFormErr.Set(a.errText(err))
 		return
 	}
-	if err := vaultx.Save(a.vaultPass, entries); err != nil {
+	if err := platform.VaultSave(a.vaultPass, entries); err != nil {
 		a.vaultFormErrR = err
 		a.vaultFormErr.Set(a.errText(err))
 		return
@@ -158,7 +159,7 @@ func (a *App) vaultDelete(id string) {
 	if !ok {
 		return
 	}
-	if err := vaultx.Save(a.vaultPass, entries); err != nil {
+	if err := platform.VaultSave(a.vaultPass, entries); err != nil {
 		a.vaultErrRaw = err
 		a.vaultErr.Set(a.errText(err))
 		return

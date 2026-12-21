@@ -19,7 +19,7 @@ func IsDesktop() bool { return true }
 func ReadFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, i18n.E("err.platform.read_failed_detail", err)
 	}
 	if info.IsDir() {
 		return nil, i18n.E("err.platform.not_a_file")
@@ -27,7 +27,11 @@ func ReadFile(path string) ([]byte, error) {
 	if info.Size() > MaxReadFileBytes {
 		return nil, i18n.E("err.platform.file_too_large", MaxReadFileBytes>>20)
 	}
-	return os.ReadFile(path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, i18n.E("err.platform.read_failed_detail", err)
+	}
+	return data, nil
 }
 
 // WriteClipboardImage 把 PNG 图片写入系统剪贴板。

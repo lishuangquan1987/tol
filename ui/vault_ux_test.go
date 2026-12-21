@@ -9,7 +9,7 @@ import (
 	mgo "github.com/egoist/mygo/ui"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
-	"github.com/lishuangquan1987/tol/internal/tools/vaultx"
+	"github.com/lishuangquan1987/tol/internal/platform"
 )
 
 // setupTempVaultConfig 把用户配置目录指向 t.TempDir，确保测试绝不读写真实密码箱。
@@ -19,7 +19,7 @@ func setupTempVaultConfig(t *testing.T) string {
 	t.Setenv("AppData", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
-	p, err := vaultx.FilePath()
+	p, err := platform.VaultFilePath()
 	if err != nil {
 		t.Fatalf("vault path: %v", err)
 	}
@@ -54,8 +54,8 @@ func TestVaultUXFlow(t *testing.T) {
 	}
 	a.vaultNewPass2.Set("abc")
 	a.vaultCreate()
-	if a.vaultUnlocked || !strings.Contains(a.vaultErr.Peek(), "主口令至少需要 8 个字符") || !strings.Contains(a.vaultErr.Peek(), "当前 3 个") || vaultx.Exists() {
-		t.Fatalf("short master pass: unlocked=%v err=%q exists=%v", a.vaultUnlocked, a.vaultErr.Peek(), vaultx.Exists())
+	if a.vaultUnlocked || !strings.Contains(a.vaultErr.Peek(), "主口令至少需要 8 个字符") || !strings.Contains(a.vaultErr.Peek(), "当前 3 个") || platform.VaultExists() {
+		t.Fatalf("short master pass: unlocked=%v err=%q exists=%v", a.vaultUnlocked, a.vaultErr.Peek(), platform.VaultExists())
 	}
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), " | "), "主口令至少需要 8 个字符（当前 3 个）") {
@@ -66,13 +66,13 @@ func TestVaultUXFlow(t *testing.T) {
 	a.vaultNewPass.Set("MasterPass1!")
 	a.vaultNewPass2.Set("MasterPass2!")
 	a.vaultCreate()
-	if a.vaultUnlocked || !strings.Contains(a.vaultErr.Peek(), "两次输入的主口令不一致") || vaultx.Exists() {
-		t.Fatalf("mismatch master pass: unlocked=%v err=%q exists=%v", a.vaultUnlocked, a.vaultErr.Peek(), vaultx.Exists())
+	if a.vaultUnlocked || !strings.Contains(a.vaultErr.Peek(), "两次输入的主口令不一致") || platform.VaultExists() {
+		t.Fatalf("mismatch master pass: unlocked=%v err=%q exists=%v", a.vaultUnlocked, a.vaultErr.Peek(), platform.VaultExists())
 	}
 	a.vaultNewPass2.Set("MasterPass1!")
 	a.vaultCreate()
-	if !a.vaultUnlocked || a.vaultErr.Peek() != "" || a.vaultPass != "MasterPass1!" || a.vaultNewPass.Peek() != "" || a.vaultNewPass2.Peek() != "" || !vaultx.Exists() {
-		t.Fatalf("create vault: unlocked=%v err=%q passSet=%v needsClear=%v exists=%v", a.vaultUnlocked, a.vaultErr.Peek(), a.vaultPass != "", a.vaultNewPass.Peek() != "", vaultx.Exists())
+	if !a.vaultUnlocked || a.vaultErr.Peek() != "" || a.vaultPass != "MasterPass1!" || a.vaultNewPass.Peek() != "" || a.vaultNewPass2.Peek() != "" || !platform.VaultExists() {
+		t.Fatalf("create vault: unlocked=%v err=%q passSet=%v needsClear=%v exists=%v", a.vaultUnlocked, a.vaultErr.Peek(), a.vaultPass != "", a.vaultNewPass.Peek() != "", platform.VaultExists())
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), " | ")
@@ -229,7 +229,7 @@ func TestVaultUXFlow(t *testing.T) {
 
 func pathOf(t *testing.T) string {
 	t.Helper()
-	p, err := vaultx.FilePath()
+	p, err := platform.VaultFilePath()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -421,7 +421,7 @@ func (a *App) importRecipeShare(share string) {
 	if err != nil {
 		a.recipeAutoGen++
 		if ie, ok := err.(*i18n.Error); ok {
-			a.setRecipeErr(ie.Key)
+			a.setRecipeErr(ie.Key, ie.Args...)
 		} else {
 			a.setRecipeErr("err.recipe.share")
 		}

@@ -77,7 +77,7 @@ func parseHex(s string) (RGB, bool) {
 func parsePercent(tok string) (float64, bool) {
 	tok = strings.TrimSpace(strings.TrimSuffix(tok, "%"))
 	v, err := strconv.ParseFloat(tok, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
 	}
 	return v, true
@@ -105,7 +105,10 @@ func Parse(s string) (RGB, error) {
 			r, e1 := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
 			g, e2 := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
 			b, e3 := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64)
-			if e1 == nil && e2 == nil && e3 == nil {
+			if e1 == nil && e2 == nil && e3 == nil &&
+				!math.IsNaN(r) && !math.IsInf(r, 0) &&
+				!math.IsNaN(g) && !math.IsInf(g, 0) &&
+				!math.IsNaN(b) && !math.IsInf(b, 0) {
 				return RGB{clampByte(r), clampByte(g), clampByte(b)}, nil
 			}
 		}

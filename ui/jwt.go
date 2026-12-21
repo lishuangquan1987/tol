@@ -369,7 +369,20 @@ func (a *App) openWithJWT(text string) {
 }
 
 func (a *App) runJWTForm() {
-	ttl, _ := strconv.ParseInt(strings.TrimSpace(a.jwtTTL.Peek()), 10, 64)
+	ttlText := strings.TrimSpace(a.jwtTTL.Peek())
+	var ttl int64
+	if ttlText != "" {
+		parsed, err := strconv.ParseInt(ttlText, 10, 64)
+		if err != nil || parsed < 0 {
+			// 非空却非法 / 为负的 TTL 不能静默当作 0（永不过期）；保留上一次
+			// claims，显示可随语言重译的本地化错误。
+			terr := i18n.E("err.jwt.ttl_invalid", ttlText)
+			a.jwtSignErrRaw = terr
+			a.jwtSignErr.Set(a.errText(terr))
+			return
+		}
+		ttl = parsed
+	}
 	raw, err := jwtx.BuildClaims(jwtx.ClaimForm{
 		Sub:        a.jwtSub.Peek(),
 		Iss:        a.jwtIss.Peek(),

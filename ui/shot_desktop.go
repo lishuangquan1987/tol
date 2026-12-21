@@ -21,6 +21,7 @@ import (
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
+	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/tools/shotx"
 )
@@ -105,8 +106,8 @@ type shotEditor struct {
 }
 
 func (a *App) startShot() {
-	a.shotErr.Set("")
-	a.shotMsg.Set("")
+	a.setShotErr(nil)
+	a.setShotMsg("")
 	if a.shotOpen {
 		return
 	}
@@ -181,21 +182,44 @@ func (a *App) startShot() {
 			mygo.RunOnMain(func() {
 				a.shotOpen = false
 				a.restoreMainAfterShot(restoreMain)
+				var rawErr error
 				switch {
 				case errors.Is(err, platform.ErrCapturePermission):
-					a.shotErr.Set(a.t("shot.macos_perm"))
+					rawErr = i18n.E("shot.macos_perm")
 				case errors.Is(err, platform.ErrCaptureBackend):
-					a.shotErr.Set(a.t("shot.wayland"))
+					rawErr = i18n.E("shot.wayland")
 				case errors.Is(err, platform.ErrCaptureTimeout):
-					a.shotErr.Set(a.t("shot.capture_timeout"))
+					rawErr = i18n.E("shot.capture_timeout")
 				default:
-					a.shotErr.Set(a.t("shot.capture_failed", err))
+					rawErr = i18n.E("shot.capture_failed", err)
 				}
+				a.setShotErr(rawErr)
 			})
 			return
 		}
 		mygo.RunOnMain(func() { a.openShotWindow(img, sd, restoreMain) })
 	}()
+}
+
+// setShotErr 保存原始错误并渲染当前语言；语言切换后 refreshOutputs 只重译，
+// 不重复截图。nil 表示清除错误。
+func (a *App) setShotErr(err error) {
+	a.shotErrRaw = err
+	if err == nil {
+		a.shotErr.Set("")
+		return
+	}
+	a.shotErr.Set(a.errText(err))
+}
+
+// setShotMsg 保存成功提示的文案 key 并渲染当前语言；空 key 清除提示。
+func (a *App) setShotMsg(key string) {
+	a.shotMsgKey = key
+	if key == "" {
+		a.shotMsg.Set("")
+		return
+	}
+	a.shotMsg.Set(a.t(key))
 }
 
 // restoreMainAfterShot 在截屏失败时把主窗口带回前台，让用户看到错误提示。
@@ -294,6 +318,9 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		Content:                mgo.View(ed.view),
 	})
 	ed.win = win
+	// OS 级关闭（Alt+F4 / Cmd+W / WM close）不走 ed.close()；必须同样复位
+	// shotOpen 并恢复截图前隐藏的主窗口，否则截图入口之后永久失效。
+	win.OnClosed(func() { ed.afterWindowClosed() })
 	a.shotOpen = true
 	mygo.App.Focus()
 	win.Focus()
@@ -513,10 +540,18 @@ func (ed *shotEditor) close() {
 		ed.win = nil
 		w.Close()
 	}
+	ed.afterWindowClosed()
+}
+
+// afterWindowClosed 幂等清理窗口生命周期状态；系统关闭与 ed.close 都走这里。
+func (ed *shotEditor) afterWindowClosed() {
+	ed.win = nil
 	ed.app.shotOpen = false
-	if ed.restoreMain && ed.app.mainWin != nil {
+	if ed.restoreMain {
 		ed.restoreMain = false
-		ed.app.mainWin.ShowInactive()
+		if ed.app.mainWin != nil {
+			ed.app.mainWin.ShowInactive()
+		}
 	}
 }
 
@@ -1830,13 +1865,13 @@ func (ed *shotEditor) confirm(save bool) {
 		if dir := filepath.Dir(saved); dir != "" && dir != "." {
 			_ = platform.StoreSet("shot.saveDir", dir)
 		}
-		ed.app.shotMsg.Set(ed.app.t("shot.saved"))
+		ed.app.setShotMsg("shot.saved")
 	} else {
 		if err := platform.WriteClipboardImage(data); err != nil {
 			ed.status.Set(ed.app.t("shot.capture_failed", err))
 			return
 		}
-		ed.app.shotMsg.Set(ed.app.t("shot.copied"))
+		ed.app.setShotMsg("shot.copied")
 	}
 	ed.close()
 }
@@ -1860,7 +1895,7 @@ func (ed *shotEditor) attach() {
 		ed.app.mainWin.Show()
 		ed.app.mainWin.Focus()
 	}
-	ed.app.shotMsg.Set(ed.app.t("shot.pinned"))
+	ed.app.setShotMsg("shot.pinned")
 }
 
 // pinDesktop 把截图钉在桌面最上层（微信式钉图）：关闭覆盖层后打开一个可拖动的小窗。
@@ -1883,7 +1918,7 @@ func (ed *shotEditor) pinDesktop() {
 	posY := ed.dispY + int(math.Round(y1/scaleY))
 	ed.close()
 	ed.app.openShotPin(out, scale, posX, posY)
-	ed.app.shotMsg.Set(ed.app.t("shot.pinned_desktop"))
+	ed.app.setShotMsg("shot.pinned_desktop")
 }
 
 func clamp64(v, lo, hi float64) float64 {

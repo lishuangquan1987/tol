@@ -3,39 +3,18 @@ package vaultx
 import (
 	"encoding/base64"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/lishuangquan1987/tol/internal/tools/cryptox"
 )
 
-// withTempConfig 把 os.UserConfigDir 指向当前测试的临时目录。
-func withTempConfig(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
-	return dir
-}
-
 func TestVaultV2EnvelopeRoundTripAndTamper(t *testing.T) {
-	withTempConfig(t)
 	entries := []Entry{{ID: "1", Title: "GitHub", Username: "me", Password: "super-secret", Note: "note"}}
-	if err := Save("master-pass", entries); err != nil {
+	raw, err := Encode("master-pass", entries)
+	if err != nil {
 		t.Fatalf("save: %v", err)
-	}
-	p, err := FilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, leak := range []string{"super-secret", "master-pass", "GitHub"} {
 		if strings.Contains(string(raw), leak) {
@@ -53,32 +32,22 @@ func TestVaultV2EnvelopeRoundTripAndTamper(t *testing.T) {
 	if err != nil || len(salt) != vaultSaltLen {
 		t.Fatalf("salt len=%d err=%v", len(salt), err)
 	}
-	if runtime.GOOS != "windows" {
-		st, err := os.Stat(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if st.Mode().Perm()&0o077 != 0 {
-			t.Fatalf("vault file mode = %o, want no group/other bits", st.Mode().Perm())
-		}
-	}
-
-	got, err := Load("master-pass")
+	got, legacy, err := Decode("master-pass", raw)
 	if err != nil {
 		t.Fatalf("load: %v", err)
+	}
+	if legacy {
+		t.Fatal("v2 envelope must not be reported as legacy")
 	}
 	if !reflect.DeepEqual(got, entries) {
 		t.Fatalf("roundtrip mismatch: %+v", got)
 	}
-	if _, err := Load("wrong-pass"); err != ErrLocked {
+	if _, _, err := Decode("wrong-pass", raw); err != ErrLocked {
 		t.Fatalf("wrong pass err = %v, want ErrLocked", err)
 	}
 
 	// 两次保存必须用不同随机盐 / nonce / 密文。
-	if err := Save("master-pass", entries); err != nil {
-		t.Fatal(err)
-	}
-	raw2, err := os.ReadFile(p)
+	raw2, err := Encode("master-pass", entries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,74 +63,50 @@ func TestVaultV2EnvelopeRoundTripAndTamper(t *testing.T) {
 	tampered := env2
 	tampered.Ciphertext = base64.StdEncoding.EncodeToString([]byte("tampered-ciphertext"))
 	tb, _ := json.Marshal(tampered)
-	if err := os.WriteFile(p, tb, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load("master-pass"); err != ErrLocked {
+	if _, _, err := Decode("master-pass", tb); err != ErrLocked {
 		t.Fatalf("tampered ciphertext err = %v, want ErrLocked", err)
 	}
 	tampered = env2
 	tampered.Iterations = 1
 	tb, _ = json.Marshal(tampered)
-	if err := os.WriteFile(p, tb, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load("master-pass"); err != ErrLocked {
+	if _, _, err := Decode("master-pass", tb); err != ErrLocked {
 		t.Fatalf("tampered iterations err = %v, want ErrLocked", err)
 	}
 	tampered = env2
 	tampered.Version = 99
 	tb, _ = json.Marshal(tampered)
-	if err := os.WriteFile(p, tb, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load("master-pass"); err != ErrLocked {
+	if _, _, err := Decode("master-pass", tb); err != ErrLocked {
 		t.Fatalf("tampered version err = %v, want ErrLocked", err)
 	}
 	// 清除非法头后正确密文仍可加载。
-	if err := os.WriteFile(p, raw2, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load("master-pass"); err != nil {
+	if _, _, err := Decode("master-pass", raw2); err != nil {
 		t.Fatalf("reload after restoring valid envelope: %v", err)
 	}
 }
 
-func TestVaultLegacyEnvelopeMigratesOnLoad(t *testing.T) {
-	withTempConfig(t)
+func TestVaultLegacyEnvelopeDecodeAndReencode(t *testing.T) {
 	entries := []Entry{{ID: "legacy-1", Title: "Legacy", Username: "u", Password: "p"}}
 	vf := vaultFile{Sentinel: sentinel, Entries: entries}
 	legacy, err := cryptox.EncryptGCM("legacy-pass", mustJSON(vf))
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := FilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(legacy), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load("wrong-pass"); err != ErrLocked {
+	if _, _, err := Decode("wrong-pass", []byte(legacy)); err != ErrLocked {
 		t.Fatalf("wrong legacy pass err = %v, want ErrLocked", err)
 	}
-	still, _ := os.ReadFile(p)
-	if string(still) != legacy {
-		t.Fatal("failed legacy unlock must not rewrite the file")
-	}
-	got, err := Load("legacy-pass")
+	got, isLegacy, err := Decode("legacy-pass", []byte(legacy))
 	if err != nil {
 		t.Fatalf("legacy load: %v", err)
+	}
+	if !isLegacy {
+		t.Fatal("legacy envelope must be reported as legacy for migration")
 	}
 	if !reflect.DeepEqual(got, entries) {
 		t.Fatalf("legacy entries = %+v", got)
 	}
-	after, err := os.ReadFile(p)
+	after, err := Encode("legacy-pass", got)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("re-encode migrated vault: %v", err)
 	}
 	var env vaultEnvelope
 	if err := json.Unmarshal(after, &env); err != nil || env.Magic != vaultMagic || env.Version != vaultVersion {
@@ -170,8 +115,8 @@ func TestVaultLegacyEnvelopeMigratesOnLoad(t *testing.T) {
 	if strings.Contains(string(after), "Legacy") || strings.Contains(string(after), "legacy-pass") {
 		t.Fatalf("migrated v2 file leaked plaintext: %s", after)
 	}
-	got2, err := Load("legacy-pass")
-	if err != nil || !reflect.DeepEqual(got2, entries) {
+	got2, isLegacy2, err := Decode("legacy-pass", after)
+	if err != nil || isLegacy2 || !reflect.DeepEqual(got2, entries) {
 		t.Fatalf("reload migrated vault: entries=%+v err=%v", got2, err)
 	}
 }
@@ -256,19 +201,6 @@ func TestRoundTrip(t *testing.T) {
 	// 错误口令解密必须失败
 	if _, err := cryptox.DecryptGCM("wrong", enc); err == nil {
 		t.Error("错误口令应解密失败")
-	}
-}
-
-func TestFilePath(t *testing.T) {
-	p, err := FilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasSuffix(p, filepath.Join("tol", "vault.enc")) {
-		t.Errorf("path=%q", p)
-	}
-	if _, err := os.Stat(filepath.Dir(p)); err == nil {
-		_ = os.Remove(p) // 不主动建目录，只验证路径拼接
 	}
 }
 

@@ -204,6 +204,10 @@ func stripCommentsMapped(src string) (string, []int, bool) {
 				continue
 			}
 			if i+1 < len(b) && b[i+1] == '*' {
+				// 注释在 JSONC 中是 token 分隔空白。删除注释时保留一个空格，
+				// 避免 1/*c*/2 被拼成 12、tru/*c*/e 被拼成 true 而静默改值；
+				// 注释内的换行仍然保留，错误行列的映射不变。
+				appendByte(' ', i)
 				i += 2
 				for i+1 < len(b) && !(b[i] == '*' && b[i+1] == '/') {
 					if b[i] == '\n' {
@@ -335,6 +339,10 @@ func formatCore(src string, opt Options) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// encoding/json 的 Unmarshal / Encoder / 流式格式器都会把字符串字面量
+	// 中的非法 UTF-8 字节替换为 U+FFFD，而 json.Compact / json.Indent 只是
+	// 复制字节。先统一规范化，保证是否排序 / 转义非 ASCII 时输出一致且合法。
+	clean = normalizeInvalidUTF8JSONStrings(clean)
 	if opt.Indent == "" && !opt.SortKeys {
 		var buf bytes.Buffer
 		if err := json.Compact(&buf, []byte(clean)); err != nil {
@@ -365,6 +373,52 @@ func formatCore(src string, opt Options) (string, error) {
 		return "", toSyntaxError(clean, err)
 	}
 	return buf.String(), nil
+}
+
+// normalizeInvalidUTF8JSONStrings 只处理 JSON 字符串字面量内部的非法 UTF-8
+// 字节（每个非法字节替换为 U+FFFD），字符串外的内容与合法 UTF-8 原样保留。
+func normalizeInvalidUTF8JSONStrings(src string) string {
+	if utf8.ValidString(src) {
+		return src
+	}
+	var b strings.Builder
+	b.Grow(len(src))
+	inStr := false
+	for i := 0; i < len(src); {
+		c := src[i]
+		if !inStr {
+			if c == '"' {
+				inStr = true
+			}
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		if c == '"' {
+			inStr = false
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		if c == '\\' {
+			b.WriteByte(c)
+			i++
+			if i < len(src) {
+				b.WriteByte(src[i])
+				i++
+			}
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(src[i:])
+		if r == utf8.RuneError && size == 1 {
+			b.WriteRune(utf8.RuneError)
+			i++
+			continue
+		}
+		b.WriteString(src[i : i+size])
+		i += size
+	}
+	return b.String()
 }
 
 // EscapeNonASCII 把 JSON 文本字符串字面量中的非 ASCII 字符转成 \uXXXX（UTF-16 代理对）。
@@ -526,7 +580,7 @@ func queryWithLimits(ctx context.Context, src, expr string, maxItems, maxBytes i
 			return "", i18n.E("err.jsonx.jq_items", maxItems)
 		}
 		if err := enc.Encode(out); err != nil {
-			return "", err
+			return "", i18n.E("err.jsonx.jq_encode", err)
 		}
 		if buf.Len() > maxBytes {
 			return "", i18n.E("err.jsonx.jq_bytes", float64(maxBytes)/(1<<20))

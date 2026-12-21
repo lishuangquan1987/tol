@@ -117,6 +117,7 @@ type parsed struct {
 	pos   []string
 	flags map[string]string
 	bools map[string]bool
+	err   error
 }
 
 // boolCLIFlags 是不接受取值的开关；解析器不再把紧随其后的位置参数误吞成 flag 值。
@@ -204,7 +205,10 @@ func parseArgs(args []string) parsed {
 					if b, err := strconv.ParseBool(v); err == nil {
 						p.bools[k] = b
 						continue
+					} else if p.err == nil {
+						p.err = i18n.E("cli.bad_bool", k, v)
 					}
+					continue
 				}
 				p.flags[k] = v
 				continue
@@ -344,6 +348,9 @@ func writeOut(p parsed, data []byte) error {
 
 func cmdJSON(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	op := "format"
 	expr := ""
 	if len(p.pos) > 0 {
@@ -402,6 +409,9 @@ func cmdJSON(args []string) error {
 
 func cmdEscape(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	op := "unescape"
 	if len(p.pos) > 0 {
 		op = p.pos[0]
@@ -455,6 +465,9 @@ func cmdEscape(args []string) error {
 
 func cmdConvert(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	op := "to_yaml"
 	if len(p.pos) > 0 {
 		op = p.pos[0]
@@ -498,6 +511,9 @@ func cmdConvert(args []string) error {
 
 func cmdDiff(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	fa, fb := p.flag("a", ""), p.flag("b", "")
 	if fa == "" || fb == "" {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.diff_usage"))
@@ -513,10 +529,8 @@ func cmdDiff(args []string) error {
 	lines, limited := diffx.LinesGuardOpt(string(a), string(b), diffx.Options{}, diffLimit)
 	if limited && len(lines) == 0 {
 		// 行数 / 预算预检直接拒绝时没有保底差异：不要输出只有两行头部的空差异，
-		// 也不要声称“以上是保底结果”。
-		if err := writeOut(p, nil); err != nil {
-			return err
-		}
+		// 也不要声称“以上是保底结果”。失败时不触碰 -o 目标，避免把已有输出
+		// 文件截成空文件。
 		return i18n.E("cli.diff_no_result")
 	}
 	out := diffx.UnifiedFromLines(lines, fa, fb)
@@ -532,6 +546,9 @@ func cmdDiff(args []string) error {
 
 func cmdRegex(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	if len(p.pos) == 0 {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.regex_usage"))
 	}
@@ -571,11 +588,19 @@ func cmdHash(args []string) error {
 		}
 	}
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	src, err := readInput(p, "")
 	if err != nil {
 		return err
 	}
-	want := strings.ToUpper(p.flag("a", p.flag("s", "")))
+	want := strings.ToUpper(strings.TrimSpace(p.flag("a", p.flag("s", ""))))
+	if want == "" && len(p.pos) > 0 {
+		// 与用法 / README 的 `tol hash sha256 -i file` 对齐：首个位置参数是
+		// 目标算法；未指定时保留输出全部摘要的兼容行为。
+		want = strings.ToUpper(strings.TrimSpace(p.pos[0]))
+	}
 	items := hashx.Hashes(src)
 	if want == "" {
 		for _, it := range items {
@@ -599,6 +624,9 @@ func cmdHash(args []string) error {
 // cmdHashCrack 处理 `tol hash crack`：本地字典 / 枚举反查，-online 走桌面在线渠道。
 func cmdHashCrack(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	// hash 值：-h / -hash flag 或位置参数
 	target := p.flag("h", p.flag("hash", ""))
 	if target == "" && len(p.pos) > 0 {
@@ -645,6 +673,9 @@ func cmdHashCrack(args []string) error {
 // 或 git 配置片段（config）。
 func cmdGithub(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	// 子命令：search / releases（其余按链接处理）
 	if len(p.pos) > 0 {
 		switch p.pos[0] {
@@ -680,11 +711,13 @@ func cmdGithub(args []string) error {
 		return nil
 	case "config":
 		// prefix 语义与 links 一致：缺省用首个内置镜像
-		base := strings.TrimSpace(p.flag("prefix", ""))
-		if base == "" {
-			base = ghx.Mirrors()[0]
-		} else if !strings.HasSuffix(base, "/") {
-			base += "/"
+		base := ghx.Mirrors()[0]
+		if custom := strings.TrimSpace(p.flag("prefix", "")); custom != "" {
+			normalized, err := ghx.NormalizeMirrorPrefix(custom)
+			if err != nil {
+				return err
+			}
+			base = normalized
 		}
 		if _, err := ghx.Parse(link); err != nil {
 			return err
@@ -818,6 +851,9 @@ func readPipeOrEmpty() (string, error) {
 
 func cmdTime(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	if len(p.pos) == 0 {
 		now := time.Now()
 		fmt.Printf("%d\n%s\n", now.Unix(), now.Format(time.RFC3339))
@@ -862,9 +898,11 @@ func cmdTime(args []string) error {
 		}
 		from := time.Now()
 		if len(p.pos) > 2 {
-			if t, _, err := timex.ParseLoose(p.pos[2]); err == nil {
-				from = t
+			t, _, err := timex.ParseLoose(p.pos[2])
+			if err != nil {
+				return err
 			}
+			from = t
 		}
 		for _, t := range s.Next(from, 5) {
 			fmt.Println(t.Format("2006-01-02 15:04:05 MST"))
@@ -881,6 +919,9 @@ func cmdTime(args []string) error {
 
 func cmdRecipe(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	share := ""
 	if len(p.pos) > 0 {
 		share = p.pos[0]
@@ -909,6 +950,9 @@ func cmdRecipe(args []string) error {
 
 func cmdMock(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	opt := mockx.DefaultOptions()
 	count, err := p.intFlag("n", 10)
 	if err != nil {
@@ -934,6 +978,9 @@ func cmdMock(args []string) error {
 
 func cmdCompose(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	op := "to_run"
 	if len(p.pos) > 0 {
 		op = p.pos[0]
@@ -959,6 +1006,9 @@ func cmdCompose(args []string) error {
 
 func cmdImage(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	in := p.flag("i", "")
 	if in == "" && len(p.pos) > 0 {
 		in = p.pos[0]
@@ -1009,7 +1059,13 @@ func cmdImage(args []string) error {
 		return err
 	}
 	if out == "" {
-		if opt.Format == "jpeg" {
+		// 缺省输出文件名必须与实际编码结果一致：未指定 -format 时，JPEG
+		// 输入保持 JPEG（imgx.Resize 的语义），不能把 JPEG 字节写成 .png。
+		info, ierr := imgx.Info(res)
+		if ierr != nil {
+			return ierr
+		}
+		if info.Format == "jpeg" {
 			out = "output.jpg"
 		} else {
 			out = "output.png"
@@ -1020,6 +1076,9 @@ func cmdImage(args []string) error {
 
 func cmdQR(args []string) error {
 	p := parseArgs(args)
+	if p.err != nil {
+		return p.err
+	}
 	if len(p.pos) == 0 {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
 	}
@@ -1067,18 +1126,25 @@ func cmdQR(args []string) error {
 			return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.qr_usage"))
 		}
 		kind := p.pos[1]
-		f := qrx.TemplateFields{
-			SSID: p.flag("ssid", ""), Password: p.flag("pass", ""), Auth: p.flag("auth", "WPA"), Hidden: p.bools["hidden"],
-			Name: p.flag("name", ""), Org: p.flag("org", ""), Title: p.flag("title", ""), Phone: p.flag("phone", ""),
-			Email: p.flag("email", ""), Address: p.flag("address", ""), URL: p.flag("url", ""), Note: p.flag("note", ""),
-			Number: p.flag("number", ""), Message: p.flag("message", ""), Lat: p.flag("lat", ""), Lng: p.flag("lng", ""),
-		}
-		content, err := qrx.Template(kind, f)
-		if err != nil {
-			return err
-		}
+		var content string
 		if len(p.pos) > 2 {
+			// 显式内容覆盖模板生成：不需要先满足 wifi / vcard 等必填字段。
+			if !qrx.ValidTemplateKind(kind) {
+				return i18n.E("err.qr.template", kind)
+			}
 			content = p.pos[2]
+		} else {
+			f := qrx.TemplateFields{
+				SSID: p.flag("ssid", ""), Password: p.flag("pass", ""), Auth: p.flag("auth", "WPA"), Hidden: p.bools["hidden"],
+				Name: p.flag("name", ""), Org: p.flag("org", ""), Title: p.flag("title", ""), Phone: p.flag("phone", ""),
+				Email: p.flag("email", ""), Address: p.flag("address", ""), URL: p.flag("url", ""), Note: p.flag("note", ""),
+				Number: p.flag("number", ""), Message: p.flag("message", ""), Lat: p.flag("lat", ""), Lng: p.flag("lng", ""),
+			}
+			var terr error
+			content, terr = qrx.Template(kind, f)
+			if terr != nil {
+				return terr
+			}
 		}
 		if out := p.flag("o", ""); out != "" {
 			data, err := qrx.EncodePNG(content, level, size, nil)

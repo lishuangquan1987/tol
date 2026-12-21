@@ -78,6 +78,14 @@ func (v *schemaValidator) step() bool {
 	return true
 }
 
+// tooDeep 记录超过嵌套上限的致命错误；不能静默 return，否则 anyOf / oneOf
+// 等分支会因为“没有 issue”被误当成校验通过。
+func (v *schemaValidator) tooDeep() {
+	if v.fatal == nil {
+		v.fatal = i18n.E("err.schema.too_deep", schemaMaxDepth)
+	}
+}
+
 // ValidateSchema 用 JSON Schema 子集校验文档：
 // type / required / properties / additionalProperties / items / additionalItems /
 // enum / const / minimum / maximum / exclusiveMinimum / exclusiveMaximum /
@@ -337,6 +345,7 @@ func canonicalKey(v any) string {
 // validateAny 校验任意 JSON Schema（兼容 true / false 布尔 schema）。
 func (v *schemaValidator) validateAny(doc any, sch any, path string, depth int) {
 	if depth > schemaMaxDepth {
+		v.tooDeep()
 		return
 	}
 	switch s := sch.(type) {
@@ -372,7 +381,11 @@ func flag(s map[string]any, key string) (bool, bool) {
 }
 
 func (v *schemaValidator) validate(doc any, sch map[string]any, path string, depth int) {
-	if !v.step() || depth > schemaMaxDepth {
+	if depth > schemaMaxDepth {
+		v.tooDeep()
+		return
+	}
+	if !v.step() {
 		return
 	}
 	if ref, ok := sch["$ref"].(string); ok {

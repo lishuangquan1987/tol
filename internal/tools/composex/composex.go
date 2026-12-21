@@ -1072,6 +1072,62 @@ func ComposeToRun(src string) (string, error) {
 			return "", err
 		}
 		add("--cpus", cpus)
+		// 与 RunToCompose 的输出对称：命令行支持并写入 Extra 的常见运行选项
+		// 必须在这里回映射，否则双向转换一轮就静默丢失安全 / 运行配置。
+		pullPolicy, err := scalarField("pull_policy")
+		if err != nil {
+			return "", err
+		}
+		add("--pull", pullPolicy)
+		platform, err := scalarField("platform")
+		if err != nil {
+			return "", err
+		}
+		add("--platform", platform)
+		shmSize, err := scalarField("shm_size")
+		if err != nil {
+			return "", err
+		}
+		add("--shm-size", shmSize)
+		stopSignal, err := scalarField("stop_signal")
+		if err != nil {
+			return "", err
+		}
+		add("--stop-signal", stopSignal)
+		ipcMode, err := scalarField("ipc")
+		if err != nil {
+			return "", err
+		}
+		add("--ipc", ipcMode)
+		pidMode, err := scalarField("pid")
+		if err != nil {
+			return "", err
+		}
+		add("--pid", pidMode)
+		if raw, exists := svcRaw["read_only"]; exists && raw != nil {
+			ro, ok := raw.(bool)
+			if !ok {
+				return "", fieldError(name, "read_only", errors.New("expected a boolean"))
+			}
+			if ro {
+				args = append(args, "--read-only")
+			}
+		}
+		securityOpts, err := scalarList(svcRaw["security_opt"])
+		if err != nil {
+			return "", fieldError(name, "security_opt", err)
+		}
+		addMany("--security-opt", securityOpts)
+		deviceVals, err := scalarList(svcRaw["devices"])
+		if err != nil {
+			return "", fieldError(name, "devices", err)
+		}
+		addMany("--device", deviceVals)
+		sysctlVals, err := pairsFromCompose(svcRaw["sysctls"])
+		if err != nil {
+			return "", fieldError(name, "sysctls", err)
+		}
+		addMany("--sysctl", sysctlVals)
 		netModeField, err := scalarField("network_mode")
 		if err != nil {
 			return "", err

@@ -163,6 +163,12 @@ func (a *App) bumpEscRev() {
 // 操作（若有）。自动执行不写历史；超过阈值时清掉过期结果并暂停，显式按钮仍可用。
 func (a *App) scheduleEscape() {
 	a.escAutoGen++
+	a.escPickGen++
+	if a.escPickErrRaw != nil {
+		// 输入或选项已变化：旧的图片选择错误不再适用，后续按当前输入刷新。
+		a.escPickErrRaw = nil
+		a.escErr.Set("")
+	}
 	seq := a.escAutoGen
 	if len(a.escIn.Peek()) > escapeAutoMaxBytes {
 		a.escSmart.Set(&escapeSmartState{})
@@ -203,9 +209,11 @@ func (a *App) refreshEscapeSmartNow() {
 
 func (a *App) clearEscape() {
 	a.escAutoGen++
+	a.escPickGen++
 	a.escIn.Set("")
 	a.escOut.Set("")
 	a.escErr.Set("")
+	a.escPickErrRaw = nil
 	a.escSmart.Set(&escapeSmartState{})
 	a.escAutoPaused.Set(false)
 	a.lastEscOp = ""
@@ -352,17 +360,30 @@ func (a *App) deleteQueryRow(idx int) {
 }
 
 // pickImageDataURI 选择图片并生成 data URI。
+var pickImageFileData = platform.PickFileData
+
 func (a *App) pickImageDataURI() {
-	platform.PickFileData(a.t("escape.image_uri"),
+	a.escPickGen++
+	seq := a.escPickGen
+	pickImageFileData(a.t("escape.image_uri"),
 		[]platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "svg"}}},
 		func(name string, data []byte, err error) {
+			// Web 端文件读取异步完成；等待期间输入 / 选项 / 清空 / 新的选择
+			// 已经变化时丢弃迟到回调，不能覆盖新输入对应结果或写无关历史。
+			if seq != a.escPickGen {
+				return
+			}
 			if err != nil {
+				a.escPickErrRaw = err
 				a.escErr.Set(a.errText(err))
+				a.escOut.Set("")
+				a.bumpEscRev()
 				return
 			}
 			if len(data) == 0 {
 				return
 			}
+			a.escPickErrRaw = nil
 			a.escErr.Set("")
 			a.lastEscOp = ""
 			a.escOut.Set(escape.ImageDataURI(name, data))
@@ -374,6 +395,8 @@ func (a *App) pickImageDataURI() {
 
 func (a *App) runEscape(op string) {
 	a.escAutoGen++
+	a.escPickGen++
+	a.escPickErrRaw = nil
 	a.escAutoPaused.Set(false)
 	defer a.bumpEscRev()
 	src := a.escIn.Peek()

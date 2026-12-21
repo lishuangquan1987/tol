@@ -100,7 +100,7 @@ func Parse(input string, base int) (*big.Int, error) {
 		s = s[2:]
 	}
 	if s == "" {
-		return nil, i18n.E("err.basex.no_digits", effective)
+		return nil, i18n.E("err.basex.no_digits")
 	}
 	pos := 0
 	for _, r := range s {

@@ -143,7 +143,7 @@ func findUnit(c Category, id string) (Unit, bool) {
 
 func convertIn(c Category, fromID, toID string, v float64) (float64, error) {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0, i18n.E("err.unit.value")
+		return 0, i18n.E("err.unit.value", strconv.FormatFloat(v, 'g', -1, 64))
 	}
 	from, ok := findUnit(c, fromID)
 	if !ok {
@@ -153,10 +153,16 @@ func convertIn(c Category, fromID, toID string, v float64) (float64, error) {
 	if !ok {
 		return 0, i18n.E("err.unit.unit", toID)
 	}
+	var out float64
 	if c.Temp {
-		return tempFromC(to.ID, tempToC(from.ID, v)), nil
+		out = tempFromC(to.ID, tempToC(from.ID, v))
+	} else {
+		out = v * from.Factor / to.Factor
 	}
-	return v * from.Factor / to.Factor, nil
+	if math.IsNaN(out) || math.IsInf(out, 0) {
+		return 0, i18n.E("err.unit.out_of_range")
+	}
+	return out, nil
 }
 
 // Convert 在同一类别内换算指定单位。

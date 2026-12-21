@@ -159,6 +159,9 @@ func (a *App) refreshDesktopUI() {
 	} else {
 		a.wakeKeyErr.Set("")
 	}
+	if a.trayErrRaw != nil {
+		a.trayErr.Set(a.errText(a.trayErrRaw))
+	}
 	// Linux 的托盘菜单是常驻 SetMenu 的（见 wireTrayMenu），切换语言后需要重建。
 	if a.tray != nil {
 		refreshTrayMenu(a.tray, runtime.GOOS, a.buildTrayMenu)
@@ -258,10 +261,13 @@ func (a *App) createTray() {
 	})
 	if err != nil {
 		a.tray = nil
-		a.trayErr.Set(a.t("settings.tray_failed", err))
+		a.trayErrRaw = i18n.E("settings.tray_failed", err)
+		a.trayErr.Set(a.errText(a.trayErrRaw))
 		return
 	}
 	a.tray = tr
+	a.trayErrRaw = nil
+	a.trayErr.Set("")
 	tr.OnClick(func() { a.showMainWindow() })
 	wireTrayMenu(tr, runtime.GOOS, a.buildTrayMenu)
 }

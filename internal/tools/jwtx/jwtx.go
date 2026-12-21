@@ -34,20 +34,37 @@ type Token struct {
 var errNotObject = errors.New("expected a JSON object")
 
 // decodeObject 解析顶层 JSON 对象并拒绝 null / 数组 / 标量（json.Unmarshal 到 map
-// 时 null 会静默成功，必须显式检查首字符为 '{'）。
+// 时 null 会静默成功，必须显式检查首字符为 '{'）。用 UseNumber 避免 1e400 这类
+// 合法但超出 float64 范围的大数让整个对象解码失败；范围内的数字仍转回 float64
+// 保持原有 PayloadClaims 类型，超范围的原样保留为 json.Number。
 func decodeObject(raw []byte) (map[string]any, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, errNotObject
-	}
-	var m map[string]any
-	if err := json.Unmarshal(trimmed, &m); err != nil {
+	m, err := decodeNumberObject(raw)
+	if err != nil {
 		return nil, err
 	}
-	if m == nil {
-		m = map[string]any{}
+	return normalizeJSONNumbers(m).(map[string]any), nil
+}
+
+func normalizeJSONNumbers(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		if f, err := x.Float64(); err == nil {
+			return f
+		}
+		return x
+	case []any:
+		for i := range x {
+			x[i] = normalizeJSONNumbers(x[i])
+		}
+		return x
+	case map[string]any:
+		for k := range x {
+			x[k] = normalizeJSONNumbers(x[k])
+		}
+		return x
+	default:
+		return v
 	}
-	return m, nil
 }
 
 func ensureJSONEOF(dec *json.Decoder) error {
@@ -127,10 +144,11 @@ func Decode(token string) (Token, error) {
 	if err != nil {
 		return Token{}, i18n.E("err.jwt.payload", err)
 	}
-	claims, err := decodeObject(pb)
+	claimsRaw, err := decodeNumberObject(pb)
 	if err != nil {
 		return Token{}, i18n.E("err.jwt.payload", err)
 	}
+	claims := normalizeJSONNumbers(claimsRaw).(map[string]any)
 	exact, err := decodeNumberObject(pb)
 	if err != nil {
 		return Token{}, i18n.E("err.jwt.payload", err)

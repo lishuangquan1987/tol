@@ -16,6 +16,8 @@
 
 **v0.4.1 代码审查加固**：JWT 验签改为显式选择期望算法并校验 header 一致，拒绝 PEM 公私钥作为 HMAC 密钥；JWT 不再写入历史记录，读取旧历史时自动清理其中残留的明文令牌；JSON 转换拒绝尾随内容并保留大整数 / 高精度小数（YAML / CSV / SQL / TOML / XML / INI / ENV），JSON Schema 精确比较数字、长字符串去重不截断并支持布尔子 schema；diff 回溯改为有效带快照并增加 32 MiB 内存预算与输入规模预检（界面 / CLI 复用已计算差异）；正则匹配最多返回 10,000 条并提示截断；Recipe 限制 32 步、单步参数 4 KiB、分享串 512 KiB 与 gzip 解压 32 MiB；抓屏外部命令 8 秒超时并恢复主窗口；Web 选择文件限制 64 MiB 并在取消 / 完成时清理隐藏 input；CLI 修复布尔开关吞掉位置参数、支持负数参数并校验非法数值；平台错误按界面语言本地化；GIF 解码显式注册、图片结果扩展名按实际输出格式生成、未知命名风格返回错误、点阵字体非 ASCII 回退 `?`；发布流水线改为逐 job 最小权限、Actions 固定 commit SHA，并使用临时 `GIT_ASKPASS` 推送 tap / bucket，不在 URL 中拼接 token。
 
+**Round 6 全量独立复审（2026-12-21）**：6 个只读审查代理复核核心工具、运行时工具、UI 异步与平台入口、CLI / 发布和跨模块 i18n / 分层，无 Critical；修复 CLI（`tol hash sha256 -i file`、`tol image` 默认扩展名、GitHub config 前缀校验、diff 失败不截断输出、cron 起始时间、非法布尔开关、QR 模板显式内容）、JSONC 块注释 / 正则替换 8 MiB 输出预算 / Schema 深度致命错误 / jq 与 UTF-8 / INI 代理对 / ENV 空白 / TimeAgo 与非 ASCII 时间戳、Compose Extra 字段回环 / 旧式 ICO 掩码 / JWT `1e400` 与 TTL / 颜色与单位边界、GitHub 头像异步与下载流关闭、截图 / 钉图系统关闭生命周期、Escape picker 代次、Recipe 参数和 vaultx 文件层下沉等缺陷；详见 [docs/04 §4.51](docs/04-feature-specs.md)。验证：全量测试 / vet / `mygo vet` / gofmt 通过，六端交叉编译通过，WSL 实跑 Linux 平台测试 PASS，Web wasm gzip 6,961,776 字节（约 6.64 MB）。
+
 ## 文档索引
 
 | 文档 | 内容 |

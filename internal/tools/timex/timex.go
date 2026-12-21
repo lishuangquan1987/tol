@@ -171,7 +171,13 @@ func TimeAgo(t time.Time, lang i18n.Lang) string {
 	after := false
 	if d < 0 {
 		after = true
-		d = -d
+		// time.Duration 对未来 / 过去超过约 292 年的差值会饱和到
+		// MinInt64；直接取反会再次溢出成负数。饱和到 MaxInt64 保持非负。
+		if d == time.Duration(-1<<63) {
+			d = time.Duration(1<<63 - 1)
+		} else {
+			d = -d
+		}
 	}
 	pick := func(beforeKey, afterKey string, n int) string {
 		if after {

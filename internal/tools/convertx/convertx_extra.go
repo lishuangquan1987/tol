@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 )
@@ -590,6 +591,16 @@ func splitINIQuoted(raw string) (val string, quoted bool, rest string) {
 				case 'u':
 					if i+4 < len(s) {
 						if v, err := strconv.ParseUint(s[i+1:i+5], 16, 32); err == nil {
+							// 合并 UTF-16 代理对（如 \uD83D\uDE00 → 😀）；孤立代理
+							// 由 WriteRune 规范化为 U+FFFD。
+							if v >= 0xD800 && v <= 0xDBFF && i+10 < len(s) &&
+								s[i+5] == '\\' && s[i+6] == 'u' {
+								if lo, lerr := strconv.ParseUint(s[i+7:i+11], 16, 32); lerr == nil && lo >= 0xDC00 && lo <= 0xDFFF {
+									b.WriteRune(utf16.DecodeRune(rune(v), rune(lo)))
+									i += 10
+									continue
+								}
+							}
 							b.WriteRune(rune(v))
 							i += 4
 							continue
@@ -935,7 +946,8 @@ func envQuote(s string) string {
 	if s == "" {
 		return `""`
 	}
-	needQuote := strings.ContainsAny(s, " \t\n\r\"'#$\\") || strings.Contains(s, "=")
+	needQuote := strings.ContainsAny(s, " \t\n\r\"'#$\\") || strings.Contains(s, "=") ||
+		strings.TrimSpace(s) != s
 	if !needQuote {
 		return s
 	}

@@ -1,5 +1,6 @@
-// Package vaultx 实现本地密码箱：条目列表经 AES-256-GCM 加密后存全局
-// 单文件，主口令经 PBKDF2-HMAC-SHA256 + 随机盐派生密钥。纯函数 + 文件读写，不含 UI。
+// Package vaultx 实现密码箱的纯函数核心：条目校验 / 搜索 / 增删与
+// AES-256-GCM 加密信封编解码（PBKDF2-HMAC-SHA256 + 随机盐）。不直接碰文件系统，
+// 文件路径与原子写入归 internal/platform；本包可在无文件系统的 WASM 环境编译。
 package vaultx
 
 import (
@@ -12,8 +13,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -75,95 +74,49 @@ const (
 // ErrLocked 是口令错误 / 文件损坏时的统一错误（UI 按语言渲染）。
 var ErrLocked = i18n.E("err.vault.locked")
 
-// FilePath 返回密码箱全局文件路径（用户配置目录 / tol / vault.enc）。
-func FilePath() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "tol", "vault.enc"), nil
-}
-
-// Exists 报告密码箱文件是否已存在（区分首次创建与解锁）。
-func Exists() bool {
-	p, err := FilePath()
-	if err != nil {
-		return false
-	}
-	st, err := os.Stat(p)
-	return err == nil && st.Size() > 0
-}
-
-// Load 用主口令解锁并返回全部条目。口令错误 / 文件损坏返回 ErrLocked。
-// 文件不存在视为空密码箱（首次使用）。
-func Load(pass string) ([]Entry, error) {
+// Encode 校验条目列表并加密为 v2 信封字节；不触碰文件系统。
+func Encode(pass string, entries []Entry) ([]byte, error) {
 	if pass == "" {
 		return nil, i18n.E("err.vault.pass_empty")
 	}
-	p, err := FilePath()
-	if err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []Entry{}, nil // 首次使用：空密码箱
-		}
-		return nil, i18n.E("err.vault.read", err)
-	}
-	if len(data) == 0 {
-		return []Entry{}, nil
-	}
-	plain, legacy, err := decodeVault(pass, string(data))
-	if err != nil {
-		return nil, ErrLocked
-	}
-	var vf vaultFile
-	if err := json.Unmarshal([]byte(plain), &vf); err != nil {
-		return nil, ErrLocked
-	}
-	if vf.Sentinel != sentinel {
-		return nil, ErrLocked
-	}
-	if legacy {
-		// 旧格式成功解锁后尽力透明迁移到 v2；写失败不影响本次读取。
-		_ = writeVault(pass, vf)
-	}
-	return vf.Entries, nil
-}
-
-// Save 用主口令加密并写入全部条目（整体覆盖写）。
-func Save(pass string, entries []Entry) error {
-	if pass == "" {
-		return i18n.E("err.vault.pass_empty")
-	}
 	if len(entries) > MaxEntries {
-		return i18n.E("err.vault.too_many", MaxEntries)
+		return nil, i18n.E("err.vault.too_many", MaxEntries)
 	}
 	for _, e := range entries {
 		if err := validateEntry(e); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	vf := vaultFile{Sentinel: sentinel, Entries: entries}
-	return writeVault(pass, vf)
-}
-
-// writeVault 加密并原子写入 v2 信封。
-func writeVault(pass string, vf vaultFile) error {
 	plain, err := json.Marshal(vf)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	enc, err := encodeVault(pass, plain)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	p, err := FilePath()
+	return []byte(enc), nil
+}
+
+// Decode 用主口令解密 v2 / 旧版信封字节并返回条目。legacy=true 表示旧格式，
+// 调用方可尽力重新 Encode 迁移；空字节视为空密码箱。
+func Decode(pass string, data []byte) (entries []Entry, legacy bool, err error) {
+	if pass == "" {
+		return nil, false, i18n.E("err.vault.pass_empty")
+	}
+	if len(data) == 0 {
+		return []Entry{}, false, nil
+	}
+	plain, legacy, err := decodeVault(pass, string(data))
 	if err != nil {
-		return err
+		return nil, false, ErrLocked
 	}
-	return writeVaultAtomic(p, []byte(enc))
+	var vf vaultFile
+	if err := json.Unmarshal([]byte(plain), &vf); err != nil || vf.Sentinel != sentinel {
+		return nil, false, ErrLocked
+	}
+	return vf.Entries, legacy, nil
 }
 
 func vaultAAD(version int, kdf string, iterations int) []byte {
@@ -253,50 +206,6 @@ func decodeVault(pass, raw string) (plain []byte, legacy bool, err error) {
 		return nil, false, ErrLocked
 	}
 	return []byte(legacyPlain), true, nil
-}
-
-// writeVaultAtomic 用同目录随机临时文件 0600 写入、fsync 后原子改名。
-func writeVaultAtomic(p string, data []byte) error {
-	dir := filepath.Dir(p)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".vault-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	renamed := false
-	defer func() {
-		if !renamed {
-			_ = os.Remove(tmp)
-		}
-	}()
-	if err := f.Chmod(0o600); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		return err
-	}
-	renamed = true
-	// 目录 fsync 在 Unix 保证改名落盘；Windows 不支持打开目录时忽略。
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
-	return nil
 }
 
 // NewID 生成条目 ID（随机 hex）。

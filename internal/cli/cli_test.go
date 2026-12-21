@@ -1,7 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +17,26 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/diffx"
 	"github.com/lishuangquan1987/tol/internal/tools/imgx"
 )
+
+func captureCLIStdout(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	old := os.Stdout
+	f, err := os.CreateTemp(t.TempDir(), "stdout-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = f
+	defer func() { os.Stdout = old }()
+	callErr := fn()
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data), callErr
+}
 
 func TestParseArgsBooleanFlagDoesNotConsumePositional(t *testing.T) {
 	p := parseArgs([]string{"image", "in.png", "--favicon", "out.ico"})
@@ -306,6 +330,9 @@ func TestDiffLimitedReturnsWarningAndNonZero(t *testing.T) {
 	if err := os.WriteFile(b, []byte("one\nTWO\nthree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(out, []byte("keep-existing"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	err := cmdDiff([]string{"-a", a, "-b", b, "-o", out})
 	if err == nil {
 		t.Fatal("limited diff should return a non-nil error so the CLI exits non-zero")
@@ -314,8 +341,9 @@ func TestDiffLimitedReturnsWarningAndNonZero(t *testing.T) {
 	if !errors.As(err, &ie) || ie.Key != "cli.diff_no_result" {
 		t.Fatalf("diff error = %v, want cli.diff_no_result", err)
 	}
-	if data, rerr := os.ReadFile(out); rerr != nil || len(data) != 0 {
-		t.Fatalf("no-result diff should not write headers/empty diff: len=%d err=%v", len(data), rerr)
+	// 无结果返回失败时不能截断 / 覆盖已有输出文件。
+	if data, rerr := os.ReadFile(out); rerr != nil || string(data) != "keep-existing" {
+		t.Fatalf("no-result diff touched existing output: data=%q err=%v", data, rerr)
 	}
 	// 进入比较后超限：应输出保底差异并返回 cli.diff_limited。
 	diffLimit = diffx.Limit{MaxCells: 1, MaxBytes: diffx.DefaultLimit().MaxBytes, MaxLines: 100, Timeout: time.Second}
@@ -410,5 +438,110 @@ func TestCLIFileReadLimits(t *testing.T) {
 	}
 	if got, err := readInput(parsed{flags: map[string]string{"i": aBig}, bools: map[string]bool{}}, ""); err != nil || got != string(ten) {
 		t.Fatalf("normal-limit readInput = %q, %v", got, err)
+	}
+}
+
+func TestHashCLIPositionalAlgorithm(t *testing.T) {
+	tmp := t.TempDir()
+	in := filepath.Join(tmp, "input.txt")
+	if err := os.WriteFile(in, []byte("abc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"sha256", "-i", in}, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"},
+		{[]string{"md5", "-i", in}, "900150983cd24fb0d6963f7d28e17f72\n"},
+		{[]string{"-a", "sha256", "-i", in}, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"},
+	}
+	for _, tc := range cases {
+		got, err := captureCLIStdout(t, func() error { return cmdHash(tc.args) })
+		if err != nil {
+			t.Fatalf("cmdHash(%v): %v", tc.args, err)
+		}
+		if got != tc.want {
+			t.Fatalf("cmdHash(%v) output = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+	// 未指定算法时仍是兼容的全量输出。
+	got, err := captureCLIStdout(t, func() error { return cmdHash([]string{"-i", in}) })
+	if err != nil || !strings.Contains(got, "MD5: 900150983cd24fb0d6963f7d28e17f72") || !strings.Contains(got, "SHA-256: ba7816bf") {
+		t.Fatalf("cmdHash default output = %q, err=%v", got, err)
+	}
+	// 明确指定未知算法必须报错，不能静默回退成全量输出。
+	got, err = captureCLIStdout(t, func() error { return cmdHash([]string{"bogus", "-i", in}) })
+	if err == nil || got != "" {
+		t.Fatalf("cmdHash bogus = output %q err=%v, want error and no output", got, err)
+	}
+}
+
+func TestImageDefaultOutputMatchesEncoding(t *testing.T) {
+	tmp := t.TempDir()
+	t.Chdir(tmp)
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(x * 20), G: uint8(y * 20), B: 120, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("photo.jpg", buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdImage([]string{"photo.jpg", "-w", "4"}); err != nil {
+		t.Fatalf("cmdImage default JPEG output: %v", err)
+	}
+	out, err := os.ReadFile("output.jpg")
+	if err != nil {
+		t.Fatalf("default JPEG input should write output.jpg: %v", err)
+	}
+	if len(out) < 2 || out[0] != 0xff || out[1] != 0xd8 {
+		t.Fatalf("output.jpg is not JPEG data: % X", out[:min(2, len(out))])
+	}
+	if _, err := os.Stat("output.png"); !os.IsNotExist(err) {
+		t.Fatalf("default JPEG input should not create output.png: %v", err)
+	}
+	// 显式 -format jpg 同样不能落成 .png。
+	if err := os.Remove("output.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdImage([]string{"-i", "photo.jpg", "-format", "jpg"}); err != nil {
+		t.Fatalf("cmdImage explicit jpg output: %v", err)
+	}
+	if got, err := os.ReadFile("output.jpg"); err != nil || len(got) < 2 || got[0] != 0xff || got[1] != 0xd8 {
+		t.Fatalf("explicit -format jpg should write output.jpg: len=%d err=%v", len(got), err)
+	}
+}
+
+func TestGithubConfigValidatesPrefix(t *testing.T) {
+	got, err := captureCLIStdout(t, func() error {
+		return cmdGithub([]string{"https://github.com/a/b", "-mode", "config", "-prefix", `https://mirror.test/";echo PWNED;"`})
+	})
+	var ie *i18n.Error
+	if !errors.As(err, &ie) || ie.Key != "err.ghx.custom_prefix" || got != "" {
+		t.Fatalf("unsafe config prefix: output=%q err=%v, want err.ghx.custom_prefix and no output", got, err)
+	}
+	got, err = captureCLIStdout(t, func() error {
+		return cmdGithub([]string{"https://github.com/a/b", "-mode", "config", "-prefix", "  https://mirror.example/base  "})
+	})
+	if err != nil {
+		t.Fatalf("valid config prefix: %v", err)
+	}
+	want := `git config --global url."https://mirror.example/base/https://github.com/".insteadOf "https://github.com/"`
+	if !strings.Contains(got, want) {
+		t.Fatalf("normalized config prefix missing from output:\n%s", got)
+	}
+}
+
+func TestTimeCronRejectsInvalidStart(t *testing.T) {
+	got, err := captureCLIStdout(t, func() error {
+		return cmdTime([]string{"cron", "*/5 * * * *", "definitely-not-a-time"})
+	})
+	if err == nil || got != "" {
+		t.Fatalf("invalid cron start: output=%q err=%v, want error and no output", got, err)
 	}
 }

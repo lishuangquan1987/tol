@@ -8,6 +8,7 @@ import (
 
 	mygo "github.com/egoist/mygo"
 
+	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
 )
 
@@ -30,7 +31,8 @@ func (a *App) AttachWindow(win *mygo.Window) {
 func (a *App) handleFileDrop(path string) {
 	data, err := platform.ReadFile(path)
 	if err != nil {
-		a.shotErr.Set(a.errText(err))
+		a.setDropErr(err)
+		a.navigate(pageHome)
 		return
 	}
 	lower := strings.ToLower(path)
@@ -40,14 +42,27 @@ func (a *App) handleFileDrop(path string) {
 		return
 	}
 	if !isTextBytes(data) {
-		a.shotErr.Set(a.t("common.desktop_only"))
+		a.setDropErr(i18n.E("home.drop_not_text"))
+		a.navigate(pageHome)
 		return
 	}
+	a.setDropErr(nil)
 	a.homeIn.Set(string(data))
 	a.navigate(pageHome)
 	// 拖入文件不会触发 TextInput 的 OnChange；显式调度识别，让结果（或 >256 KiB
 	// 的暂停提示）与粘贴文本一致，避免输入已变而结果卡仍停在旧内容 / 空状态。
 	a.scheduleHomeAnalysis()
+}
+
+// setDropErr 把拖入错误显示在首页（而不是截图页专用的 shotErr，避免首页无
+// 反馈、进入截图页又突然复活旧错误）；nil 清除。
+func (a *App) setDropErr(err error) {
+	a.homeDropErrRaw = err
+	if err == nil {
+		a.homeDropErr.Set("")
+		return
+	}
+	a.homeDropErr.Set(a.errText(err))
 }
 
 func isTextBytes(data []byte) bool {
