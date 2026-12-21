@@ -118,6 +118,8 @@ func SampleInput() string {
 
 // Run 依次执行步骤。遇到失败时停止，返回已执行（含失败步）的结果。
 // 超过 MaxSteps 的额外步骤不会执行（Decode / 界面均会先限制步骤数）。
+// 库层兜底：需要 Arg 的操作（json_jq）若参数超过 MaxStepArgBytes，在 apply 前
+// 直接返回该步 err.recipe.arg_too_long（Output 为空）并停止；非 NeedsArg 操作忽略 Arg。
 // 所有步骤的累计输出受 MaxTotalOutputBytes 约束：某步输出算完但会使累计超出
 // 预算时，该步 Output 清空、Err 为 err.recipe.output_budget 并停止后续步骤。
 func Run(input string, steps []Step) []Result {
@@ -129,6 +131,16 @@ func Run(input string, steps []Step) []Result {
 	budget := &lineBudget{}
 	totalOutput := 0
 	for _, st := range steps {
+		// 不依赖调用方先跑 Validate：直接调用 Run 时也在 apply 前拦截超长 jq 参数。
+		if NeedsArg(st.Op) && len(st.Arg) > MaxStepArgBytes {
+			results = append(results, Result{
+				Op:     st.Op,
+				Arg:    st.Arg,
+				Output: "",
+				Err:    i18n.E("err.recipe.arg_too_long", MaxStepArgBytes),
+			})
+			return results
+		}
 		next, err := applyBudget(cur, st, budget)
 		if err == nil && int64(totalOutput)+int64(len(next)) > MaxTotalOutputBytes {
 			// 本步输出已成功计算但超出累计预算：不保留该输出，明确报错并停止。

@@ -526,6 +526,17 @@ func (a *App) runRecipeNow(record bool) {
 		a.recipeRev.Set(a.recipeRev.Peek() + 1)
 		return
 	}
+	// 运行前校验步骤：无效步骤（如超过 4096 字节的 jq 参数）不能被 TrimSpace 当成合法
+	// 表达式直接执行，也不能写历史；保留上一次有效保存快照与 st.arg 原值，清空结果 /
+	// 摘要 / 计数，显示具体校验错误。自动运行与显式运行都经过这里。
+	if err := recipe.Validate(steps); err != nil {
+		a.recipeResults = nil
+		a.recipeSummary.Set("")
+		a.recipeFailStep, a.recipeStepTotal, a.recipeElapsedMs = 0, 0, 0
+		a.setRecipeValidationErr(err)
+		a.recipeRev.Set(a.recipeRev.Peek() + 1)
+		return
+	}
 	start := time.Now()
 	res := recipe.Run(a.recipeIn.Peek(), steps)
 	elapsed := time.Since(start).Milliseconds()

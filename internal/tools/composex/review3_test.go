@@ -66,7 +66,8 @@ services:
 		}
 	}
 
-	// 未知但为空的配置键可忽略；非空未知键必须本地化报错，不能静默丢弃。
+	// priority / gw_priority 是合法 Compose 网络选项（只影响多网络连接顺序，对 docker run
+	// 单网络参数无影响），应放行忽略；空值的未知键也可忽略。
 	out, err = ComposeToRun(`
 services:
   web:
@@ -74,10 +75,11 @@ services:
     networks:
       frontend:
         driver_opts: {}
-        priority:
+        priority: 100
+        gw_priority: 2
 `)
 	if err != nil || !strings.Contains(out, "--network frontend") || strings.Contains(out, "map[") {
-		t.Fatalf("empty unknown network options should be ignored: out=%q err=%v", out, err)
+		t.Fatalf("priority/gw_priority/empty options should be ignored: out=%q err=%v", out, err)
 	}
 
 	// 多网络（带配置）仍报本地化 networks_multi，并列出双方网络名。
@@ -183,13 +185,13 @@ services:
         driver_opts:
           foo: bar
 `,
-		"unknown-priority": `
+		"unknown-custom-option": `
 services:
   web:
     image: nginx:alpine
     networks:
       frontend:
-        priority: 100
+        some_future_option: enabled
 `,
 	}
 	for name, src := range badCases {

@@ -469,9 +469,9 @@ type App struct {
 	barcodeHeight     *mgo.Signal[float64]
 	barcodeOut        *mgo.Signal[string]
 	barcodeErr        *mgo.Signal[string]
-	barcodeErrRaw     error // 仅 UI 线程读写，语言切换后据此重译条码错误（含 PNG 预算失败）
-	barcodeGenErrRaw  error // 生成期错误（空输入 / SVG / PNG 预算或编码），优先于旧保存错误展示
-	barcodeSaveErrRaw error // 保存动作错误（SaveFile 失败）；保存成功 / 取消 / 重新生成后清除
+	barcodeErrRaw     error // 当前生效的条码错误（保存动作错误优先，其次生成期错误），仅 UI 线程读写、切语言据此重译
+	barcodeGenErrRaw  error // 生成期错误（空输入 / SVG / PNG 预算或编码）；保存动作错误清除后重新成为生效错误
+	barcodeSaveErrRaw error // 保存动作错误（SaveFile 失败），展示优先于生成期错误；保存成功 / 取消 / 重新生成后清除
 	barcodeMeta       *mgo.Signal[string]
 	barcodeAutoPaused *mgo.Signal[bool]
 	barcodePNG        []byte

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/tools/escape"
@@ -269,6 +270,19 @@ const maxQueryArrayIndex = 100_000
 // 输出）在 value()/分配前统一预检拒绝。
 const maxQueryArraySlots = 200_000
 
+const (
+	// maxQueryDepth 是 query 键的方括号嵌套段数上限（不含顶层 base 键）：深层数组
+	// 会让每个 null 槽位的缩进按 2*depth 空格膨胀，100 层 + [99999] 可放大到 21MB 输出。
+	maxQueryDepth = 64
+	// maxQueryOutputBytes 是格式化 JSON 输出（两空格缩进、同 json.MarshalIndent）的
+	// 字节预算：在 value() / json.MarshalIndent 分配前用只读遍历估算并拒绝超限结果。
+	maxQueryOutputBytes = 8 << 20
+)
+
+func queryTooLargeErr() error {
+	return i18n.E("err.convert.query_too_large", maxQueryDepth, float64(maxQueryOutputBytes)/(1<<20))
+}
+
 func (n *queryNode) childMapKey(k string) *queryNode {
 	if n.m == nil {
 		n.m = map[string]*queryNode{}
@@ -412,6 +426,143 @@ func (n *queryNode) queryArraySlots(limit int) (int, bool) {
 	return total, true
 }
 
+// jsonPrettyStringBytes 返回字符串在 json.MarshalIndent（SetEscapeHTML 默认开启、
+// 两空格缩进）中编码后的字节数（含两端引号），不在堆上构造转义结果。
+// 规则与 encoding/json 对齐：引号 / 反斜杠 / \n \r \t 为 2 字节，控制字符、
+// < > &、U+2028/U+2029 与非法 UTF-8 字节为 6 字节，其余按原 UTF-8 字节数。
+func jsonPrettyStringBytes(s string) int64 {
+	n := int64(2) // 两端引号
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			n += 6 // "\ufffd"
+			i++
+			continue
+		}
+		switch r {
+		case '\\', '"', '\n', '\r', '\t':
+			n += 2
+		case '<', '>', '&', '\u2028', '\u2029':
+			n += 6
+		default:
+			if r < 0x20 {
+				n += 6
+			} else {
+				n += int64(size)
+			}
+		}
+		i += size
+	}
+	return n
+}
+
+func addQueryEstimate(total, add, limit int64) (int64, bool) {
+	if add < 0 || total > limit-add {
+		return 0, false
+	}
+	return total + add, true
+}
+
+// estimateJSONBytes 估算该节点在 json.MarshalIndent(v, "", "  ") 中的格式化字节数。
+// level 是当前值所在缩进层级（根为 0）：数组 / 对象的内容行再缩进一级，元素 / 键
+// 前的缩进为 2*(level+1) 空格，收尾括号缩进为 2*level 空格。覆盖 nil 槽位
+// （"null"）、key / 字符串转义、list、map 与各层节点缩进；只读遍历，不分配结果。
+func (n *queryNode) estimateJSONBytes(level int, limit int64) (int64, bool) {
+	if level > maxQueryDepth+1 {
+		return 0, false
+	}
+	indentUnit := int64(2 * (level + 1))
+	switch {
+	case len(n.list) > 0:
+		// 数组：2 括号 + (n+1) 换行 + (n-1) 逗号 + n 行内容缩进 + 收尾括号缩进 + 元素。
+		elems := int64(len(n.list))
+		base := int64(2) + (elems + 1) + (elems - 1) + elems*indentUnit + int64(2*level)
+		total, ok := addQueryEstimate(0, base, limit)
+		if !ok {
+			return 0, false
+		}
+		for _, s := range n.list {
+			total, ok = addQueryEstimate(total, jsonPrettyStringBytes(s), limit)
+			if !ok {
+				return 0, false
+			}
+		}
+		return total, true
+	case len(n.a) > 0:
+		maxIdx := 0
+		for i := range n.a {
+			if i > maxIdx {
+				maxIdx = i
+			}
+		}
+		elems := int64(maxIdx + 1)
+		missing := elems - int64(len(n.a))
+		// 每个缺失槽位输出 null（4 字节），缩进已计入每个元素的 indentUnit。
+		base := int64(2) + (elems + 1) + (elems - 1) + elems*indentUnit + int64(2*level)
+		total, ok := addQueryEstimate(0, base, limit)
+		if !ok {
+			return 0, false
+		}
+		total, ok = addQueryEstimate(total, missing*4, limit)
+		if !ok {
+			return 0, false
+		}
+		for _, c := range n.a {
+			v, ok := c.estimateJSONBytes(level+1, limit)
+			if !ok {
+				return 0, false
+			}
+			total, ok = addQueryEstimate(total, v, limit)
+			if !ok {
+				return 0, false
+			}
+		}
+		return total, true
+	case len(n.m) > 0:
+		// 对象：2 括号 + (k+1) 换行 + (k-1) 逗号 + k 行内容缩进 + 收尾括号缩进
+		// + Σ(key 编码 + ": " 2 字节 + 子值)。
+		k := int64(len(n.m))
+		base := int64(2) + (k + 1) + (k - 1) + k*indentUnit + int64(2*level)
+		total, ok := addQueryEstimate(0, base, limit)
+		if !ok {
+			return 0, false
+		}
+		for key, c := range n.m {
+			total, ok = addQueryEstimate(total, jsonPrettyStringBytes(key), limit)
+			if !ok {
+				return 0, false
+			}
+			total, ok = addQueryEstimate(total, 2, limit) // ": "
+			if !ok {
+				return 0, false
+			}
+			v, ok := c.estimateJSONBytes(level+1, limit)
+			if !ok {
+				return 0, false
+			}
+			total, ok = addQueryEstimate(total, v, limit)
+			if !ok {
+				return 0, false
+			}
+		}
+		return total, true
+	case n.isSet:
+		return jsonPrettyStringBytes(n.leaf), true
+	default:
+		// value() 对空节点返回 ""，JSON 编码为 ""（2 字节）。
+		return jsonPrettyStringBytes(""), true
+	}
+}
+
+// queryOutputEstimate 是只读预检入口：估算整棵 query 树的格式化输出字节数；
+// 超过 limit 时返回 false（不分配 value() 切片 / 不执行 json.MarshalIndent）。
+func (n *queryNode) queryOutputEstimate(limit int64) (int64, bool) {
+	if limit <= 0 {
+		return 0, false
+	}
+	return n.estimateJSONBytes(0, limit)
+}
+
 func (n *queryNode) value() any {
 	if len(n.list) > 0 {
 		out := make([]any, len(n.list))
@@ -483,7 +634,13 @@ func QueryToJSON(src string) (string, error) {
 		if p.Key == "" {
 			continue
 		}
-		if err := root.set(splitQueryKeyTokens(p.Key), p.Value, ""); err != nil {
+		tokens := splitQueryKeyTokens(p.Key)
+		// 方括号嵌套段数（不含顶层 base 键）超过 64 直接拒绝：深层数组会让每个
+		// null 槽位的缩进按 2*depth 空格放大，必须在建树 / 分配前拦住。
+		if len(tokens)-1 > maxQueryDepth {
+			return "", queryTooLargeErr()
+		}
+		if err := root.set(tokens, p.Value, ""); err != nil {
 			return "", err
 		}
 	}
@@ -492,10 +649,20 @@ func QueryToJSON(src string) (string, error) {
 	if _, ok := root.queryArraySlots(maxQueryArraySlots); !ok {
 		return "", i18n.E("err.convert.query_slots", maxQueryArraySlots)
 	}
+	// 在 value() / json.MarshalIndent 分配前再做格式化输出字节估算：覆盖 nil 槽位
+	// 的 2*depth 缩进、key / 字符串转义、list / map / 节点缩进；深层稀疏输出超限
+	// 不再只靠槽位计数兜底。
+	if _, ok := root.queryOutputEstimate(maxQueryOutputBytes); !ok {
+		return "", queryTooLargeErr()
+	}
 	v := root.value()
 	out, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return "", i18n.E("err.convert.json", err)
+	}
+	// 估算与实际编码保持同一口径；这里再兜底一次，任何估算偏差都不会返回超限结果。
+	if len(out) > maxQueryOutputBytes {
+		return "", queryTooLargeErr()
 	}
 	return string(out), nil
 }

@@ -17,30 +17,40 @@ import (
 )
 
 type composeService struct {
-	Image         string         `yaml:"image"`
-	ContainerName string         `yaml:"container_name,omitempty"`
-	Hostname      string         `yaml:"hostname,omitempty"`
-	Restart       string         `yaml:"restart,omitempty"`
-	MemLimit      string         `yaml:"mem_limit,omitempty"`
-	CPUs          string         `yaml:"cpus,omitempty"`
-	NetworkMode   string         `yaml:"network_mode,omitempty"`
-	User          string         `yaml:"user,omitempty"`
-	WorkingDir    string         `yaml:"working_dir,omitempty"`
-	Ports         []string       `yaml:"ports,omitempty"`
-	Volumes       []string       `yaml:"volumes,omitempty"`
-	Environment   []string       `yaml:"environment,omitempty"`
-	EnvFile       []string       `yaml:"env_file,omitempty"`
-	Labels        []string       `yaml:"labels,omitempty"`
-	ExtraHosts    []string       `yaml:"extra_hosts,omitempty"`
-	DNS           []string       `yaml:"dns,omitempty"`
-	Tmpfs         []string       `yaml:"tmpfs,omitempty"`
-	CapAdd        []string       `yaml:"cap_add,omitempty"`
-	CapDrop       []string       `yaml:"cap_drop,omitempty"`
-	Privileged    bool           `yaml:"privileged,omitempty"`
-	Entrypoint    []string       `yaml:"entrypoint,omitempty"`
-	Command       []string       `yaml:"command,omitempty"`
-	DependsOn     []string       `yaml:"depends_on,omitempty"`
-	Extra         map[string]any `yaml:",inline"`
+	Image         string                              `yaml:"image"`
+	ContainerName string                              `yaml:"container_name,omitempty"`
+	Hostname      string                              `yaml:"hostname,omitempty"`
+	Restart       string                              `yaml:"restart,omitempty"`
+	MemLimit      string                              `yaml:"mem_limit,omitempty"`
+	CPUs          string                              `yaml:"cpus,omitempty"`
+	NetworkMode   string                              `yaml:"network_mode,omitempty"`
+	Networks      map[string]composeNetworkAttachment `yaml:"networks,omitempty"`
+	User          string                              `yaml:"user,omitempty"`
+	WorkingDir    string                              `yaml:"working_dir,omitempty"`
+	Ports         []string                            `yaml:"ports,omitempty"`
+	Volumes       []string                            `yaml:"volumes,omitempty"`
+	Environment   []string                            `yaml:"environment,omitempty"`
+	EnvFile       []string                            `yaml:"env_file,omitempty"`
+	Labels        []string                            `yaml:"labels,omitempty"`
+	ExtraHosts    []string                            `yaml:"extra_hosts,omitempty"`
+	DNS           []string                            `yaml:"dns,omitempty"`
+	Tmpfs         []string                            `yaml:"tmpfs,omitempty"`
+	CapAdd        []string                            `yaml:"cap_add,omitempty"`
+	CapDrop       []string                            `yaml:"cap_drop,omitempty"`
+	Privileged    bool                                `yaml:"privileged,omitempty"`
+	Entrypoint    []string                            `yaml:"entrypoint,omitempty"`
+	Command       []string                            `yaml:"command,omitempty"`
+	DependsOn     []string                            `yaml:"depends_on,omitempty"`
+	Extra         map[string]any                      `yaml:",inline"`
+}
+
+// composeNetworkAttachment 是 RunToCompose 反向输出的 Compose 单网络附件配置；
+// 字段顺序即 YAML 输出顺序，全部 omitempty（无附件时不会输出空映射 / 空字段）。
+type composeNetworkAttachment struct {
+	Aliases      []string `yaml:"aliases,omitempty"`
+	IPv4Address  string   `yaml:"ipv4_address,omitempty"`
+	IPv6Address  string   `yaml:"ipv6_address,omitempty"`
+	LinkLocalIPs []string `yaml:"link_local_ips,omitempty"`
 }
 
 type composeFile struct {
@@ -624,13 +634,14 @@ func envFilesFromCompose(v any) ([]string, error) {
 
 // networkAttachment 是 Compose 单网络挂载配置中可映射到 docker run 的部分：
 // 网络名、aliases → --network-alias、ipv4_address → --ip、ipv6_address → --ip6、
-// link_local_ips → --link-local-ip。
+// link_local_ips → --link-local-ip、mac_address → --mac-address。
 type networkAttachment struct {
 	name         string
 	aliases      []string
 	ipv4         string
 	ipv6         string
 	linkLocalIPs []string
+	macAddress   string
 }
 
 func isNetworkOptionEmpty(v any) bool {
@@ -648,7 +659,7 @@ func isNetworkOptionEmpty(v any) bool {
 	}
 }
 
-func networkIPValue(field string, v any) (string, error) {
+func networkScalarValue(field string, v any) (string, error) {
 	if !isScalarValue(v) {
 		return "", fmt.Errorf("%s must be a string", field)
 	}
@@ -688,7 +699,7 @@ func parseNetworkAttachment(name string, v any) (networkAttachment, error) {
 			if isNetworkOptionEmpty(val) {
 				continue
 			}
-			s, err := networkIPValue(k, val)
+			s, err := networkScalarValue(k, val)
 			if err != nil {
 				return att, fmt.Errorf("network %q: %v", name, err)
 			}
@@ -701,7 +712,7 @@ func parseNetworkAttachment(name string, v any) (networkAttachment, error) {
 			if isNetworkOptionEmpty(val) {
 				continue
 			}
-			s, err := networkIPValue(k, val)
+			s, err := networkScalarValue(k, val)
 			if err != nil {
 				return att, fmt.Errorf("network %q: %v", name, err)
 			}
@@ -710,6 +721,23 @@ func parseNetworkAttachment(name string, v any) (networkAttachment, error) {
 				return att, fmt.Errorf("invalid ipv6_address %q for network %q", s, name)
 			}
 			att.ipv6 = ip.String()
+		case "mac_address":
+			if isNetworkOptionEmpty(val) {
+				continue
+			}
+			s, err := networkScalarValue(k, val)
+			if err != nil {
+				return att, fmt.Errorf("network %q: %v", name, err)
+			}
+			hw, err := net.ParseMAC(s)
+			if err != nil {
+				return att, fmt.Errorf("invalid mac_address %q for network %q", s, name)
+			}
+			att.macAddress = hw.String()
+		case "priority", "gw_priority":
+			// Compose 的网络连接优先级 / 网关优先级只影响多网络连接顺序；
+			// docker run 单 --network 无对应参数，合法输入直接忽略。
+			continue
 		case "link_local_ips":
 			ips, err := scalarList(val)
 			if err != nil {
@@ -862,6 +890,19 @@ func stopTimeoutSeconds(v string) (int64, error) {
 		return 0, fmt.Errorf("duration %q is not a whole number of seconds", v)
 	}
 	return int64(d / time.Second), nil
+}
+
+// isPlainNetworkName 报告 --network 值是否为可承载网络附件（alias / 静态 IP /
+// link-local IP）的普通用户自定义网络名。host / none / bridge / default 与
+// container:* / service:* 等特殊模式无法承载这些附件，必须报错而不是静默丢弃。
+func isPlainNetworkName(n string) bool {
+	if n == "" || n == "host" || n == "none" || n == "bridge" || n == "default" {
+		return false
+	}
+	if strings.HasPrefix(n, "container:") || strings.HasPrefix(n, "service:") {
+		return false
+	}
+	return true
 }
 
 // gpusFromDeploy 从 deploy.resources.reservations.devices 还原简单的 --gpus 参数。
@@ -1057,6 +1098,31 @@ func ComposeToRun(src string) (string, error) {
 			add("--ip6", netAttach.ipv6)
 			addMany("--link-local-ip", netAttach.linkLocalIPs)
 		}
+		// 顶层 mac_address 与网络级 mac_address 都映射到 docker run 的全局 --mac-address；
+		// 两者同时存在且不同则明确报冲突（相同时只输出一次），不让其中一个静默失效。
+		topMAC := ""
+		if raw, exists := svcRaw["mac_address"]; exists && raw != nil {
+			if !isScalarValue(raw) {
+				return "", fieldError(name, "mac_address", errors.New("expected a MAC address string"))
+			}
+			if s := strings.TrimSpace(asString(raw)); s != "" {
+				hw, err := net.ParseMAC(s)
+				if err != nil {
+					return "", fieldError(name, "mac_address", fmt.Errorf("invalid MAC address %q", s))
+				}
+				topMAC = hw.String()
+			}
+		}
+		mac := topMAC
+		if netAttach != nil && netAttach.macAddress != "" {
+			if mac != "" && !strings.EqualFold(mac, netAttach.macAddress) {
+				return "", fieldError(name, "mac_address", fmt.Errorf("conflicts with networks.%s.mac_address %q", netAttach.name, netAttach.macAddress))
+			}
+			if mac == "" {
+				mac = netAttach.macAddress
+			}
+		}
+		add("--mac-address", mac)
 		ports, err := portsFromCompose(svcRaw["ports"])
 		if err != nil {
 			return "", err
@@ -1475,6 +1541,11 @@ func RunToCompose(src string) (string, error) {
 		var svc composeService
 		svc.Extra = map[string]any{}
 		privileged := false
+		// 网络附件参数（可重复 / 可多值）先存 pending，解析完选项后统一写入
+		// networks.<name>；这样 --network-alias / --ip / --ip6 / --link-local-ip
+		// 能在 --network 之前或之后任意顺序出现。
+		var pendingAliases, pendingLinkLocalIPs []string
+		var pendingIPv4, pendingIPv6 string
 		i := 0
 		needValue := func(flag string) (string, error) {
 			if i+1 >= len(rest) {
@@ -1659,12 +1730,55 @@ func RunToCompose(src string) (string, error) {
 				if err := addUlimit(&svc, v); err != nil {
 					return "", err
 				}
-			case "--ip":
-				if _, err := val(); err != nil {
+			case "--network-alias":
+				v, err := val()
+				if err != nil {
 					return "", err
 				}
-				// Compose 服务没有顶层 ip 字段；静态 IP 必须挂在 networks.<name>.ipv4_address 下。
-				return "", i18n.E("err.compose.ip_unsupported")
+				if v = strings.TrimSpace(v); v == "" {
+					return "", i18n.E("err.compose.value", flag, v)
+				}
+				pendingAliases = append(pendingAliases, v)
+			case "--link-local-ip":
+				v, err := val()
+				if err != nil {
+					return "", err
+				}
+				ip := net.ParseIP(strings.TrimSpace(v))
+				if ip == nil {
+					return "", i18n.E("err.compose.value", flag, v)
+				}
+				pendingLinkLocalIPs = append(pendingLinkLocalIPs, ip.String())
+			case "--ip":
+				v, err := val()
+				if err != nil {
+					return "", err
+				}
+				ip := net.ParseIP(strings.TrimSpace(v))
+				if ip == nil || ip.To4() == nil {
+					return "", i18n.E("err.compose.value", flag, v)
+				}
+				pendingIPv4 = ip.String()
+			case "--ip6":
+				v, err := val()
+				if err != nil {
+					return "", err
+				}
+				ip := net.ParseIP(strings.TrimSpace(v))
+				if ip == nil || ip.To4() != nil {
+					return "", i18n.E("err.compose.value", flag, v)
+				}
+				pendingIPv6 = ip.String()
+			case "--mac-address":
+				v, err := val()
+				if err != nil {
+					return "", err
+				}
+				hw, macErr := net.ParseMAC(strings.TrimSpace(v))
+				if macErr != nil {
+					return "", i18n.E("err.compose.value", flag, v)
+				}
+				svc.Extra["mac_address"] = hw.String()
 			case "--cidfile":
 				if _, err := val(); err != nil {
 					return "", err
@@ -1683,7 +1797,7 @@ func RunToCompose(src string) (string, error) {
 				}
 				// Compose 用 stop_grace_period（时长字符串）而不是 stop_timeout。
 				svc.Extra["stop_grace_period"] = strconv.FormatInt(secs, 10) + "s"
-			case "--platform", "--mac-address", "--pull", "--shm-size", "--stop-signal", "--ipc", "--pid":
+			case "--platform", "--pull", "--shm-size", "--stop-signal", "--ipc", "--pid":
 				v, err := val()
 				if err != nil {
 					return "", err
@@ -1712,6 +1826,26 @@ func RunToCompose(src string) (string, error) {
 		svc.Image = rest[i]
 		if i+1 < len(rest) {
 			svc.Command = append([]string(nil), rest[i+1:]...)
+		}
+		// 网络附件回环：有 alias / 静态 IP / link-local IP 时，必须配合普通用户自定义
+		// --network 名称写入 networks.<name>，并清空 network_mode（避免两边同时输出）。
+		// 没有 --network 或 --network 为 host/none/bridge/default/container:*/service:*
+		// 等无法承载附件的模式时明确报本地化错误，不能静默丢弃附件。
+		hasNetAttach := len(pendingAliases) > 0 || len(pendingLinkLocalIPs) > 0 || pendingIPv4 != "" || pendingIPv6 != ""
+		if hasNetAttach {
+			netName := strings.TrimSpace(svc.NetworkMode)
+			if !isPlainNetworkName(netName) {
+				return "", i18n.E("err.compose.network_attachment")
+			}
+			svc.Networks = map[string]composeNetworkAttachment{
+				netName: {
+					Aliases:      append([]string(nil), pendingAliases...),
+					IPv4Address:  pendingIPv4,
+					IPv6Address:  pendingIPv6,
+					LinkLocalIPs: append([]string(nil), pendingLinkLocalIPs...),
+				},
+			}
+			svc.NetworkMode = ""
 		}
 		svc.Privileged = privileged
 		if len(svc.Extra) == 0 {

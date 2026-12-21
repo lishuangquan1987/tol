@@ -254,12 +254,56 @@ func TestFixBRunToComposeRejectsUnknownAndUnsupportedFlags(t *testing.T) {
 	_, err = RunToCompose(`docker run --cidfile=/tmp/cid nginx:alpine`)
 	fixBComposeKey(t, err, "err.compose.flag_unsupported")
 
-	// --ip 不是合法服务级字段：明确拒绝并指向 networks 写法。
-	_, err = RunToCompose(`docker run --network mynet --ip 172.18.0.5 nginx:alpine`)
-	fixBComposeKey(t, err, "err.compose.ip_unsupported")
-	out, err := RunToCompose(`docker run --ip 172.18.0.5 nginx:alpine`)
-	if err == nil || strings.Contains(out, "172.18.0.5") {
-		t.Fatalf("--ip should be rejected, out=%q err=%v", out, err)
+	// 网络附件（--network-alias / --ip / --ip6 / --link-local-ip）需要普通 --network 名称：
+	// 有 --network 时回环到 networks.<name>，无 --network 报 err.compose.network_attachment。
+	out, err := RunToCompose(`docker run --network mynet --ip 172.18.0.5 --ip6 2001:db8::5 --link-local-ip 169.254.1.1 --network-alias web nginx:alpine`)
+	if err != nil {
+		t.Fatalf("network attachments with plain --network should convert: %v", err)
+	}
+	svcNet := fixBDecodeComposeService(t, out)
+	netMap, ok := svcNet["networks"].(map[string]any)
+	if !ok {
+		t.Fatalf("networks missing in YAML:\n%s", out)
+	}
+	att, ok := netMap["mynet"].(map[string]any)
+	if !ok {
+		t.Fatalf("networks.mynet missing: %#v\n%s", netMap, out)
+	}
+	if got := asStringList(att["aliases"]); len(got) != 1 || got[0] != "web" {
+		t.Fatalf("aliases = %#v", att["aliases"])
+	}
+	if asString(att["ipv4_address"]) != "172.18.0.5" || asString(att["ipv6_address"]) != "2001:db8::5" {
+		t.Fatalf("static IPs = %#v", att)
+	}
+	if got := asStringList(att["link_local_ips"]); len(got) != 1 || got[0] != "169.254.1.1" {
+		t.Fatalf("link_local_ips = %#v", att["link_local_ips"])
+	}
+	if _, hasMode := svcNet["network_mode"]; hasMode {
+		t.Fatalf("network_mode should be cleared when networks.<name> attachments are emitted:\n%s", out)
+	}
+	backNet, err := ComposeToRun(out)
+	if err != nil {
+		t.Fatalf("network attachments roundtrip: %v", err)
+	}
+	for _, want := range []string{"--network mynet", "--network-alias web", "--ip 172.18.0.5", "--ip6 2001:db8::5", "--link-local-ip 169.254.1.1"} {
+		if !strings.Contains(backNet, want) {
+			t.Errorf("network attachment roundtrip missing %q in:\n%s", want, backNet)
+		}
+	}
+	// 没有 --network 或 --network 为特殊模式时，附件必须报新错误（不能静默丢）。
+	for _, orphan := range []string{
+		`docker run --ip 172.18.0.5 nginx:alpine`,
+		`docker run --ip6 2001:db8::5 nginx:alpine`,
+		`docker run --link-local-ip 169.254.1.1 nginx:alpine`,
+		`docker run --network-alias web nginx:alpine`,
+		`docker run --network host --ip 172.18.0.5 nginx:alpine`,
+		`docker run --network none --network-alias web nginx:alpine`,
+	} {
+		out, err := RunToCompose(orphan)
+		fixBComposeKey(t, err, "err.compose.network_attachment")
+		if out != "" {
+			t.Fatalf("orphan attachments should produce no output: %q", out)
+		}
 	}
 	// 参数缺失仍按缺少参数报错。
 	_, err = RunToCompose(`docker run --cidfile`)

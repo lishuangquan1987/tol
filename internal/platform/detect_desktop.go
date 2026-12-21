@@ -19,11 +19,13 @@ import (
 //
 // macOS：osascript 查询 "System Events" 的窗口位置 / 大小（需要"辅助功能"
 // 权限；未授权时 osascript 报错，静默回退整窗）。
-// Linux X11：xdotool 枚举可见窗口（search --onlyvisible --name ".*"，按
-// stacking order 自底向上返回），从最顶层开始取第一个包含探测点且非自身的
-// 窗口（getwindowgeometry / getwindowpid / getwindowname）；不按面积比较，
-// 避免顶层大窗口覆盖后台小窗口时误选后台。Wayland 会话（即使 XWayland 提供
-// DISPLAY）无全局坐标，回退整窗。
+// Linux X11：xdotool 只枚举 root 的直接子窗口（
+// `search --onlyvisible --maxdepth 1 --name ".*"`）；这些顶层 client 窗口按
+// XQueryTree 顺序自底向上返回，才代表真实的全局 stacking。从最顶层开始取
+// 第一个包含探测点且非自身的顶层窗口（getwindowgeometry / getwindowpid /
+// getwindowname）；不按面积比较，也绝不返回下层应用的深层子窗口（xdotool
+// search 不加 --maxdepth 时是 BFS，会把深层子窗口排在后面，不可当作 stacking）。
+// Wayland 会话（即使 XWayland 提供 DISPLAY）无全局坐标，回退整窗。
 //
 // 两者都按"命中点找窗口矩形"实现，吸附层级为窗口级（macOS 的 AX 树面板级
 // 需要更深的 osascript 脚本，首版窗口级已可用）。
@@ -192,21 +194,40 @@ func parseXdotoolPid(out string) (int, bool) {
 	return pid, true
 }
 
-// ownXWindowTitlePrefixes 是 TOL 自身窗口的标题前缀，用于窗口缺少
-// _NET_WM_PID（xdotool getwindowpid 不支持）时排除自身覆盖层 / 钉图 / 主窗口。
-// 对应 ui/shot_desktop.go 的 "TOL Screenshot"、ui/shot_pin.go 的 "TOL Pin"、
-// ui.WindowTitle 的 "TOL · <version>"（中英文 common.window_title 均以此开头）。
-// 若这些标题文案调整需同步本列表。
-var ownXWindowTitlePrefixes = []string{"TOL Screenshot", "TOL Pin", "TOL · "}
+// 自身窗口标题兜底（仅在窗口缺少 _NET_WM_PID、即 pid==0 时使用；已知非自身
+// PID 的窗口绝不能用标题排除，否则浏览器标题含 "TOL · ..." 会被误伤）：
+//   - 截图覆盖层："TOL Screenshot"（ui/shot_desktop.go）；
+//   - 钉图浮窗："TOL Pin"（ui/shot_pin.go）；
+//   - 主窗口："TOL · <common.window_title> <version>"（ui.WindowTitle；中英文
+//     产品名分别见 common.window_title）。要求标题以该前缀开头且剩余部分只有
+//     版本号单个 token（不含空格），因此 "TOL · ... - Google Chrome" /
+//     "TOL Pinboard" 等不会命中。若标题文案调整需同步此处。
+const (
+	ownTitleScreenshot = "TOL Screenshot"
+	ownTitlePin        = "TOL Pin"
+)
+
+var ownMainTitlePrefixes = []string{
+	"TOL · 程序员日常工具箱 ",
+	"TOL · A daily toolbox for developers ",
+}
 
 func isOwnXWindowTitle(name string) bool {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return false
 	}
-	for _, prefix := range ownXWindowTitlePrefixes {
-		if strings.HasPrefix(name, prefix) {
-			return true
+	if name == ownTitleScreenshot || name == ownTitlePin {
+		return true
+	}
+	for _, prefix := range ownMainTitlePrefixes {
+		if rest, ok := strings.CutPrefix(name, prefix); ok {
+			rest = strings.TrimSpace(rest)
+			// 主窗口标题后缀仅版本号（如 0.4.1 / 0.5.0-rc.1 / dev）；含空格或
+			// 浏览器后缀的标题不是 TOL 主窗口。
+			if rest != "" && !strings.ContainsAny(rest, " \t") {
+				return true
+			}
 		}
 	}
 	return false
@@ -214,10 +235,12 @@ func isOwnXWindowTitle(name string) bool {
 
 // isOwnXWindow 判定窗口是否属于 TOL 自身：
 //   - pid 已知且等于自身 PID；
-//   - 窗口 ID 在 `xdotool search --onlyvisible --pid <self>` 命中的自身 ID 集合中；
-//   - 标题为已知的 TOL 窗口标题（缺 _NET_WM_PID 时的兜底）。
+//   - 窗口 ID 在 `xdotool search --onlyvisible --maxdepth 1 --pid <self>` 命中的自身 ID 集合中；
+//   - 仅当 pid == 0（缺失 _NET_WM_PID / getwindowpid 不支持）且不在 selfIDs 时，
+//     才用已知 TOL 窗口标题兜底排除自身覆盖层 / 钉图 / 主窗口。
 //
-// PID 未知（0）的其它窗口不算自身，不能仅因缺 _NET_WM_PID 丢弃（兼容性）。
+// 已知非自身 PID（>0 且 != selfPID）的窗口绝不因标题被排除：例如浏览器打开
+// TOL 站点时标题为 "TOL · 程序员日常工具箱 - Google Chrome"，它不是 TOL 自身窗口。
 func isOwnXWindow(w xWindow, selfPID int, selfIDs map[int]bool) bool {
 	if selfPID > 0 && w.pid == selfPID {
 		return true
@@ -225,12 +248,17 @@ func isOwnXWindow(w xWindow, selfPID int, selfIDs map[int]bool) bool {
 	if selfIDs != nil && selfIDs[w.id] {
 		return true
 	}
+	if w.pid > 0 {
+		return false // 已知非自身 PID：不使用标题兜底
+	}
 	return isOwnXWindowTitle(w.name)
 }
 
-// pickXWindowAtPoint 在按 xdotool search stacking order（自底向上）排列的
-// 候选列表中，选包含探测点且非自身的最顶层窗口（最后一个合法候选）。
-// 不按面积比较：顶层大窗口覆盖后台小窗口时必须选顶层；同尺寸重叠选后者。
+// pickXWindowAtPoint 在按 stacking order（自底向上）排列的候选中，选包含
+// 探测点且非自身的最顶层窗口（最后一个合法候选）。wins 必须是 root 的直接
+// 子窗口（顶层 client，来自 search --maxdepth 1）；不能混入下层应用的深层
+// 子窗口——stacking 只对顶层窗口成立。不按面积比较：顶层大窗口覆盖后台小窗口
+// 时必须选顶层；同尺寸重叠选后者。
 //
 // 兼容性：xdotool getwindowpid 依赖窗口的 _NET_WM_PID，部分窗口没有该属性。
 // 这里不因 pid<=0 丢弃候选，而是用自身窗口 ID 集合 / 标题识别自身；未知 PID
@@ -277,14 +305,17 @@ func linuxWindowAtPoint(x, y int) (Rect, string, bool) {
 		return runProbeContext(ctx, "xdotool", args...)
 	}
 	// xdotool 没有 `getwindowatpoint` 子命令（旧实现恒失败）。用 search 枚举
-	// --onlyvisible 的命名窗口；若命名窗口为空再按 class 枚举一次兜底。
-	idsOut, err := probe("search", "--onlyvisible", "--name", ".*")
+	// 可见窗口；必须带 --maxdepth 1，只取 root 直接子窗口（顶层 client）。
+	// 不加 --maxdepth 时 xdotool search 是 BFS，会返回下层应用的深层子窗口并
+	// 排在后面，反向扫描会误选下层子窗口而不是真正的顶层应用。
+	// 若命名窗口为空再按 class 同样以 --maxdepth 1 枚举一次兜底。
+	idsOut, err := probe("search", "--onlyvisible", "--maxdepth", "1", "--name", ".*")
 	ids := parseXWindowIDs(idsOut)
 	if err != nil || len(ids) == 0 {
 		if ctx.Err() != nil {
 			return Rect{}, "", false
 		}
-		classOut, cerr := probe("search", "--onlyvisible", "--class", ".*")
+		classOut, cerr := probe("search", "--onlyvisible", "--maxdepth", "1", "--class", ".*")
 		if cerr != nil {
 			return Rect{}, "", false
 		}
@@ -295,17 +326,18 @@ func linuxWindowAtPoint(x, y int) (Rect, string, bool) {
 	}
 	selfPID := os.Getpid()
 	// 自身窗口 ID 集合：部分窗口 getwindowpid 不可用（缺 _NET_WM_PID）时，
-	// 用 xdotool search --pid 得到的自身窗口 ID 仍可排除自身覆盖层。
+	// 用 xdotool search --maxdepth 1 --pid 得到的自身顶层窗口 ID 仍可排除自身覆盖层。
 	selfIDs := map[int]bool{}
-	if ownOut, oerr := probe("search", "--onlyvisible", "--pid", strconv.Itoa(selfPID)); oerr == nil {
+	if ownOut, oerr := probe("search", "--onlyvisible", "--maxdepth", "1", "--pid", strconv.Itoa(selfPID)); oerr == nil {
 		for _, id := range parseXWindowIDs(ownOut) {
 			selfIDs[id] = true
 		}
 	} else if ctx.Err() != nil {
 		return Rect{}, "", false
 	}
-	// search 返回自底向上的 stacking order；反向从最顶层开始，遇到第一个
-	// 非自身且包含探测点的可见窗口立即返回。后台窗口更小也不会越过顶层窗口。
+	// 仅处理 root 直接子窗口：XQueryTree 按自底向上返回，反向从最顶层开始，
+	// 遇到第一个非自身且包含探测点的顶层窗口立即返回。后台窗口更小也不会越过
+	// 顶层窗口；下层应用的深层子窗口不在列表中，不会被误选。
 	for i := len(ids) - 1; i >= 0; i-- {
 		if ctx.Err() != nil {
 			return Rect{}, "", false
