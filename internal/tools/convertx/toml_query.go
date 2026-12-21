@@ -428,19 +428,22 @@ func (n *queryNode) queryArraySlots(limit int) (int, bool) {
 
 // jsonPrettyStringBytes 返回字符串在 json.MarshalIndent（SetEscapeHTML 默认开启、
 // 两空格缩进）中编码后的字节数（含两端引号），不在堆上构造转义结果。
-// 规则与 encoding/json 对齐：引号 / 反斜杠 / \n \r \t 为 2 字节，控制字符、
-// < > &、U+2028/U+2029 与非法 UTF-8 字节为 6 字节，其余按原 UTF-8 字节数。
+// 规则与 encoding/json 对齐（Go 1.27）：
+//   - 引号 / 反斜杠 / \b \f \n \r \t 输出短转义，2 字节；
+//   - 其余控制字符（<0x20）、< > &、U+2028/U+2029 输出 \uXXXX，6 字节；
+//   - 非法 UTF-8 字节替换为 U+FFFD（原样 UTF-8 3 字节），每个非法字节 3 字节；
+//   - 其余按原 UTF-8 字节数输出。
 func jsonPrettyStringBytes(s string) int64 {
 	n := int64(2) // 两端引号
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if r == utf8.RuneError && size == 1 {
-			n += 6 // "\ufffd"
+			n += 3 // U+FFFD 的 UTF-8 编码（EF BF BD）
 			i++
 			continue
 		}
 		switch r {
-		case '\\', '"', '\n', '\r', '\t':
+		case '\\', '"', '\b', '\f', '\n', '\r', '\t':
 			n += 2
 		case '<', '>', '&', '\u2028', '\u2029':
 			n += 6

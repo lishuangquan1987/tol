@@ -644,6 +644,13 @@ type networkAttachment struct {
 	macAddress   string
 }
 
+// hasNetworkAttachmentOptions 报告网络配置是否包含挂在该网络上的附件选项（aliases /
+// 静态 IPv4 / IPv6 / link-local IP / 网络级 mac_address）。这些选项只能与普通用户
+// 自定义网络名一起使用；顶层 mac_address 是服务级字段，不在此列（特殊网络仍可用）。
+func (a networkAttachment) hasNetworkAttachmentOptions() bool {
+	return len(a.aliases) > 0 || a.ipv4 != "" || a.ipv6 != "" || len(a.linkLocalIPs) > 0 || a.macAddress != ""
+}
+
 func isNetworkOptionEmpty(v any) bool {
 	switch x := v.(type) {
 	case nil:
@@ -1092,6 +1099,15 @@ func ComposeToRun(src string) (string, error) {
 		}
 		add("--network", netMode)
 		if netAttach != nil {
+			// 与 RunToCompose 对称：host / none / bridge / default / container:* / service:*
+			// 等特殊网络不能承载 alias / 静态 IP / link-local IP / 网络级 mac_address 附件
+			// （反向会报 err.compose.network_attachment）；这里也明确拒绝，不输出反向自身会
+			// 拒绝的 --network + 附件组合。无附件选项的特殊网络（空配置 / 仅 priority 等）
+			// 仍只输出 --network，保持 network_mode 兼容；顶层 mac_address 是服务级字段，
+			// 仍可与特殊网络一起输出并回环。
+			if netAttach.hasNetworkAttachmentOptions() && !isPlainNetworkName(netMode) {
+				return "", i18n.E("err.compose.network_attachment")
+			}
 			// 单网络 map 常见配置映射：aliases / 静态 IPv4 / IPv6 / link-local IP。
 			addMany("--network-alias", netAttach.aliases)
 			add("--ip", netAttach.ipv4)

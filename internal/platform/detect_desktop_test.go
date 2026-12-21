@@ -222,6 +222,9 @@ func TestPickXWindowAtPointStackingOrder(t *testing.T) {
 //   - 103: TOL 自身覆盖层（最顶层，缺 _NET_WM_PID，只能靠标题排除）
 //
 // root 直接子窗口自底向上（maxdepth 1）：100 → 200 → 101 → 102 → 103。
+// 真实 xdotool search 还会先独立包含 root 自身（1）：带 --maxdepth 1 时输出
+// 1 → 100 → 200 → 101 → 102 → 103；--maxdepth 0 只返回 1。root 必须被识别并
+// 排除（否则 (1100,850) 会返回 1920×1080 root 整屏而不是 false）。
 // 若未传 --maxdepth 1，假脚本模拟 xdotool search 的 BFS 输出并追加下层子窗口
 // 201（排在最后）；反向扫描会误选 201 而不是顶层 target，测试会失败。
 func TestLinuxWindowAtPointWithFakeXdotool(t *testing.T) {
@@ -232,20 +235,28 @@ func TestLinuxWindowAtPointWithFakeXdotool(t *testing.T) {
 if [ -n "$FAKE_XDOTOOL_LOG" ]; then printf '%s\n' "$*" >> "$FAKE_XDOTOOL_LOG"; fi
 case "$1" in
 search)
-  case "$5" in
-    --pid) : ;;
-    *)
-      if [ "$3" = "--maxdepth" ] && [ "$4" = "1" ]; then
-        printf '100\n200\n101\n102\n103\n'
-      else
-        # 模拟未带 --maxdepth 的 xdotool search：BFS 会把下层子窗口 201 排最后。
-        printf '100\n200\n101\n102\n103\n201\n'
-      fi
-      ;;
-  esac
+  maxdepth=""; ispid=0; prev=""
+  for a in "$@"; do
+    if [ "$prev" = "--maxdepth" ]; then maxdepth="$a"; fi
+    if [ "$a" = "--pid" ]; then ispid=1; fi
+    prev="$a"
+  done
+  if [ "$ispid" = "1" ]; then :; else
+    if [ "$maxdepth" = "0" ]; then
+      # --maxdepth 0：仅匹配 root 自身。
+      printf '1\n'
+    elif [ "$maxdepth" = "1" ]; then
+      # 真实 xdotool search 会先独立包含 root 自身（1），再是顶层 client 自底向上。
+      printf '1\n100\n200\n101\n102\n103\n'
+    else
+      # 模拟未带 --maxdepth 的 xdotool search：BFS 会把下层子窗口 201 排最后。
+      printf '1\n100\n200\n101\n102\n103\n201\n'
+    fi
+  fi
   ;;
 getwindowgeometry)
   case "$3" in
+    1) printf 'WINDOW=1\nX=0\nY=0\nWIDTH=1920\nHEIGHT=1080\nSCREEN=0\n' ;;
     100) printf 'WINDOW=100\nX=130\nY=130\nWIDTH=60\nHEIGHT=60\nSCREEN=0\n' ;;
     200) printf 'WINDOW=200\nX=0\nY=0\nWIDTH=1000\nHEIGHT=800\nSCREEN=0\n' ;;
     201) printf 'WINDOW=201\nX=100\nY=100\nWIDTH=100\nHEIGHT=100\nSCREEN=0\n' ;;
@@ -257,6 +268,7 @@ getwindowgeometry)
   ;;
 getwindowpid)
   case "$2" in
+    1) exit 1 ;;
     100) echo 111 ;;
     200) echo 111 ;;
     201) echo 111 ;;
@@ -268,6 +280,7 @@ getwindowpid)
   ;;
 getwindowname)
   case "$2" in
+    1) printf '\n' ;;
     100) echo small-under ;;
     200) echo app-b ;;
     201) echo b-child ;;
@@ -317,16 +330,19 @@ esac
 	if !ok || rect != wantB || name != "app-b" {
 		t.Fatalf("probe(900,700) = %+v %q %v, want +%v app-b", rect, name, ok, wantB)
 	}
-	// (1100,850) 只在自身覆盖层 103（1200×900）内 → 排除自身后 false。
+	// (1100,850) 落在自身覆盖层 103（1200×900）与 root（1920×1080）内：
+	// root 不是应用窗口，必须按 --maxdepth 0 识别并排除；只剩自身覆盖层 → false。
+	// 若 root 未排除（且放开 pid==0 候选），这里会错误返回 root 整屏矩形。
 	if _, _, ok := ControlRectAtPoint(1100, 850); ok {
-		t.Fatal("point covered only by own overlay must return false")
+		t.Fatal("point covered only by own overlay (+ root) must return false, not root window")
 	}
 	// 点在所有窗口外 → false。
 	if _, _, ok := ControlRectAtPoint(5000, 5000); ok {
 		t.Fatal("point outside all fake windows should return false")
 	}
 
-	// 断言真实请求了 --maxdepth 1，并且没有把深层子窗口 201 当作顶层候选查询。
+	// 断言真实请求了 --maxdepth 1 与 root 识别（--maxdepth 0），并且没有把
+	// root（1）或深层子窗口 201 当作顶层候选查询 geometry/pid/name。
 	logData, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("fake xdotool log missing: %v", err)
@@ -335,8 +351,72 @@ esac
 	if !strings.Contains(logText, "search --onlyvisible --maxdepth 1 --name .*") {
 		t.Fatalf("probe did not request root-level search (--maxdepth 1):\n%s", logText)
 	}
-	if strings.Contains(logText, "getwindowgeometry --shell 201") {
-		t.Fatalf("deep descendant window 201 must not be treated as a top-level stacking candidate:\n%s", logText)
+	rootQueried := false
+	for _, line := range strings.Split(strings.TrimSpace(logText), "\n") {
+		if line == "search --maxdepth 0 --name .*" {
+			rootQueried = true
+			continue
+		}
+		switch line {
+		case "getwindowgeometry --shell 1", "getwindowpid 1", "getwindowname 1":
+			t.Errorf("root window 1 must be excluded before geometry/pid/name, got call %q", line)
+		case "getwindowgeometry --shell 201", "getwindowpid 201", "getwindowname 201":
+			t.Errorf("deep descendant window 201 must not be treated as a top-level stacking candidate (call %q)", line)
+		}
+	}
+	if !rootQueried {
+		t.Fatalf("probe did not query root window id (search --maxdepth 0 --name .*):\n%s", logText)
+	}
+}
+
+// TestLinuxWindowAtPointRootOnlyEmptyDesktop 假 xdotool 模拟空桌面：search
+// 在任何 maxdepth 下都只返回 root（1，1920×1080，无 _NET_WM_PID、无名字）。
+// 必须返回 false（调用方回退整窗），绝不能把可见 root 当作整屏窗口返回；
+// 且 root 只被 --maxdepth 0 查询识别，不调用其 geometry/pid/name。
+func TestLinuxWindowAtPointRootOnlyEmptyDesktop(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("fake xdotool integration test only runs on Linux")
+	}
+	script := `#!/bin/sh
+if [ -n "$FAKE_XDOTOOL_LOG" ]; then printf '%s\n' "$*" >> "$FAKE_XDOTOOL_LOG"; fi
+case "$1" in
+search)
+  case "$5" in
+    --pid) : ;;
+    *) printf '1\n' ;;
+  esac
+  ;;
+getwindowgeometry)
+  printf 'WINDOW=1\nX=0\nY=0\nWIDTH=1920\nHEIGHT=1080\nSCREEN=0\n'
+  ;;
+getwindowpid) exit 1 ;;
+getwindowname) printf '\n' ;;
+*)
+  exit 1
+  ;;
+esac
+`
+	setupFakeXdotool(t, script)
+	logPath := filepath.Join(t.TempDir(), "xdotool.log")
+	t.Setenv("FAKE_XDOTOOL_LOG", logPath)
+	for _, pt := range [][2]int{{100, 100}, {1100, 850}, {1919, 1079}} {
+		if rect, name, ok := linuxWindowAtPoint(pt[0], pt[1]); ok {
+			t.Fatalf("empty desktop (root only) at %v returned %+v %q; want false", pt, rect, name)
+		}
+	}
+	logData, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("fake xdotool log missing: %v", err)
+	}
+	logText := string(logData)
+	if !strings.Contains(logText, "search --maxdepth 0 --name .*") {
+		t.Fatalf("probe did not query root id with --maxdepth 0:\n%s", logText)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(logText), "\n") {
+		switch line {
+		case "getwindowgeometry --shell 1", "getwindowpid 1", "getwindowname 1":
+			t.Fatalf("root window must be excluded before geometry/pid/name, got call %q", line)
+		}
 	}
 }
 
@@ -350,19 +430,23 @@ func TestLinuxWindowAtPointKnownNonSelfTitleWithTOLPrefix(t *testing.T) {
 	script := `#!/bin/sh
 case "$1" in
 search)
-  case "$5" in
-    --pid) : ;;
-    *)
-      if [ "$3" = "--maxdepth" ] && [ "$4" = "1" ]; then
-        printf '400\n401\n'
-      else
-        printf '400\n401\n'
-      fi
-      ;;
-  esac
+  maxdepth=""; ispid=0; prev=""
+  for a in "$@"; do
+    if [ "$prev" = "--maxdepth" ]; then maxdepth="$a"; fi
+    if [ "$a" = "--pid" ]; then ispid=1; fi
+    prev="$a"
+  done
+  if [ "$ispid" = "1" ]; then :; else
+    if [ "$maxdepth" = "0" ]; then
+      printf '1\n'
+    else
+      printf '1\n400\n401\n'
+    fi
+  fi
   ;;
 getwindowgeometry)
   case "$3" in
+    1) printf 'WINDOW=1\nX=0\nY=0\nWIDTH=1920\nHEIGHT=1080\nSCREEN=0\n' ;;
     400) printf 'WINDOW=400\nX=0\nY=0\nWIDTH=800\nHEIGHT=600\nSCREEN=0\n' ;;
     401) printf 'WINDOW=401\nX=0\nY=0\nWIDTH=1200\nHEIGHT=900\nSCREEN=0\n' ;;
     *) exit 1 ;;
@@ -370,6 +454,7 @@ getwindowgeometry)
   ;;
 getwindowpid)
   case "$2" in
+    1) exit 1 ;;
     400) echo 12345 ;;
     401) exit 1 ;;
     *) exit 1 ;;
@@ -377,6 +462,7 @@ getwindowpid)
   ;;
 getwindowname)
   case "$2" in
+    1) printf '\n' ;;
     400) echo 'TOL · 程序员日常工具箱 - Google Chrome' ;;
     401) echo 'TOL Screenshot' ;;
   esac
@@ -505,13 +591,18 @@ esac
 		script := `#!/bin/sh
 case "$1" in
 search)
-  case "$5" in
-    --pid) : ;;
-    *)
-      i=2000
-      while [ $i -lt 2080 ]; do echo $i; i=$((i+1)); done
-      ;;
-  esac
+  maxdepth=""; ispid=0; prev=""
+  for a in "$@"; do
+    if [ "$prev" = "--maxdepth" ]; then maxdepth="$a"; fi
+    if [ "$a" = "--pid" ]; then ispid=1; fi
+    prev="$a"
+  done
+  if [ "$ispid" = "1" ]; then :; elif [ "$maxdepth" = "0" ]; then
+    echo 1
+  else
+    i=2000
+    while [ $i -lt 2080 ]; do echo $i; i=$((i+1)); done
+  fi
   ;;
 getwindowgeometry)
   sleep 0.03

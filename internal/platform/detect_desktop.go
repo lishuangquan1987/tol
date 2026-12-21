@@ -256,9 +256,10 @@ func isOwnXWindow(w xWindow, selfPID int, selfIDs map[int]bool) bool {
 
 // pickXWindowAtPoint 在按 stacking order（自底向上）排列的候选中，选包含
 // 探测点且非自身的最顶层窗口（最后一个合法候选）。wins 必须是 root 的直接
-// 子窗口（顶层 client，来自 search --maxdepth 1）；不能混入下层应用的深层
-// 子窗口——stacking 只对顶层窗口成立。不按面积比较：顶层大窗口覆盖后台小窗口
-// 时必须选顶层；同尺寸重叠选后者。
+// 子窗口（顶层 client，来自 search --maxdepth 1；不含 root 本身，root 由
+// linuxWindowAtPoint 以 --maxdepth 0 单独识别并在调用前排除）；不能混入下层
+// 应用的深层子窗口——stacking 只对顶层窗口成立。不按面积比较：顶层大窗口覆盖
+// 后台小窗口时必须选顶层；同尺寸重叠选后者。
 //
 // 兼容性：xdotool getwindowpid 依赖窗口的 _NET_WM_PID，部分窗口没有该属性。
 // 这里不因 pid<=0 丢弃候选，而是用自身窗口 ID 集合 / 标题识别自身；未知 PID
@@ -289,8 +290,10 @@ func pickXWindowAtPoint(wins []xWindow, x, y, selfPID int, selfIDs map[int]bool)
 // linuxWindowAtPoint 用真实存在的 xdotool 子命令查询点下窗口的几何与名称
 // （X11）：整次探测共享 linuxProbeBudget 截止时间，搜索 / 自身 ID 查询 / 每个
 // 窗口的 geometry、pid、name 都受同一 ctx 约束，任一步超时立即停止返回 false。
-// 按 stacking order 自顶向下惰性扫描：命中第一个非自身、包含点的窗口即返回
-// （不比较面积，也不必查询下面的窗口），兼顾正确性与总预算。
+// 按 stacking order 自顶向下惰性扫描：命中第一个非自身、包含点的顶层 client
+// 即返回（不比较面积，也不必查询下面的窗口），兼顾正确性与总预算。
+// X11 root 窗口（--maxdepth 0 识别）不是应用窗口，早于主循环排除，绝不作为
+// 整屏候选返回。
 // Wayland / 无 DISPLAY / 未安装 xdotool 时返回 false，由调用方回退。
 func linuxWindowAtPoint(x, y int) (Rect, string, bool) {
 	if !linuxWindowProbeAvailable() {
@@ -322,6 +325,34 @@ func linuxWindowAtPoint(x, y int) (Rect, string, bool) {
 		ids = parseXWindowIDs(classOut)
 	}
 	if len(ids) == 0 {
+		return Rect{}, "", false
+	}
+	// xdotool search 会先独立检查 root 本身：即使带 --maxdepth 1，输出仍可能把
+	// root 放在真实顶层 client 之前（root 可见、无名字可被 ".*" 匹配、无
+	// _NET_WM_PID）。root 不是应用窗口，若进入候选，在放开 pid==0 后会被当作
+	// 整屏窗口返回——空桌面 / 仅自身覆盖层时本应 false 却返回整屏 root 矩形。
+	// 用 --maxdepth 0（仅匹配 root 自身；root 可见，无需 --onlyvisible）取 root
+	// ID 并在主循环前排除，不查询其 geometry/pid/name。root 查询失败（非超时）
+	// 时保持原逻辑；ctx 到期则按总预算立即返回 false。
+	rootIDs := map[int]bool{}
+	if rootOut, rerr := probe("search", "--maxdepth", "0", "--name", ".*"); rerr == nil {
+		for _, id := range parseXWindowIDs(rootOut) {
+			rootIDs[id] = true
+		}
+	} else if ctx.Err() != nil {
+		return Rect{}, "", false
+	}
+	if len(rootIDs) > 0 {
+		filtered := make([]int, 0, len(ids))
+		for _, id := range ids {
+			if !rootIDs[id] {
+				filtered = append(filtered, id)
+			}
+		}
+		ids = filtered
+	}
+	if len(ids) == 0 {
+		// 只有 root（空桌面）或 root 之外的候选都被排除：不返回 root 整屏。
 		return Rect{}, "", false
 	}
 	selfPID := os.Getpid()

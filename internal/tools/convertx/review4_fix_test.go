@@ -42,6 +42,11 @@ func TestQueryToJSONOutputEstimateMatchesMarshalIndent(t *testing.T) {
 		{Key: `k"<>&` + "\n" + `\😀中文`, Value: `v"<>&` + "\t\n" + `\😀`},
 		{Key: "arr[0]", Value: "x"},
 	}))
+	// \b / \f（2 字节短转义）、其余控制字符（6 字节）、U+2028/U+2029 与非法 UTF-8。
+	cases = append(cases, escape.BuildQuery("", []escape.QueryPair{
+		{Key: "ctrl", Value: "a\b\f\n\r\t\x01\x1f\u2028\u2029z"},
+	}))
+	cases = append(cases, "a=%FF", "a=%C3(", "a=%C3%28", "a=%08%08%0C%0D", "a=%ED%A0%80")
 	for _, q := range cases {
 		out, err := QueryToJSON(q)
 		if err != nil {
@@ -57,6 +62,57 @@ func TestQueryToJSONOutputEstimateMatchesMarshalIndent(t *testing.T) {
 		if est != int64(len(out)) {
 			t.Errorf("output estimate mismatch for %q: estimate=%d actual=%d\n%s", q, est, len(out), out)
 		}
+	}
+}
+
+func TestJSONPrettyStringBytesMatchesEncodingJSON(t *testing.T) {
+	cases := []string{
+		"",
+		"plain",
+		"a\b\f\n\r\t",
+		"\x01\x02\x1f\x7f",
+		`"\<>&`,
+		"\u2028\u2029",
+		"中文😀",
+		string([]byte{0xff}),
+		string([]byte{0xc3, 0x28}),
+		string([]byte{0xed, 0xa0, 0x80}),
+		"pre\xff" + "\b\f" + string([]byte{0xc3}) + "post<&>😀",
+	}
+	for _, s := range cases {
+		encoded, err := json.Marshal(s)
+		if err != nil {
+			t.Fatalf("json.Marshal(%q): %v", s, err)
+		}
+		if got, want := jsonPrettyStringBytes(s), int64(len(encoded)); got != want {
+			t.Errorf("jsonPrettyStringBytes(%q) = %d, actual json.Marshal = %d (%q)", s, got, want, encoded)
+		}
+	}
+	// 1.5M 个 \b：旧实现按 6 字节/个高估为 9MB 而误拒；实际每个 2 字节。
+	const n = 1_500_000
+	if got, want := jsonPrettyStringBytes(strings.Repeat("\b", n)), int64(2*n+2); got != want {
+		t.Fatalf("1.5M backspaces estimate = %d, want %d", got, want)
+	}
+	// 非法 UTF-8 每个字节替换为 U+FFFD（3 字节），不是 6 字节。
+	if got, want := jsonPrettyStringBytes(string([]byte{0xff, 0xfe, 0xc3, 0x28})), int64(2+3+3+3+1); got != want {
+		t.Fatalf("invalid UTF-8 estimate = %d, want %d", got, want)
+	}
+}
+
+func TestQueryToJSONLargeBackspaceValueNotFalseRejected(t *testing.T) {
+	// 4.5MB 输入（1.5M 个 %08）→ 解码为 1.5M 个 \b → JSON 输出 3,000,013B < 8MiB，
+	// 必须成功（旧估算按 6 字节/个会算出 >9MB 并误报 query_too_large）。
+	q := "a=" + strings.Repeat("%08", 1_500_000)
+	start := time.Now()
+	out, err := QueryToJSON(q)
+	if err != nil {
+		t.Fatalf("1.5M backspaces (%d-byte query) should fit output budget: %v", len(q), err)
+	}
+	if len(out) != 3_000_013 {
+		t.Fatalf("1.5M backspaces output = %d bytes, want 3,000,013", len(out))
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("1.5M backspaces query too slow: %v", elapsed)
 	}
 }
 
