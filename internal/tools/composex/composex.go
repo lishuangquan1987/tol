@@ -4,6 +4,7 @@ package composex
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"sort"
 	"strconv"
@@ -63,6 +64,10 @@ func asString(v any) string {
 			return "true"
 		}
 		return "false"
+	case map[string]any, []any, []string:
+		// 映射 / 列表不是标量字符串：返回空串，由调用方按字段错误 / 缺失处理；
+		// 不能把 fmt.Sprint 的 `map[...]` 泄漏到输出命令或错误文案里。
+		return ""
 	default:
 		return fmt.Sprint(x)
 	}
@@ -135,13 +140,13 @@ func argvField(v any) ([]string, error) {
 		for _, it := range x {
 			s, ok := it.(string)
 			if !ok {
-				return nil, fmt.Errorf("expected string elements, got %T", it)
+				return nil, errors.New("list elements must be strings")
 			}
 			out = append(out, s)
 		}
 		return out, nil
 	default:
-		return nil, fmt.Errorf("expected string or list, got %T", v)
+		return nil, errors.New("expected a string or list of strings")
 	}
 }
 
@@ -205,7 +210,7 @@ func portsFromCompose(v any) ([]string, error) {
 		}
 		return []string{s}, nil
 	default:
-		return nil, i18n.E("err.compose.port", fmt.Sprint(x), fmt.Sprintf("unsupported type %T", x))
+		return nil, i18n.E("err.compose.port", safeSummary(x), "expected a string, list, or mapping")
 	}
 }
 
@@ -216,14 +221,14 @@ func portEntryToRun(v any) (string, error) {
 	case map[string]any:
 		return portLongToRun(x)
 	default:
-		return "", i18n.E("err.compose.port", fmt.Sprint(v), fmt.Sprintf("unsupported type %T", v))
+		return "", i18n.E("err.compose.port", safeSummary(v), "expected a string or mapping")
 	}
 }
 
 // portLongToRun 把 Compose 端口长语法转成 docker run -p 的
 // [host_ip:]published:target[/protocol] 形式。
 func portLongToRun(m map[string]any) (string, error) {
-	bad := func(detail string) error { return i18n.E("err.compose.port", fmt.Sprint(m), detail) }
+	bad := func(detail string) error { return i18n.E("err.compose.port", mapSummary(m), detail) }
 	for k, val := range m {
 		switch k {
 		case "target", "published", "protocol", "host_ip", "mode":
@@ -313,7 +318,7 @@ func volumesFromCompose(v any) ([]string, error) {
 		}
 		return []string{s}, nil
 	default:
-		return nil, i18n.E("err.compose.volume", fmt.Sprint(x), fmt.Sprintf("unsupported type %T", x))
+		return nil, i18n.E("err.compose.volume", safeSummary(x), "expected a string, list, or mapping")
 	}
 }
 
@@ -324,7 +329,7 @@ func volumeEntryToRun(v any) (string, error) {
 	case map[string]any:
 		return volumeLongToRun(x)
 	default:
-		return "", i18n.E("err.compose.volume", fmt.Sprint(v), fmt.Sprintf("unsupported type %T", v))
+		return "", i18n.E("err.compose.volume", safeSummary(v), "expected a string or mapping")
 	}
 }
 
@@ -373,7 +378,7 @@ func unsupportedVolumeOptions(m map[string]any, typ string) string {
 // volumeLongToRun 把 Compose 卷长语法转成 docker run -v 短语法：
 // bind / volume → source:target[:ro]；tmpfs / npipe / cluster 等类型明确报错。
 func volumeLongToRun(m map[string]any) (string, error) {
-	bad := func(detail string) error { return i18n.E("err.compose.volume", fmt.Sprint(m), detail) }
+	bad := func(detail string) error { return i18n.E("err.compose.volume", mapSummary(m), detail) }
 	typ := strings.ToLower(strings.TrimSpace(asString(m["type"])))
 	source := asString(m["source"])
 	target := asString(m["target"])
@@ -421,6 +426,43 @@ func volumeLongToRun(m map[string]any) (string, error) {
 // 的 fmt.Sprint 结果静默传给 docker run。
 func fieldError(name, field string, err error) error {
 	return i18n.E("err.compose.field", name, field, err)
+}
+
+// safeSummary 为错误文案生成不含 map[...] / Go 类型名的简短摘要。
+func safeSummary(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case map[string]any:
+		return fmt.Sprintf("mapping(%d fields)", len(x))
+	case []any:
+		return fmt.Sprintf("list(%d items)", len(x))
+	case []string:
+		return fmt.Sprintf("list(%d items)", len(x))
+	default:
+		return asString(v)
+	}
+}
+
+// mapSummary 把配置映射渲染成 {k=v, ...} 摘要（嵌套值不展开），避免 fmt.Sprint(map)
+// 的 `map[...]` 出现在错误文案中。
+func mapSummary(m map[string]any) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		val := m[k]
+		switch val.(type) {
+		case map[string]any, []any, []string:
+			parts = append(parts, k+"=<...>")
+		default:
+			parts = append(parts, k+"="+asString(val))
+		}
+	}
+	return "{" + strings.Join(parts, ", ") + "}"
 }
 
 func isScalarValue(v any) bool {
@@ -580,34 +622,147 @@ func envFilesFromCompose(v any) ([]string, error) {
 	}
 }
 
-// networksFromCompose 解析 Compose 的 networks：字符串、名称列表或映射（网络名 →
-// 配置映射）。单网络由调用方转成 --network；多网络由调用方给出本地化错误。
-func networksFromCompose(v any) ([]string, error) {
+// networkAttachment 是 Compose 单网络挂载配置中可映射到 docker run 的部分：
+// 网络名、aliases → --network-alias、ipv4_address → --ip、ipv6_address → --ip6、
+// link_local_ips → --link-local-ip。
+type networkAttachment struct {
+	name         string
+	aliases      []string
+	ipv4         string
+	ipv6         string
+	linkLocalIPs []string
+}
+
+func isNetworkOptionEmpty(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(x) == ""
+	case []any:
+		return len(x) == 0
+	case map[string]any:
+		return len(x) == 0
+	default:
+		return false
+	}
+}
+
+func networkIPValue(field string, v any) (string, error) {
+	if !isScalarValue(v) {
+		return "", fmt.Errorf("%s must be a string", field)
+	}
+	return strings.TrimSpace(asString(v)), nil
+}
+
+// parseNetworkAttachment 解析 map 形式 networks 的单个网络配置。常见配置项映射为
+// docker run 参数；无法表达的非空未知键明确报错，不再静默丢弃。
+func parseNetworkAttachment(name string, v any) (networkAttachment, error) {
+	att := networkAttachment{name: name}
+	if v == nil {
+		return att, nil
+	}
+	cfg, ok := v.(map[string]any)
+	if !ok {
+		return att, fmt.Errorf("network %q configuration must be a mapping", name)
+	}
+	keys := make([]string, 0, len(cfg))
+	for k := range cfg {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		val := cfg[k]
+		switch k {
+		case "aliases":
+			aliases, err := scalarList(val)
+			if err != nil {
+				return att, fmt.Errorf("invalid aliases for network %q: %v", name, err)
+			}
+			for _, a := range aliases {
+				if a = strings.TrimSpace(a); a != "" {
+					att.aliases = append(att.aliases, a)
+				}
+			}
+		case "ipv4_address":
+			if isNetworkOptionEmpty(val) {
+				continue
+			}
+			s, err := networkIPValue(k, val)
+			if err != nil {
+				return att, fmt.Errorf("network %q: %v", name, err)
+			}
+			ip := net.ParseIP(s)
+			if ip == nil || ip.To4() == nil {
+				return att, fmt.Errorf("invalid ipv4_address %q for network %q", s, name)
+			}
+			att.ipv4 = ip.String()
+		case "ipv6_address":
+			if isNetworkOptionEmpty(val) {
+				continue
+			}
+			s, err := networkIPValue(k, val)
+			if err != nil {
+				return att, fmt.Errorf("network %q: %v", name, err)
+			}
+			ip := net.ParseIP(s)
+			if ip == nil || ip.To4() != nil {
+				return att, fmt.Errorf("invalid ipv6_address %q for network %q", s, name)
+			}
+			att.ipv6 = ip.String()
+		case "link_local_ips":
+			ips, err := scalarList(val)
+			if err != nil {
+				return att, fmt.Errorf("invalid link_local_ips for network %q: %v", name, err)
+			}
+			for _, s := range ips {
+				if s = strings.TrimSpace(s); s == "" {
+					continue
+				}
+				ip := net.ParseIP(s)
+				if ip == nil {
+					return att, fmt.Errorf("invalid link_local_ip %q for network %q", s, name)
+				}
+				att.linkLocalIPs = append(att.linkLocalIPs, ip.String())
+			}
+		default:
+			if !isNetworkOptionEmpty(val) {
+				return att, fmt.Errorf("unsupported network option %q for network %q", k, name)
+			}
+		}
+	}
+	return att, nil
+}
+
+// networkAttachmentsFromCompose 解析 Compose 的 networks：字符串、名称列表或映射
+// （网络名 → 配置映射）。单网络由调用方转成 --network + alias / 静态 IP 参数；
+// 多网络由调用方给出本地化错误。
+func networkAttachmentsFromCompose(v any) ([]networkAttachment, error) {
 	switch x := v.(type) {
 	case nil:
 		return nil, nil
 	case string:
 		if s := strings.TrimSpace(x); s != "" {
-			return []string{s}, nil
+			return []networkAttachment{{name: s}}, nil
 		}
 		return nil, nil
 	case []string:
-		out := make([]string, 0, len(x))
+		out := make([]networkAttachment, 0, len(x))
 		for _, s := range x {
 			if s = strings.TrimSpace(s); s != "" {
-				out = append(out, s)
+				out = append(out, networkAttachment{name: s})
 			}
 		}
 		return out, nil
 	case []any:
-		out := make([]string, 0, len(x))
+		out := make([]networkAttachment, 0, len(x))
 		for _, it := range x {
 			s, ok := it.(string)
 			if !ok {
 				return nil, errors.New("network list entries must be names")
 			}
 			if s = strings.TrimSpace(s); s != "" {
-				out = append(out, s)
+				out = append(out, networkAttachment{name: s})
 			}
 		}
 		return out, nil
@@ -617,22 +772,34 @@ func networksFromCompose(v any) ([]string, error) {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		out := make([]string, 0, len(keys))
+		out := make([]networkAttachment, 0, len(keys))
 		for _, k := range keys {
 			if strings.TrimSpace(k) == "" {
 				return nil, errors.New("empty network name")
 			}
-			if val := x[k]; val != nil {
-				if _, ok := val.(map[string]any); !ok {
-					return nil, fmt.Errorf("network %q configuration must be a mapping", k)
-				}
+			att, err := parseNetworkAttachment(k, x[k])
+			if err != nil {
+				return nil, err
 			}
-			out = append(out, k)
+			out = append(out, att)
 		}
 		return out, nil
 	default:
 		return nil, errors.New("expected a network name, list, or mapping")
 	}
+}
+
+// networksFromCompose 保留旧签名（仅返回网络名），供兼容调用。
+func networksFromCompose(v any) ([]string, error) {
+	atts, err := networkAttachmentsFromCompose(v)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(atts))
+	for _, a := range atts {
+		names = append(names, a.name)
+	}
+	return names, nil
 }
 
 // extraHostsFromCompose 同时支持列表（host:ip）与映射（host: ip）两种写法。
@@ -663,8 +830,13 @@ func extraHostsFromCompose(v any) ([]string, error) {
 	return scalarList(v)
 }
 
+// maxStopTimeoutSeconds 是 time.Duration 能表示的最大整秒数（约 292 年），
+// 也是 stop_grace_period 可回环到 time.ParseDuration 的上限。
+const maxStopTimeoutSeconds = int64(math.MaxInt64) / int64(time.Second)
+
 // stopTimeoutSeconds 把 Compose 的 stop_grace_period（Go duration 字符串，如 30s /
-// 1m30s，或整数秒）转成 docker run --stop-timeout 需要的整数秒。
+// 1m30s，或整数秒）转成 docker run --stop-timeout 需要的整数秒；负数与超出
+// time.Duration 可表示范围的秒数返回错误（避免正反向回环丢失 / 溢出）。
 func stopTimeoutSeconds(v string) (int64, error) {
 	s := strings.TrimSpace(v)
 	if s == "" {
@@ -673,6 +845,9 @@ func stopTimeoutSeconds(v string) (int64, error) {
 	if secs, err := strconv.ParseInt(s, 10, 64); err == nil {
 		if secs < 0 {
 			return 0, fmt.Errorf("negative duration %q", v)
+		}
+		if secs > maxStopTimeoutSeconds {
+			return 0, fmt.Errorf("duration %q exceeds the maximum of %d seconds", v, maxStopTimeoutSeconds)
 		}
 		return secs, nil
 	}
@@ -771,6 +946,21 @@ func ComposeToRun(src string) (string, error) {
 		if !ok {
 			return "", i18n.E("err.compose.service", name)
 		}
+		// scalarField 取出标量字符串字段；map / 列表等非标量值不再经 asString 的
+		// fmt.Sprint 变成 `map[...]`，而是返回本地化字段错误。
+		scalarField := func(field string) (string, error) {
+			raw, exists := svcRaw[field]
+			if !exists || raw == nil {
+				return "", nil
+			}
+			if !isScalarValue(raw) {
+				return "", fieldError(name, field, errors.New("expected a scalar value"))
+			}
+			return asString(raw), nil
+		}
+		if rawImage, exists := svcRaw["image"]; exists && rawImage != nil && !isScalarValue(rawImage) {
+			return "", fieldError(name, "image", errors.New("expected a string"))
+		}
 		image := asString(svcRaw["image"])
 		if image == "" {
 			return "", i18n.E("err.compose.image", name)
@@ -786,40 +976,87 @@ func ComposeToRun(src string) (string, error) {
 				add(flag, v)
 			}
 		}
-		containerName := asString(svcRaw["container_name"])
+		containerName, err := scalarField("container_name")
+		if err != nil {
+			return "", err
+		}
 		if containerName == "" {
 			containerName = name
 		}
 		add("--name", containerName)
-		add("--hostname", asString(svcRaw["hostname"]))
-		add("-u", asString(svcRaw["user"]))
-		add("-w", asString(svcRaw["working_dir"]))
-		add("--restart", asString(svcRaw["restart"]))
+		hostname, err := scalarField("hostname")
+		if err != nil {
+			return "", err
+		}
+		add("--hostname", hostname)
+		user, err := scalarField("user")
+		if err != nil {
+			return "", err
+		}
+		add("-u", user)
+		workingDir, err := scalarField("working_dir")
+		if err != nil {
+			return "", err
+		}
+		add("-w", workingDir)
+		restart, err := scalarField("restart")
+		if err != nil {
+			return "", err
+		}
+		add("--restart", restart)
 		if raw, ok := svcRaw["stop_grace_period"]; ok && raw != nil {
+			if !isScalarValue(raw) {
+				return "", fieldError(name, "stop_grace_period", errors.New("expected a duration string or integer seconds"))
+			}
 			secs, err := stopTimeoutSeconds(asString(raw))
 			if err != nil {
 				return "", fieldError(name, "stop_grace_period", err)
 			}
 			add("--stop-timeout", strconv.FormatInt(secs, 10))
 		}
-		add("-m", asString(svcRaw["mem_limit"]))
-		add("--cpus", asString(svcRaw["cpus"]))
-		netMode := asString(svcRaw["network_mode"])
+		memLimit, err := scalarField("mem_limit")
+		if err != nil {
+			return "", err
+		}
+		add("-m", memLimit)
+		cpus, err := scalarField("cpus")
+		if err != nil {
+			return "", err
+		}
+		add("--cpus", cpus)
+		netModeField, err := scalarField("network_mode")
+		if err != nil {
+			return "", err
+		}
+		netMode := netModeField
+		var netAttach *networkAttachment
 		if netMode == "" && svcRaw["networks"] != nil {
-			nets, err := networksFromCompose(svcRaw["networks"])
+			atts, err := networkAttachmentsFromCompose(svcRaw["networks"])
 			if err != nil {
 				return "", fieldError(name, "networks", err)
 			}
-			if len(nets) > 1 {
+			if len(atts) > 1 {
 				// docker run 一次只能指定一个 --network，无法表达多网络；明确报错，
 				// 不能只取第一个网络或输出 map[...]。
-				return "", i18n.E("err.compose.networks_multi", name, strings.Join(nets, ", "))
+				names := make([]string, 0, len(atts))
+				for _, a := range atts {
+					names = append(names, a.name)
+				}
+				return "", i18n.E("err.compose.networks_multi", name, strings.Join(names, ", "))
 			}
-			if len(nets) == 1 {
-				netMode = nets[0]
+			if len(atts) == 1 {
+				netMode = atts[0].name
+				netAttach = &atts[0]
 			}
 		}
 		add("--network", netMode)
+		if netAttach != nil {
+			// 单网络 map 常见配置映射：aliases / 静态 IPv4 / IPv6 / link-local IP。
+			addMany("--network-alias", netAttach.aliases)
+			add("--ip", netAttach.ipv4)
+			add("--ip6", netAttach.ipv6)
+			addMany("--link-local-ip", netAttach.linkLocalIPs)
+		}
 		ports, err := portsFromCompose(svcRaw["ports"])
 		if err != nil {
 			return "", err
@@ -1438,11 +1675,14 @@ func RunToCompose(src string) (string, error) {
 				if err != nil {
 					return "", err
 				}
-				if _, convErr := strconv.ParseInt(v, 10, 64); convErr != nil {
+				secs, convErr := strconv.ParseInt(v, 10, 64)
+				// 非负且不超过 time.Duration 可表示的最大整秒数：否则负数会产出
+				// 无法回环的 stop_grace_period，超大数会令反向 ParseDuration 溢出。
+				if convErr != nil || secs < 0 || secs > maxStopTimeoutSeconds {
 					return "", i18n.E("err.compose.value", flag, v)
 				}
 				// Compose 用 stop_grace_period（时长字符串）而不是 stop_timeout。
-				svc.Extra["stop_grace_period"] = v + "s"
+				svc.Extra["stop_grace_period"] = strconv.FormatInt(secs, 10) + "s"
 			case "--platform", "--mac-address", "--pull", "--shm-size", "--stop-signal", "--ipc", "--pid":
 				v, err := val()
 				if err != nil {

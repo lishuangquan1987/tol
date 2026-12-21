@@ -305,6 +305,7 @@ type App struct {
 	ghQueryText      string            // 当前搜索关键字（翻页复用）
 	ghHasMore        bool              // 上一页结果满页说明可能还有下一页
 	ghSearchGen      int               // 搜索代次：新查询 / 清空后丢弃过期响应
+	ghTreeGen        int               // 全局结果树代次：新搜索 / 翻页替换树时递增，丢弃旧树的 Releases 回调
 	ghDownloads      map[string]string // 下载状态，键 repoIdx/tag/assetName → running:<pct> / done:<path> / failed
 	ghRelOpen        map[string]bool   // release 折叠展开状态，键 ni/ri
 	ghDlRev          *mgo.Signal[int]
@@ -469,6 +470,8 @@ type App struct {
 	barcodeOut        *mgo.Signal[string]
 	barcodeErr        *mgo.Signal[string]
 	barcodeErrRaw     error // 仅 UI 线程读写，语言切换后据此重译条码错误（含 PNG 预算失败）
+	barcodeGenErrRaw  error // 生成期错误（空输入 / SVG / PNG 预算或编码），优先于旧保存错误展示
+	barcodeSaveErrRaw error // 保存动作错误（SaveFile 失败）；保存成功 / 取消 / 重新生成后清除
 	barcodeMeta       *mgo.Signal[string]
 	barcodeAutoPaused *mgo.Signal[bool]
 	barcodePNG        []byte

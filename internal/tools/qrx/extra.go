@@ -511,14 +511,23 @@ func batchLines(contents []string) ([]string, error) {
 // 空行跳过，最多 500 条。Logo 只校验 / 解码一次，并按目标尺寸缓存预缩放结果，
 // 供每张二维码复用（不会每行重复解码同一个 Logo）。
 func BatchZIP(contents []string, level string, size int, logo []byte) ([]byte, error) {
-	return batchZIPWithLogo(contents, logo, func(content string, ls *logoSource) ([]byte, error) {
+	lines, err := batchLines(contents)
+	if err != nil {
+		return nil, err
+	}
+	return batchZIPLines(lines, logo, func(content string, ls *logoSource) ([]byte, error) {
 		return encodePNGWithLogo(content, level, size, ls, color.RGBA{0, 0, 0, 255}, color.RGBA{255, 255, 255, 255})
 	})
 }
 
 // BatchZIPStyled 与 BatchZIP 相同，但逐张使用指定的前景 / 背景色，保证批量导出
-// 与页面实时预览的配色一致。颜色在批量开始前校验一次，Logo 同样只解码一次。
+// 与页面实时预览的配色一致。错误优先级与旧实现一致：先校验批量行（空 / 超 500 /
+// 非法 UTF-8），再校验颜色，最后才解码 Logo；合法行 + 非法颜色仍报 err.qr.color。
 func BatchZIPStyled(contents []string, level string, size int, logo []byte, dark, light string) ([]byte, error) {
+	lines, err := batchLines(contents)
+	if err != nil {
+		return nil, err
+	}
 	d, ok := hexToRGBA(dark)
 	if !ok {
 		return nil, i18n.E("err.qr.color", dark)
@@ -527,19 +536,25 @@ func BatchZIPStyled(contents []string, level string, size int, logo []byte, dark
 	if !ok {
 		return nil, i18n.E("err.qr.color", light)
 	}
-	return batchZIPWithLogo(contents, logo, func(content string, ls *logoSource) ([]byte, error) {
+	return batchZIPLines(lines, logo, func(content string, ls *logoSource) ([]byte, error) {
 		return encodePNGWithLogo(content, level, size, ls, d, l)
 	})
 }
 
-// batchZIPWithLogo 是批量导出的共享实现：输入行与 Logo 各只处理一次，每行复用
-// 同一个 logoSource 及其按目标半径缓存的预缩放采样。
+// batchZIPWithLogo 保留旧签名（先校验批量行），供兼容调用。
 func batchZIPWithLogo(contents []string, logo []byte, encode func(string, *logoSource) ([]byte, error)) ([]byte, error) {
 	lines, err := batchLines(contents)
 	if err != nil {
 		return nil, err
 	}
+	return batchZIPLines(lines, logo, encode)
+}
+
+// batchZIPLines 用已校验的批量行生成 ZIP：Logo 只解码一次，每行复用同一个
+// logoSource 及其按目标半径缓存的预缩放采样。
+func batchZIPLines(lines []string, logo []byte, encode func(string, *logoSource) ([]byte, error)) ([]byte, error) {
 	var ls *logoSource
+	var err error
 	if len(logo) > 0 {
 		ls, err = newLogoSource(logo)
 		if err != nil {

@@ -330,6 +330,8 @@ func Encode(steps []Step) string {
 }
 
 // Validate 校验步骤列表是否满足操作 ID、步骤数与参数长度限制。
+// Arg 长度上限只对确实使用 Arg 的操作（目前是 json_jq / NeedsArg）生效；
+// 其它操作即使带有隐藏的超长 Arg 也被忽略，不因未使用字段拒绝。
 func Validate(steps []Step) error {
 	if len(steps) == 0 {
 		return i18n.E("err.recipe.share")
@@ -341,7 +343,7 @@ func Validate(steps []Step) error {
 		if !IsOp(st.Op) {
 			return i18n.E("err.recipe.op", st.Op)
 		}
-		if len(st.Arg) > MaxStepArgBytes {
+		if NeedsArg(st.Op) && len(st.Arg) > MaxStepArgBytes {
 			return i18n.E("err.recipe.arg_too_long", MaxStepArgBytes)
 		}
 	}

@@ -25,7 +25,7 @@ services:
 	if strings.Contains(out, "map[") {
 		t.Fatalf("map networks leaked as map[...]:\n%s", out)
 	}
-	if !strings.Contains(out, "--network frontend") || !strings.Contains(out, "nginx:alpine") {
+	if !strings.Contains(out, "--network frontend") || !strings.Contains(out, "--network-alias web") || !strings.Contains(out, "nginx:alpine") {
 		t.Fatalf("map network output:\n%s", out)
 	}
 

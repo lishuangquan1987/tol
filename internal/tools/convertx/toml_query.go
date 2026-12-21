@@ -263,6 +263,12 @@ type queryNode struct {
 // 的切片导致 OOM；a[0]..a[100000] 仍可正常解析（结果含 100001 个槽位）。
 const maxQueryArrayIndex = 100_000
 
+// maxQueryArraySlots 是整棵 query 树累计数组槽位上限（各数组节点 maxIdx+1 之和）：
+// 单个 a[100000] 占 100001 槽位仍合法；两个 100000 级大下标组合（≥200004 槽位）
+// 起即超出预算，20 组稀疏二维大下标（a[0..19][100000]，约 200 万槽位 / 数十 MB
+// 输出）在 value()/分配前统一预检拒绝。
+const maxQueryArraySlots = 200_000
+
 func (n *queryNode) childMapKey(k string) *queryNode {
 	if n.m == nil {
 		n.m = map[string]*queryNode{}
@@ -292,17 +298,36 @@ type queryToken struct {
 	bracketed bool
 }
 
-// queryIndexToken 报告一个 token 是否表示数组下标：只有来自方括号的 token 才
-// 参与数组判定（顶层 base 键即使全是数字也保持对象键，如 0=x → {"0":"x"}）。
-func queryIndexToken(tok queryToken) (int, bool) {
-	if !tok.bracketed {
-		return 0, false
+// queryIndexToken 报告一个 token 是否表示数组下标：
+//   - 只有来自方括号的 token 才参与数组判定（顶层 base 键即使全是数字也保持
+//     对象键，如 0=x → {"0":"x"}）；
+//   - 方括号内为空或含非 ASCII 数字字符（如 abc、-1、1a、+1）时保持对象键；
+//   - 纯 ASCII 数字（允许任意前导零）为数组下标；解析溢出或超过
+//     maxQueryArrayIndex 一律返回 err.convert.query_index（参数保留原始下标文本，
+//     因此在 wasm32 上 3000000000 或任意超长数字都不会溢出成对象键）。
+func queryIndexToken(tok queryToken) (int, bool, error) {
+	if !tok.bracketed || tok.key == "" {
+		return 0, false, nil
 	}
-	idx, err := strconv.Atoi(tok.key)
-	if err != nil || idx < 0 {
-		return 0, false
+	for i := 0; i < len(tok.key); i++ {
+		if tok.key[i] < '0' || tok.key[i] > '9' {
+			return 0, false, nil
+		}
 	}
-	return idx, true
+	digits := strings.TrimLeft(tok.key, "0")
+	if digits == "" {
+		return 0, true, nil
+	}
+	// 先比较有效位数再解析：超长数字 / 32 位 int 平台上的 3000000000 都不会
+	// 因 Atoi 溢出而退化成对象键。
+	if len(digits) > len(strconv.Itoa(maxQueryArrayIndex)) {
+		return 0, true, i18n.E("err.convert.query_index", tok.key, maxQueryArrayIndex)
+	}
+	idx, err := strconv.Atoi(digits)
+	if err != nil || idx > maxQueryArrayIndex {
+		return 0, true, i18n.E("err.convert.query_index", tok.key, maxQueryArrayIndex)
+	}
+	return idx, true, nil
 }
 
 // set 把一对 query 键值写入节点树。同一节点混用对象键、数组下标或标量值会
@@ -328,10 +353,9 @@ func (n *queryNode) set(tokens []queryToken, val, path string) error {
 	rest := tokens[1:]
 	// 数值下标作用于任意深度（包括最后一个 token）：a[0]=x 必须生成 {"a":["x"]}，
 	// a[0][b]=x 生成 {"a":[{"b":"x"}]}，而 a[b]=x 仍是对象键。
-	if idx, ok := queryIndexToken(tok); ok {
-		if idx > maxQueryArrayIndex {
-			return i18n.E("err.convert.query_index", idx, maxQueryArrayIndex)
-		}
+	if idx, isIndex, err := queryIndexToken(tok); err != nil {
+		return err
+	} else if isIndex {
 		if len(n.m) > 0 || n.isSet || len(n.list) > 0 {
 			return i18n.E("err.convert.query_mixed", path)
 		}
@@ -349,6 +373,43 @@ func (n *queryNode) set(tokens []queryToken, val, path string) error {
 		}
 	}
 	return n.childMapKey(tok.key).set(rest, val, nextPath)
+}
+
+// queryArraySlots 递归统计 value() 将分配的数组槽位总数（每个数组节点
+// maxIdx+1 之和）；只读遍历、不分配大切片。超过 limit 时立即返回 false。
+func (n *queryNode) queryArraySlots(limit int) (int, bool) {
+	total := 0
+	var walk func(*queryNode) bool
+	walk = func(node *queryNode) bool {
+		if len(node.a) > 0 {
+			maxIdx := 0
+			for i := range node.a {
+				if i > maxIdx {
+					maxIdx = i
+				}
+			}
+			slots := maxIdx + 1
+			if slots > limit-total {
+				return false
+			}
+			total += slots
+			for _, c := range node.a {
+				if !walk(c) {
+					return false
+				}
+			}
+		}
+		for _, c := range node.m {
+			if !walk(c) {
+				return false
+			}
+		}
+		return true
+	}
+	if !walk(n) {
+		return 0, false
+	}
+	return total, true
 }
 
 func (n *queryNode) value() any {
@@ -425,6 +486,11 @@ func QueryToJSON(src string) (string, error) {
 		if err := root.set(splitQueryKeyTokens(p.Key), p.Value, ""); err != nil {
 			return "", err
 		}
+	}
+	// 在 value() / json.MarshalIndent 分配任何数组切片之前，先对整棵树累计数组
+	// 槽位做预算预检；多个稀疏大下标的组合在分配前快速返回本地化错误。
+	if _, ok := root.queryArraySlots(maxQueryArraySlots); !ok {
+		return "", i18n.E("err.convert.query_slots", maxQueryArraySlots)
 	}
 	v := root.value()
 	out, err := json.MarshalIndent(v, "", "  ")

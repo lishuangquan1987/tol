@@ -77,6 +77,7 @@ func (a *App) runGhSearch() {
 	query := strings.TrimSpace(a.ghQuery.Peek())
 	if query == "" {
 		a.ghSearchGen++
+		a.ghTreeGen++
 		a.cancelGhDownload()
 		a.ghQueryText = ""
 		a.ghPage = 0
@@ -96,6 +97,7 @@ func (a *App) runGhSearch() {
 	}
 	a.cancelGhDownload()
 	a.ghQueryText = query
+	a.ghTreeGen++ // 旧树即将被替换：旧树的 Releases / 错误回调全部失效
 	a.ghPage = 0
 	a.ghHasMore = false
 	a.ghTree = nil
@@ -116,6 +118,9 @@ func (a *App) runGhSearchPage(page int) {
 	// 新请求取消旧请求的界面写入权；慢响应不能覆盖新关键字 / 新页码的结果。
 	a.ghSearchGen++
 	gen := a.ghSearchGen
+	// 每次拉取都会先清空当前树，旧树节点的在途 Releases 响应（含错误）必须失效：
+	// 仅靠节点 RefreshGen 不够——新树的同下标节点重新展开时 RefreshGen 也会从 1 开始。
+	a.ghTreeGen++
 	a.ghBrowseErr.Set("")
 	a.ghBrowseErrR = nil
 	a.setGhBrowseMsg("gh.searching")
@@ -207,6 +212,7 @@ func (a *App) ghToggleRepo(ni int, refresh bool) {
 	node.ErrRaw = nil
 	node.RefreshGen++
 	gen := node.RefreshGen
+	treeGen := a.ghTreeGen
 	full := node.Repo.FullName
 	a.ghTreeRev.Set(a.ghTreeRev.Peek() + 1)
 	url := ghx.ReleasesAPIURL(full)
@@ -214,8 +220,8 @@ func (a *App) ghToggleRepo(ni int, refresh bool) {
 		body, err := ghReleasesAPI(url)
 		if err != nil {
 			a.postUI(func() {
-				if ni >= len(a.ghTree) || a.ghTree[ni].RefreshGen != gen {
-					return // 节点已刷新过：丢弃过期响应
+				if !a.ghNodeFetchCurrent(treeGen, ni, gen, full) {
+					return // 树已替换 / 节点已刷新或不再是同一仓库：丢弃过期响应
 				}
 				n := &a.ghTree[ni]
 				n.Loading = false
@@ -228,7 +234,7 @@ func (a *App) ghToggleRepo(ni int, refresh bool) {
 		rels, perr := ghx.ParseReleases(body)
 		if perr != nil {
 			a.postUI(func() {
-				if ni >= len(a.ghTree) || a.ghTree[ni].RefreshGen != gen {
+				if !a.ghNodeFetchCurrent(treeGen, ni, gen, full) {
 					return
 				}
 				n := &a.ghTree[ni]
@@ -240,7 +246,7 @@ func (a *App) ghToggleRepo(ni int, refresh bool) {
 			return
 		}
 		a.postUI(func() {
-			if ni >= len(a.ghTree) || a.ghTree[ni].RefreshGen != gen {
+			if !a.ghNodeFetchCurrent(treeGen, ni, gen, full) {
 				return
 			}
 			n := &a.ghTree[ni]
@@ -249,6 +255,17 @@ func (a *App) ghToggleRepo(ni int, refresh bool) {
 			a.ghTreeRev.Set(a.ghTreeRev.Peek() + 1)
 		})
 	}()
+}
+
+// ghNodeFetchCurrent 报告一次 Releases 抓取回调是否仍属于当前搜索结果树与同一节点：
+// 全局树代次（新搜索 / 翻页替换树时递增）+ 页内下标 + 节点 RefreshGen + 仓库全名
+// 四重校验，避免旧搜索的慢响应覆盖新搜索同下标节点或把旧错误写到新节点上。
+func (a *App) ghNodeFetchCurrent(treeGen, ni, refreshGen int, fullName string) bool {
+	if treeGen != a.ghTreeGen || ni < 0 || ni >= len(a.ghTree) {
+		return false
+	}
+	n := &a.ghTree[ni]
+	return n.RefreshGen == refreshGen && n.Repo.FullName == fullName
 }
 
 // ghToggleRelease 展开 / 折叠某仓库的某个 release（纯内存切换，无需请求）。

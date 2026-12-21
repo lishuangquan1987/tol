@@ -659,3 +659,138 @@ func TestGhAPIGetOneResponseSizeLimit(t *testing.T) {
 		t.Fatalf("too-large error localization: zh=%q want=%q en=%q want=%q", zh, wantZh, en, wantEn)
 	}
 }
+
+func runGhQueuedCallbacksUntil(t *testing.T, callbacks <-chan func(), what string, cond func() bool) {
+	t.Helper()
+	deadline := time.After(4 * time.Second)
+	for !cond() {
+		select {
+		case cb := <-callbacks:
+			cb()
+		case <-deadline:
+			t.Fatalf("%s: condition not reached within 4s", what)
+		}
+	}
+}
+
+// TestGhStaleReleasesAcrossNewSearchDoNotOverwrite 覆盖 Round 3 Important：
+// 搜索 A → 展开 A 节点 0（慢 Releases 请求，RefreshGen=1）→ 新搜索 B → 展开 B 节点 0
+// （RefreshGen 同样为 1）→ B 响应先回、A 响应晚到。旧树响应（成功或错误）必须被全局
+// 树代次丢弃，不能覆盖 B 节点 Releases，也不能把旧错误写到 B 节点。
+func TestGhStaleReleasesAcrossNewSearchDoNotOverwrite(t *testing.T) {
+	cases := []struct {
+		name     string
+		lateBody []byte
+		lateErr  error
+	}{
+		{
+			name:     "late-success",
+			lateBody: []byte(`[{"tag_name":"A-v1","name":"A release","assets":[{"name":"a.zip","size":1,"browser_download_url":"https://github.com/repoA-0/repo/releases/download/A-v1/a.zip"}]}]`),
+		},
+		{
+			name:    "late-error",
+			lateErr: i18n.E("err.ghx.api_rate"),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setupTempGhAppData(t)
+			oldHook := postUIHook
+			callbacks := make(chan func(), 32)
+			postUIHook = func(fn func()) { callbacks <- fn }
+			origSearch, origReleases := ghSearchAPI, ghReleasesAPI
+			defer func() {
+				postUIHook = oldHook
+				ghSearchAPI = origSearch
+				ghReleasesAPI = origReleases
+			}()
+
+			ghSearchAPI = func(url string) ([]byte, error) {
+				switch {
+				case strings.Contains(url, "q=repoA"):
+					return ghSearchBody("repoA", 1), nil
+				case strings.Contains(url, "q=repoB"):
+					return ghSearchBody("repoB", 1), nil
+				default:
+					return []byte(`{"items":[]}`), nil
+				}
+			}
+			startedA := make(chan struct{}, 1)
+			startedB := make(chan struct{}, 1)
+			releaseA := make(chan struct{})
+			releaseB := make(chan struct{})
+			ghReleasesAPI = func(url string) ([]byte, error) {
+				switch {
+				case strings.Contains(url, "repoA-0/repo"):
+					startedA <- struct{}{}
+					<-releaseA
+					return tc.lateBody, tc.lateErr
+				case strings.Contains(url, "repoB-0/repo"):
+					startedB <- struct{}{}
+					<-releaseB
+					return []byte(`[{"tag_name":"B-v1","name":"B release","assets":[{"name":"b.zip","size":2,"browser_download_url":"https://github.com/repoB-0/repo/releases/download/B-v1/b.zip"}]}]`), nil
+				}
+				return nil, errors.New("unexpected releases url: " + url)
+			}
+
+			a := newGhTestApp()
+			// 搜索 A 并展开 A 节点 0：慢请求挂起，RefreshGen=1。
+			a.ghQuery.Set("repoA")
+			a.runGhSearch()
+			runGhQueuedCallbacksUntil(t, callbacks, "search A loaded", func() bool {
+				return len(a.ghTree) == 1 && a.ghQueryText == "repoA" &&
+					a.ghTree[0].Repo.FullName == "repoA-0/repo" && a.ghBrowseMsg.Peek() == ""
+			})
+			a.ghToggleRepo(0, false)
+			waitFixSignal(t, startedA, "A releases request start")
+			if a.ghTree[0].RefreshGen != 1 || !a.ghTree[0].Loading {
+				t.Fatalf("A node setup: refreshGen=%d loading=%v", a.ghTree[0].RefreshGen, a.ghTree[0].Loading)
+			}
+
+			// 新搜索 B 替换树并展开 B 节点 0：RefreshGen 同样从 1 开始（仅靠节点代次不够）。
+			a.ghQuery.Set("repoB")
+			a.runGhSearch()
+			runGhQueuedCallbacksUntil(t, callbacks, "search B loaded", func() bool {
+				return len(a.ghTree) == 1 && a.ghQueryText == "repoB" &&
+					a.ghTree[0].Repo.FullName == "repoB-0/repo" && a.ghBrowseMsg.Peek() == ""
+			})
+			a.ghToggleRepo(0, false)
+			waitFixSignal(t, startedB, "B releases request start")
+			if a.ghTree[0].RefreshGen != 1 || !a.ghTree[0].Loading {
+				t.Fatalf("B node setup: refreshGen=%d loading=%v", a.ghTree[0].RefreshGen, a.ghTree[0].Loading)
+			}
+
+			// B 响应先回：B 节点拿到 B releases。
+			close(releaseB)
+			runGhQueuedCallbacksUntil(t, callbacks, "B releases applied", func() bool {
+				return len(a.ghTree) == 1 && !a.ghTree[0].Loading && a.ghTree[0].Releases != nil
+			})
+			if got := a.ghTree[0].Releases; len(got) != 1 || got[0].TagName != "B-v1" || got[0].Assets[0].Name != "b.zip" {
+				t.Fatalf("B releases setup: %+v", got)
+			}
+
+			// A 的慢响应后到：必须被全局树代次丢弃。
+			close(releaseA)
+			select {
+			case cb := <-callbacks:
+				cb()
+			case <-time.After(4 * time.Second):
+				t.Fatal("stale A releases callback did not arrive within 4s")
+			}
+
+			n := a.ghTree[0]
+			if n.Repo.FullName != "repoB-0/repo" || n.Loading {
+				t.Fatalf("B node identity/loading changed by stale response: repo=%q loading=%v", n.Repo.FullName, n.Loading)
+			}
+			if len(n.Releases) != 1 || n.Releases[0].TagName != "B-v1" || n.Releases[0].Assets[0].Name != "b.zip" {
+				t.Fatalf("stale A releases overwrote B node: %+v", n.Releases)
+			}
+			if n.Err != "" || n.ErrRaw != nil {
+				t.Fatalf("stale A response leaked error onto B node: err=%q raw=%v", n.Err, n.ErrRaw)
+			}
+			if a.ghBrowseErr.Peek() != "" || a.ghBrowseErrR != nil {
+				t.Fatalf("stale A response leaked browse error: err=%q raw=%v", a.ghBrowseErr.Peek(), a.ghBrowseErrR)
+			}
+		})
+	}
+}

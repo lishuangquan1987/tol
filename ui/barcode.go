@@ -18,14 +18,41 @@ const (
 	barcodeAutoMaxBytes = 256 << 10
 )
 
-// setBarcodeErr 保存条码错误的原始值并按当前语言渲染；传 nil 清空。
-func (a *App) setBarcodeErr(err error) {
+// barcodeSaveFile 是保存条码文件（SVG / PNG）的入口；默认走 platform.SaveFile，
+// 测试可替换为桩以覆盖保存成功 / 取消 / 失败路径。
+var barcodeSaveFile = platform.SaveFile
+
+// syncBarcodeErr 按当前语言把当前生效的条码错误渲染到 barcodeErr：保存动作错误优先
+// （如保存对话框 / 写文件失败），其次生成期错误（空输入 / SVG / PNG 预算等）；
+// 两者皆无则清空。barcodeErrRaw 始终保存当前生效错误的原始值，供切语言重译。
+func (a *App) syncBarcodeErr() {
+	err := a.barcodeSaveErrRaw
+	if err == nil {
+		err = a.barcodeGenErrRaw
+	}
 	a.barcodeErrRaw = err
 	if err == nil {
 		a.barcodeErr.Set("")
 		return
 	}
 	a.barcodeErr.Set(a.errText(err))
+}
+
+// setBarcodeGenErr 记录 / 清除生成期错误。新生成开始、输入变化或清空时，上一次的
+// 保存动作错误也一并作废（对应旧结果 / 旧保存尝试）。
+func (a *App) setBarcodeGenErr(err error) {
+	a.barcodeGenErrRaw = err
+	if err == nil {
+		a.barcodeSaveErrRaw = nil
+	}
+	a.syncBarcodeErr()
+}
+
+// setBarcodeSaveErr 记录 / 清除保存动作错误，不影响仍成立的生成期错误：例如 PNG
+// 超过 8MP 预算时保存 SVG 成功或取消，预算告警（及 raw 错误）必须继续保留。
+func (a *App) setBarcodeSaveErr(err error) {
+	a.barcodeSaveErrRaw = err
+	a.syncBarcodeErr()
 }
 
 // refreshBarcodeTexts 在语言切换后只重译条码错误与元信息，不重新生成 SVG / PNG：
@@ -224,7 +251,7 @@ func (a *App) scheduleBarcode() {
 	seq := a.barcodeAutoGen
 	if len(a.barcodeIn.Peek()) > barcodeAutoMaxBytes {
 		a.barcodeOut.Set("")
-		a.setBarcodeErr(nil)
+		a.setBarcodeGenErr(nil)
 		a.barcodeMeta.Set("")
 		a.barcodeMsg.Set("")
 		a.barcodePNG = nil
@@ -236,7 +263,7 @@ func (a *App) scheduleBarcode() {
 	// 参数 / 内容已变：先让旧结果失效，避免 180 ms 防抖期间保存导出旧条码。
 	// SVG / PNG 保存入口在为空时会同步按当前输入重新生成。
 	a.barcodeOut.Set("")
-	a.setBarcodeErr(nil)
+	a.setBarcodeGenErr(nil)
 	a.barcodeMsg.Set("")
 	a.barcodeMeta.Set("")
 	a.barcodePNG = nil
@@ -247,7 +274,7 @@ func (a *App) scheduleBarcode() {
 		}
 		if strings.TrimSpace(a.barcodeIn.Peek()) == "" {
 			a.barcodeOut.Set("")
-			a.setBarcodeErr(nil)
+			a.setBarcodeGenErr(nil)
 			a.barcodeMeta.Set("")
 			a.barcodeMsg.Set("")
 			a.barcodePNG = nil
@@ -264,7 +291,7 @@ func (a *App) scheduleBarcode() {
 }
 
 func (a *App) renderBarcode(record bool) {
-	a.setBarcodeErr(nil)
+	a.setBarcodeGenErr(nil)
 	a.barcodeMsg.Set("")
 	content := a.barcodeIn.Peek()
 	clear := func() {
@@ -276,7 +303,7 @@ func (a *App) renderBarcode(record bool) {
 	if strings.TrimSpace(content) == "" {
 		clear()
 		if record {
-			a.setBarcodeErr(i18n.E("err.barcode.empty"))
+			a.setBarcodeGenErr(i18n.E("err.barcode.empty"))
 		}
 		return
 	}
@@ -286,7 +313,7 @@ func (a *App) renderBarcode(record bool) {
 	svg, err := barcodex.SVG(content, sym, module, height)
 	if err != nil {
 		clear()
-		a.setBarcodeErr(err)
+		a.setBarcodeGenErr(err)
 		return
 	}
 	// SVG 成功后计算 PNG；两者都算完再一起发布信号，避免观察者看到「元信息已更新、
@@ -298,7 +325,7 @@ func (a *App) renderBarcode(record bool) {
 	if err != nil {
 		a.barcodePNG = nil
 		a.barcodePNGSig.Set(a.barcodePNGSig.Peek() + 1)
-		a.setBarcodeErr(err)
+		a.setBarcodeGenErr(err)
 		return
 	}
 	a.barcodePNG = pngData
@@ -313,7 +340,7 @@ func (a *App) clearBarcode() {
 	a.barcodeAutoGen++
 	a.barcodeIn.Set("")
 	a.barcodeOut.Set("")
-	a.setBarcodeErr(nil)
+	a.setBarcodeGenErr(nil)
 	a.barcodeMeta.Set("")
 	a.barcodeMsg.Set("")
 	a.barcodeAutoPaused.Set(false)
@@ -338,7 +365,7 @@ func (a *App) openWithBarcode(text string) {
 	a.barcodeAutoGen++
 	a.barcodeIn.Set(text)
 	a.barcodeOut.Set("")
-	a.setBarcodeErr(nil)
+	a.setBarcodeGenErr(nil)
 	a.barcodeMeta.Set("")
 	a.barcodeMsg.Set("")
 	a.barcodePNG = nil
@@ -356,11 +383,11 @@ func (a *App) saveBarcodePNG() {
 			return
 		}
 	}
-	a.setBarcodeErr(nil)
+	a.setBarcodeSaveErr(nil)
 	a.barcodeMsg.Set("")
-	saved, err := platform.SaveFile(a.t("barcode.save_png"), "tol-barcode.png", a.barcodePNG)
+	saved, err := barcodeSaveFile(a.t("barcode.save_png"), "tol-barcode.png", a.barcodePNG)
 	if err != nil {
-		a.setBarcodeErr(err)
+		a.setBarcodeSaveErr(err)
 		return
 	}
 	if saved != "" {
@@ -377,11 +404,11 @@ func (a *App) saveBarcodeSVG() {
 			return
 		}
 	}
-	a.setBarcodeErr(nil)
+	a.setBarcodeSaveErr(nil)
 	a.barcodeMsg.Set("")
-	saved, err := platform.SaveFile(a.t("barcode.save_svg"), "tol-barcode.svg", []byte(svg))
+	saved, err := barcodeSaveFile(a.t("barcode.save_svg"), "tol-barcode.svg", []byte(svg))
 	if err != nil {
-		a.setBarcodeErr(err)
+		a.setBarcodeSaveErr(err)
 		return
 	}
 	if saved != "" {

@@ -67,9 +67,14 @@ func (a *App) initRecipe() {
 func (a *App) resetRecipeSteps(steps []recipe.Step) {
 	a.recipeSteps = make([]recipeStepState, 0, len(steps))
 	for _, st := range steps {
+		arg := st.Arg
+		// 无参操作不保留历史 / 分享串里夹带的隐藏参数。
+		if !recipe.NeedsArg(st.Op) {
+			arg = ""
+		}
 		a.recipeSteps = append(a.recipeSteps, recipeStepState{
 			op:  mgo.NewSignal(st.Op),
-			arg: mgo.NewSignal(st.Arg),
+			arg: mgo.NewSignal(arg),
 		})
 	}
 }
@@ -77,7 +82,15 @@ func (a *App) resetRecipeSteps(steps []recipe.Step) {
 func (a *App) recipeStepsNow() []recipe.Step {
 	out := make([]recipe.Step, len(a.recipeSteps))
 	for i, st := range a.recipeSteps {
-		out[i] = recipe.Step{Op: st.op.Peek(), Arg: st.arg.Peek()}
+		op := st.op.Peek()
+		arg := st.arg.Peek()
+		// 只有需要参数的操作才携带 Arg：切到 base64_encode / text_upper 等无参操作后
+		// Arg 输入框虽隐藏，st.arg 里可能仍留着旧 jq 表达式（甚至超长值）；若不丢弃，
+		// Validate 会持续报 arg_too_long，保存 / 自动运行被卡死。
+		if !recipe.NeedsArg(op) {
+			arg = ""
+		}
+		out[i] = recipe.Step{Op: op, Arg: arg}
 	}
 	return out
 }
@@ -252,10 +265,8 @@ func (a *App) addRecipeStep(op string) {
 		return
 	}
 	a.recipeSteps = append(a.recipeSteps, recipeStepState{op: mgo.NewSignal(op), arg: mgo.NewSignal("")})
-	a.saveRecipeNow()
-	a.recipeResults = nil
-	a.recipeSummary.Set("")
-	a.scheduleRecipe()
+	a.recipeRev.Set(a.recipeRev.Peek() + 1)
+	a.afterRecipeStructureChange()
 }
 
 func (a *App) removeRecipeStep(i int) {
@@ -263,10 +274,8 @@ func (a *App) removeRecipeStep(i int) {
 		return
 	}
 	a.recipeSteps = append(a.recipeSteps[:i:i], a.recipeSteps[i+1:]...)
-	a.saveRecipeNow()
-	a.recipeResults = nil
-	a.recipeSummary.Set("")
-	a.scheduleRecipe()
+	a.recipeRev.Set(a.recipeRev.Peek() + 1)
+	a.afterRecipeStructureChange()
 }
 
 func (a *App) moveRecipeStep(i, delta int) {
@@ -275,14 +284,50 @@ func (a *App) moveRecipeStep(i, delta int) {
 		return
 	}
 	a.recipeSteps[i], a.recipeSteps[j] = a.recipeSteps[j], a.recipeSteps[i]
-	a.saveRecipeNow()
-	a.recipeResults = nil
-	a.recipeSummary.Set("")
-	a.scheduleRecipe()
+	a.recipeRev.Set(a.recipeRev.Peek() + 1)
+	a.afterRecipeStructureChange()
 }
 
 func (a *App) saveRecipeNow() {
 	saveRecipe(a.recipeStepsNow())
+}
+
+// setRecipeValidationErr 把 recipe.Validate 的具体错误 key + 参数显示出来。
+func (a *App) setRecipeValidationErr(err error) {
+	var ie *i18n.Error
+	if errors.As(err, &ie) {
+		a.setRecipeErr(ie.Key, ie.Args...)
+	} else {
+		a.setRecipeErr("err.recipe.share")
+	}
+}
+
+// validateAndSaveRecipeSteps 校验并保存步骤：无效时取消待执行的自动任务、保留上一次
+// 有效快照并显示具体错误，返回 false；有效时清空错误并落盘，返回 true。
+func (a *App) validateAndSaveRecipeSteps(steps []recipe.Step) bool {
+	if len(steps) > 0 {
+		if err := recipe.Validate(steps); err != nil {
+			a.recipeAutoGen++
+			a.setRecipeValidationErr(err)
+			return false
+		}
+	}
+	a.setRecipeErr("")
+	saveRecipe(steps)
+	return true
+}
+
+// afterRecipeStructureChange 在增删 / 移动步骤后统一校验并持久化：
+//   - 若仍有无效的 jq 参数（例如超长参数尚未修正），保留上一次有效快照并继续显示
+//     具体错误、取消自动运行，不再静默不落盘；
+//   - 全部有效时清掉错误、保存并重新排自动运行。
+func (a *App) afterRecipeStructureChange() {
+	a.recipeResults = nil
+	a.recipeSummary.Set("")
+	if !a.validateAndSaveRecipeSteps(a.recipeStepsNow()) {
+		return
+	}
+	a.scheduleRecipe()
 }
 
 // recipeStepsEdited 在步骤操作类型 / jq 参数被用户编辑后立即持久化当前步骤并触发
@@ -291,21 +336,17 @@ func (a *App) saveRecipeNow() {
 // 编辑结果先经 recipe.Validate：无效步骤（如 jq 参数超过上限）不写入偏好、保留
 // 上一次有效快照，显示具体错误并取消待执行的自动任务，避免稍后自动运行清掉错误。
 func (a *App) recipeStepsEdited() {
-	steps := a.recipeStepsNow()
-	if len(steps) > 0 {
-		if err := recipe.Validate(steps); err != nil {
-			a.recipeAutoGen++
-			var ie *i18n.Error
-			if errors.As(err, &ie) {
-				a.setRecipeErr(ie.Key, ie.Args...)
-			} else {
-				a.setRecipeErr("err.recipe.share")
-			}
-			return
+	// 切到无参操作时清掉隐藏的旧参数信号：避免切回 jq 时旧的超长表达式“复活”。
+	for i := range a.recipeSteps {
+		st := a.recipeSteps[i]
+		if !recipe.NeedsArg(st.op.Peek()) && st.arg.Peek() != "" {
+			st.arg.Set("")
 		}
 	}
-	a.setRecipeErr("")
-	saveRecipe(steps)
+	steps := a.recipeStepsNow()
+	if !a.validateAndSaveRecipeSteps(steps) {
+		return
+	}
 	a.scheduleRecipe()
 }
 
