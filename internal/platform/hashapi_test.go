@@ -148,3 +148,37 @@ func TestParseMd5decryptJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPDoCapsTotalBody(t *testing.T) {
+	// 旧实现只限制单行 1 MiB：大量短行可以让拼接后的总内存无限增长。
+	// 现在必须按总字节数封顶并返回错误。
+	var big strings.Builder
+	for big.Len() <= maxHashAPIBody+128 {
+		big.WriteString("x\n")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(big.String()))
+	}))
+	defer srv.Close()
+	client := &http.Client{}
+	body, err := httpGet(client, srv.URL)
+	if err == nil {
+		t.Fatalf("oversize response should error, got %d bytes", len(body))
+	}
+	if body != "" {
+		t.Fatalf("oversize response must not return partial body, got %d bytes", len(body))
+	}
+
+	// 正常大小（含换行）原样返回。
+	small := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("line1\nline2\n"))
+	}))
+	defer small.Close()
+	body, err = httpGet(client, small.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != "line1\nline2\n" {
+		t.Fatalf("small body = %q", body)
+	}
+}

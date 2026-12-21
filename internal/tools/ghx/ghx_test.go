@@ -1,8 +1,11 @@
 package ghx
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 func TestParseRepo(t *testing.T) {
@@ -190,5 +193,117 @@ func TestMirrorsUnique(t *testing.T) {
 func TestKindLabel(t *testing.T) {
 	if KindRepo.Label() == "" || KindRelease.Label() == "" {
 		t.Error("KindLabel 不应为空")
+	}
+}
+
+func fixBGHXKey(t *testing.T, err error, key string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected error with key %s, got nil", key)
+	}
+	var ie *i18n.Error
+	if !errors.As(err, &ie) || ie.Key != key {
+		t.Fatalf("error = %v (%T), want key %s", err, err, key)
+	}
+}
+
+func TestFixBParseAssetHosts(t *testing.T) {
+	cases := []struct {
+		in   string
+		path string
+		orig string
+	}{
+		{
+			"https://avatars.githubusercontent.com/u/123?v=4",
+			"u/123",
+			"https://avatars.githubusercontent.com/u/123?v=4",
+		},
+		{
+			"https://objects.githubusercontent.com/github-production-release-asset-2e65be/123/456?X-Amz-Algorithm=AWS4",
+			"github-production-release-asset-2e65be/123/456",
+			"https://objects.githubusercontent.com/github-production-release-asset-2e65be/123/456?X-Amz-Algorithm=AWS4",
+		},
+	}
+	for _, c := range cases {
+		l, err := Parse(c.in)
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", c.in, err)
+		}
+		if l.Kind != KindAsset {
+			t.Errorf("Parse(%q) kind = %q, want asset", c.in, l.Kind)
+		}
+		if l.Owner != "" || l.Repo != "" {
+			t.Errorf("Parse(%q) must not invent owner/repo: owner=%q repo=%q", c.in, l.Owner, l.Repo)
+		}
+		if l.Path != c.path || l.Original != c.orig {
+			t.Errorf("Parse(%q) = %+v; want path=%q original=%q", c.in, l, c.path, c.orig)
+		}
+		if l.Kind.Label() != "gh.kind_asset" || !i18n.HasKey(i18n.ZhHans, l.Kind.Label()) || !i18n.HasKey(i18n.En, l.Kind.Label()) {
+			t.Errorf("asset label key missing translation: %q", l.Kind.Label())
+		}
+		// 前缀镜像仍可用于非仓库资源：镜像 + 原始完整 URL（保留查询串）。
+		links, err := Accelerate(c.in, "https://my.mirror.example")
+		if err != nil {
+			t.Fatalf("Accelerate(%q): %v", c.in, err)
+		}
+		last := links[len(links)-1]
+		if !last.Custom || last.URL != "https://my.mirror.example/"+c.orig {
+			t.Errorf("asset accelerate = %+v", last)
+		}
+		if links[0].URL != Mirrors()[0]+c.orig {
+			t.Errorf("builtin mirror URL = %q", links[0].URL)
+		}
+	}
+	// 空路径不是可加速资源链接。
+	if _, err := Parse("https://avatars.githubusercontent.com/"); err == nil {
+		t.Fatal("empty avatar path should error")
+	} else {
+		fixBGHXKey(t, err, "err.ghx.not_github")
+	}
+}
+
+func TestFixBAccelerateCustomPrefixValidation(t *testing.T) {
+	bad := []string{
+		"my.mirror.example",                 // 缺少 scheme
+		"ftp://mirror.example/",             // 非 http(s)
+		"https://",                          // 缺少 host
+		"https:///only-path",                // 缺少 host
+		"https://mirror.example/a b",        // 空格
+		"https://mirror.example/a\tb",       // 制表符
+		"https://mirror.example/a\nb",       // 换行
+		"https://mirror.example/\"",         // 双引号破坏 git 配置片段
+		"https://mirror.example/'",          // 单引号
+		"https://mirror.example/`whoami`",   // 反引号
+		"https://mirror.example/$HOME",      // shell 变量展开
+		"https://mirror.example/a\\b",       // 反斜杠
+		"https://mirror.example/?q=1",       // 查询串
+		"https://mirror.example/#frag",      // 片段
+		"https://user:pass@mirror.example/", // 用户信息
+		"javascript:alert(1)",               // 非 http(s)
+		"https://mirror.example/a;rm -rf /", // 空白 + 元字符
+		"https://mirror.example/a|cat",      // 管道符
+	}
+	for _, cp := range bad {
+		_, err := Accelerate("https://github.com/o/r", cp)
+		fixBGHXKey(t, err, "err.ghx.custom_prefix")
+	}
+	// 合法前缀：前后空白被 trim；缺少结尾 / 时自动补全；支持端口与路径。
+	links, err := Accelerate("https://github.com/o/r", "  https://mirror.example:8443/gh  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := links[len(links)-1]
+	if !last.Custom || last.Base != "https://mirror.example:8443/gh/" {
+		t.Fatalf("custom base = %q (%+v)", last.Base, last)
+	}
+	if last.URL != "https://mirror.example:8443/gh/https://github.com/o/r" {
+		t.Fatalf("custom URL = %q", last.URL)
+	}
+	if links2, err := Accelerate("o/r", "http://mirror.example/"); err != nil || links2[len(links2)-1].Base != "http://mirror.example/" {
+		t.Fatalf("http prefix: links=%+v err=%v", links2, err)
+	}
+	// 空自定义前缀保持原有行为（不追加自定义项）。
+	if plain, err := Accelerate("o/r", "   "); err != nil || len(plain) != len(Mirrors()) {
+		t.Fatalf("blank custom prefix: len=%d err=%v", len(plain), err)
 	}
 }

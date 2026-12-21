@@ -29,6 +29,7 @@ var shotColors = []string{"#ff3b30", "#ffcc00", "#2f80ed", "#34c759", "#ffffff",
 
 // shotDisplay 是覆盖层所在显示器的屏幕几何（DIP）。
 type shotDisplay struct {
+	Label         string
 	X, Y          int
 	Width, Height int
 	Scale         float64
@@ -98,6 +99,9 @@ type shotEditor struct {
 	// 覆盖层所在显示器的屏幕原点（DIP），用于把截图钉在原来的桌面位置
 	dispX int
 	dispY int
+	// 本次截图的目标显示器（DIP 坐标 + 缩放比）；窗口探测时用它把图像内物理
+	// 坐标换算成平台全局探测坐标，再把结果换算回图像内物理坐标。
+	target platform.DisplayTarget
 }
 
 func (a *App) startShot() {
@@ -110,7 +114,7 @@ func (a *App) startShot() {
 	// 抓取光标所在显示器；Bounds 为 DIP 屏幕坐标，可含负坐标（多屏虚拟桌面）。
 	cursor := mygo.Screen.CursorScreenPoint()
 	disp := mygo.Screen.DisplayNearestPoint(cursor)
-	sd := shotDisplay{Scale: disp.ScaleFactor}
+	sd := shotDisplay{Label: disp.Label, Scale: disp.ScaleFactor}
 	if disp.Bounds.Width > 0 && disp.Bounds.Height > 0 {
 		sd.X, sd.Y = disp.Bounds.X, disp.Bounds.Y
 		sd.Width, sd.Height = disp.Bounds.Width, disp.Bounds.Height
@@ -138,14 +142,35 @@ func (a *App) startShot() {
 			// 固定再等 220ms 确保 DWM 动画走完（微信同款等待量级）。
 			time.Sleep(220 * time.Millisecond)
 		}
-		// RGBA 快速路径：免 PNG 编解码往返（1920×1080 约 60–100ms），毫秒级唤起。
-		img, err := platform.CaptureScreenRGBAAt(target)
-		if err != nil {
-			// RGBA 路径不可用时退回 PNG 管线（macOS / Linux / 旧后端）。
-			var data []byte
-			var decoded image.Image
-			if data, err = platform.CaptureScreenAt(target); err == nil {
-				if decoded, err = png.Decode(bytes.NewReader(data)); err == nil {
+		var img image.Image
+		var err error
+		if runtime.GOOS == "windows" {
+			// RGBA 快速路径：免 PNG 编解码往返（1920×1080 约 60–100ms），毫秒级唤起。
+			img, err = platform.CaptureScreenRGBAAt(target)
+			if err != nil {
+				// RGBA 路径不可用时退回 PNG 管线（同样严格按 target 抓取）。
+				var data []byte
+				var decoded image.Image
+				if data, err = platform.CaptureScreenAt(target); err == nil {
+					if decoded, err = png.Decode(bytes.NewReader(data)); err == nil {
+						rgba := image.NewRGBA(decoded.Bounds())
+						draw.Draw(rgba, rgba.Bounds(), decoded, decoded.Bounds().Min, draw.Src)
+						img = rgba
+					}
+				}
+			}
+		} else {
+			// 非 Windows 的 CaptureScreenRGBAAt 本身就是 CaptureScreenAt + 解码；
+			// 失败时不能再次调用 CaptureScreenAt，否则外部抓屏命令的 8s 超时会翻倍。
+			data, capErr := platform.CaptureScreenAt(target)
+			switch {
+			case capErr != nil:
+				err = capErr
+			default:
+				decoded, decErr := png.Decode(bytes.NewReader(data))
+				if decErr != nil {
+					err = decErr
+				} else {
 					rgba := image.NewRGBA(decoded.Bounds())
 					draw.Draw(rgba, rgba.Bounds(), decoded, decoded.Bounds().Min, draw.Src)
 					img = rgba
@@ -226,6 +251,14 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		hoverSig:    mgo.NewSignal([2]float64{-1, -1}),
 		dispX:       sd.X,
 		dispY:       sd.Y,
+		target: platform.DisplayTarget{
+			Label:  sd.Label,
+			X:      sd.X,
+			Y:      sd.Y,
+			Width:  sd.Width,
+			Height: sd.Height,
+			Scale:  sd.Scale,
+		},
 	}
 	// 覆盖层刚出现时还没有指针移动事件：用当前光标位置初始化悬停点，
 	// 让放大镜和窗口探测高亮立即出现在鼠标处（微信式体验）。
@@ -237,7 +270,8 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 			ed.hoverY = relY * scaleY
 		}
 		// 初始窗口探测：覆盖层出现即高亮光标下的应用窗口。
-		ed.detectWindowAt(int(float64(cursor.X)*scaleX), int(float64(cursor.Y)*scaleY))
+		// 光标是全局 DIP 坐标，先减去显示器 DIP 原点再换算成图像内物理像素。
+		ed.detectWindowAt(int(float64(cursor.X-sd.X)*scaleX), int(float64(cursor.Y-sd.Y)*scaleY))
 	}
 	ed.bm = mgo.NewBitmap(img)
 	pos := mygo.Point{X: sd.X, Y: sd.Y}
@@ -376,7 +410,7 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 		ed.detectBusy = true
 		go func(px, py int) {
 			platform.WarmupUIA()
-			rect, title, ok := platform.ControlRectAtPoint(px, py)
+			rect, title, ok := ed.probeControlAt(px, py)
 			// 信号只能在主线程写（mygo vet）：经 app.postUI（Window.Update）
 			// 回主线程更新；测试环境无主循环时由 postUI 的回退路径处理。
 			ed.app.postUI(func() {
@@ -399,7 +433,7 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 	ed.detectBusy = true
 	ed.detectPending = [2]int{}
 	go func(px, py int) {
-		rect, title, ok := platform.ControlRectAtPoint(px, py)
+		rect, title, ok := ed.probeControlAt(px, py)
 		// 信号只能在主线程写（mygo vet）：经 app.postUI 回主线程统一更新
 		// detectBusy / detectRect / detectRev；补测也在主线程侧发起。
 		ed.app.postUI(func() {
@@ -424,6 +458,24 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 	}(px, py)
 }
 
+// probeControlAt 在图像内物理像素点 (px, py) 做 UIA 控件级探测，返回同样
+// 处于图像内物理像素空间的矩形。坐标换算（含多屏原点 / 混合 DPI / Retina）
+// 统一由 platform 的坐标模型完成；绝不可把图像内坐标直接交给平台探测 API。
+func (ed *shotEditor) probeControlAt(px, py int) (platform.Rect, string, bool) {
+	if ed.target.Width > 0 && ed.target.Height > 0 {
+		return platform.ProbeControlAtImagePoint(ed.target, ed.imgW, ed.imgH, px, py)
+	}
+	return platform.ControlRectAtPoint(px, py)
+}
+
+// probeWindowAt 是只走窗口级（GDI）的探测，坐标口径同 probeControlAt。
+func (ed *shotEditor) probeWindowAt(px, py int) (platform.Rect, string, bool) {
+	if ed.target.Width > 0 && ed.target.Height > 0 {
+		return platform.ProbeWindowAtImagePoint(ed.target, ed.imgW, ed.imgH, px, py)
+	}
+	return platform.WindowRectAtPoint(px, py)
+}
+
 // selectDetectedWindow 把当前探测到的窗口矩形选为截图区域（微信式：悬停高亮 + 点击即选）。
 func (ed *shotEditor) selectDetectedWindow() {
 	if ed.detectRect.W <= 0 {
@@ -433,8 +485,15 @@ func (ed *shotEditor) selectDetectedWindow() {
 	ed.sel = [4]float64{float64(r.X), float64(r.Y), float64(r.X + r.W), float64(r.Y + r.H)}
 	ed.snapSel()
 	if !ed.hasSel {
-		ed.sel = [4]float64{float64(r.X), float64(r.Y), float64(r.X + r.W), float64(r.Y + r.H)}
-		ed.hasSel = true
+		// 探测矩形换算 / 夹取后为空或过小（窗口完全在图像外、坐标空间错位、
+		// 或只剩 <4px 碎片）时不能留下空选区：回退为整屏选区。
+		if ed.imgW >= 4 && ed.imgH >= 4 {
+			ed.sel = [4]float64{0, 0, float64(ed.imgW), float64(ed.imgH)}
+			ed.hasSel = true
+		} else {
+			ed.sel = [4]float64{}
+			ed.hasSel = false
+		}
 	}
 	ed.detectRect, ed.detectTitle = platform.Rect{}, ""
 	ed.detectRev.Set(ed.detectRev.Get() + 1)
@@ -985,7 +1044,7 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 					return
 				}
 				// 按下时有窗口但松开时探测已失效（鼠标没动过则仍在）：重新按按下点探测。
-				if rect, _, ok := platform.WindowRectAtPoint(int(ed.pressWindowAt[0]), int(ed.pressWindowAt[1])); ok {
+				if rect, _, ok := ed.probeWindowAt(int(ed.pressWindowAt[0]), int(ed.pressWindowAt[1])); ok {
 					ed.detectRect = rect
 					ed.selectDetectedWindow()
 					return
@@ -1731,7 +1790,8 @@ func (ed *shotEditor) composeImage() (*image.RGBA, bool) {
 		image.Pt(int(math.Round(x1)), int(math.Round(y1))),
 		image.Pt(int(math.Round(x2)), int(math.Round(y2))),
 	)
-	return shotx.Compose(ed.img, crop, ed.anns), true
+	// 字体加载在 UI 层（shot_font_desktop.go）；shotx 只接收注入的 face provider。
+	return shotx.ComposeWithFace(ed.img, crop, ed.anns, shotFontFace), true
 }
 
 func (ed *shotEditor) composePNG() ([]byte, bool) {

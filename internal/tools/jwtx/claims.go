@@ -3,6 +3,7 @@ package jwtx
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"strings"
 	"time"
 
@@ -17,7 +18,8 @@ type ClaimForm struct {
 	Aud   string
 	Jti   string
 	Extra string
-	// TTLSeconds 大于 0 时写入 exp = now + TTL，并自动写入 iat = now。
+	// TTLSeconds 大于 0 时写入 exp = now + TTL，并自动写入 iat = now；
+	// 若秒数相加会超出 int64 范围则返回 err.jwt.ttl_overflow，不会回绕成负数 / 过去时间。
 	TTLSeconds int64
 }
 
@@ -26,8 +28,10 @@ func BuildClaims(f ClaimForm, now time.Time) (string, error) {
 	obj := map[string]any{}
 	extra := strings.TrimSpace(f.Extra)
 	if extra != "" {
-		var m map[string]any
-		if err := json.Unmarshal([]byte(extra), &m); err != nil {
+		// 必须为 JSON 对象（拒绝 null / 数组 / 标量），并用 json.Number 保留附加声明
+		// 中数字的原始精度与写法（避免经 float64 往返丢失大整数精度）。
+		m, err := decodeNumberObject([]byte(extra))
+		if err != nil {
 			return "", i18n.E("err.jwt.claims_invalid", err)
 		}
 		for k, v := range m {
@@ -47,8 +51,14 @@ func BuildClaims(f ClaimForm, now time.Time) (string, error) {
 		obj["jti"] = s
 	}
 	if f.TTLSeconds > 0 {
-		obj["iat"] = now.Unix()
-		obj["exp"] = now.Add(time.Duration(f.TTLSeconds) * time.Second).Unix()
+		iat := now.Unix()
+		// 直接用 Unix 秒相加（不经过 time.Duration，避免 > ~292 年时溢出），
+		// 并在相加前检查 int64 溢出。
+		if iat > math.MaxInt64-f.TTLSeconds {
+			return "", i18n.E("err.jwt.ttl_overflow")
+		}
+		obj["iat"] = iat
+		obj["exp"] = iat + f.TTLSeconds
 	}
 	var compact bytes.Buffer
 	b, err := json.Marshal(obj)

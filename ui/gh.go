@@ -223,11 +223,12 @@ func (a *App) ghPageView() {
 				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 				return
 			}
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("gh.speed_run"), ant.Primary(), ant.OnClick(a.runGhSpeed))
-			})
 			mgo.Dynamic(func() {
-				if a.ghRunning.Get() {
+				running := a.ghSpeedRunning.Get()
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Button(tr("gh.speed_run"), ant.Primary(), ant.Disabled(running), ant.OnClick(a.runGhSpeed))
+				})
+				if running {
 					ant.Paragraph(tr("gh.speed_running"), ant.TextSecondary())
 					return
 				}
@@ -248,11 +249,12 @@ func (a *App) ghPageView() {
 				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning))
 				return
 			}
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("gh.hosts_fetch"), ant.OnClick(a.runGhHosts))
-			})
 			mgo.Dynamic(func() {
-				if a.ghRunning.Get() {
+				running := a.ghHostsRunning.Get()
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Button(tr("gh.hosts_fetch"), ant.Disabled(running), ant.OnClick(a.runGhHosts))
+				})
+				if running {
 					ant.Paragraph(tr("gh.hosts_fetching"), ant.TextSecondary())
 					return
 				}
@@ -659,7 +661,8 @@ func (a *App) runGhNow(record bool) {
 	if raw == "" {
 		a.clearGhOutputs()
 		if record {
-			a.ghErr.Set(a.t("err.ghx.empty"))
+			a.ghErrRaw = i18n.E("err.ghx.empty")
+			a.ghErr.Set(a.errText(a.ghErrRaw))
 		}
 		return
 	}
@@ -676,6 +679,18 @@ func (a *App) runGhNow(record bool) {
 	a.ghErr.Set("")
 	l, _ := ghx.Parse(raw)
 	kindLabel := i18n.T(lang, l.Kind.Label())
+	a.ghKindOut.Set(kindLabel)
+	a.ghMirrorsOut.Set(a.ghMirrorsText(l, links))
+	a.ghGitOut.Set(a.gitSnippet(links[0].Base, lang))
+	if record {
+		a.pushHistory("github", raw)
+	}
+}
+
+// ghMirrorsText 用当前界面语言把镜像列表与 SSH 提示渲染为 ghMirrorsOut 的文本：
+// 镜像行是 name|URL，SSH 提示行没有竖线分隔。SSH 提示只由 ghx.Parse 的 IsSSH
+// 决定，语言切换时据此按新语言重建，不依赖旧语言文本的子串匹配。
+func (a *App) ghMirrorsText(l ghx.Link, links []ghx.MirrorLink) string {
 	var b strings.Builder
 	if l.IsSSH {
 		b.WriteString(a.t("gh.ssh_line") + "\n")
@@ -687,12 +702,7 @@ func (a *App) runGhNow(record bool) {
 		}
 		fmt.Fprintf(&b, "%s|%s\n", name, m.URL)
 	}
-	a.ghKindOut.Set(kindLabel)
-	a.ghMirrorsOut.Set(strings.TrimRight(b.String(), "\n"))
-	a.ghGitOut.Set(a.gitSnippet(links[0].Base, lang))
-	if record {
-		a.pushHistory("github", raw)
-	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // gitSnippet 用当前语言的注释说明 + ghx 命令数据拼装 git 配置片段。
@@ -711,13 +721,17 @@ func (a *App) gitSnippet(mirror string, lang i18n.Lang) string {
 }
 
 // refreshGhTexts 语言切换后重译 gh 页错误（树节点的错误在重展开时按
-// ErrRaw 重译；此处处理全局错误与已识别结果）。
+// ErrRaw 重译；此处处理全局错误、搜索进度提示、已识别结果与测速 / hosts 输出）。
 func (a *App) refreshGhTexts() {
+	lang := a.lang.Peek()
 	if a.ghErrRaw != nil {
 		a.ghErr.Set(a.errText(a.ghErrRaw))
 	}
 	if a.ghBrowseErrR != nil {
 		a.ghBrowseErr.Set(a.errText(a.ghBrowseErrR))
+	}
+	if a.ghBrowseMsgKey != "" {
+		a.ghBrowseMsg.Set(i18n.T(lang, a.ghBrowseMsgKey))
 	}
 	for i := range a.ghTree {
 		n := &a.ghTree[i]
@@ -725,6 +739,7 @@ func (a *App) refreshGhTexts() {
 			n.Err = a.errText(n.ErrRaw)
 		}
 	}
+	a.refreshGhActionTexts()
 	raw := strings.TrimSpace(a.ghIn.Peek())
 	if raw == "" || a.ghKindOut.Peek() == "" {
 		return
@@ -733,21 +748,10 @@ func (a *App) refreshGhTexts() {
 	if err != nil {
 		return
 	}
-	lang := a.lang.Peek()
-	if l, perr := ghx.Parse(raw); perr == nil {
+	l, perr := ghx.Parse(raw)
+	if perr == nil {
 		a.ghKindOut.Set(i18n.T(lang, l.Kind.Label()))
 	}
-	var b strings.Builder
-	if strings.Contains(a.ghMirrorsOut.Peek(), a.t("gh.ssh_line")) {
-		b.WriteString(a.t("gh.ssh_line") + "\n")
-	}
-	for _, m := range links {
-		name := m.Name
-		if m.Custom {
-			name = i18n.T(lang, "gh.mirror_custom", m.Name)
-		}
-		fmt.Fprintf(&b, "%s|%s\n", name, m.URL)
-	}
-	a.ghMirrorsOut.Set(strings.TrimRight(b.String(), "\n"))
+	a.ghMirrorsOut.Set(a.ghMirrorsText(l, links))
 	a.ghGitOut.Set(a.gitSnippet(links[0].Base, lang))
 }

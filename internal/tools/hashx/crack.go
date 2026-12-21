@@ -1,9 +1,11 @@
 package hashx
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"strings"
+	"time"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 )
@@ -18,6 +20,10 @@ const (
 	CrackNotFound CrackStatus = "not_found"
 	// CrackBudget 候选数量超出预算，未尝试完全部候选。
 	CrackBudget CrackStatus = "budget"
+	// CrackInvalid 目标哈希格式非法（非 32 位十六进制）。CrackMD5 会返回具体
+	// 错误；CrackMD5Multi 为保持签名兼容只返回该状态，需要 error 时改用
+	// CrackMD5MultiContext。
+	CrackInvalid CrackStatus = "invalid"
 )
 
 // CrackMode 是候选生成模式。
@@ -35,16 +41,21 @@ const (
 )
 
 const (
-	// MaxCrackCandidates 是单次反查的候选硬上限：按长度递增枚举，
-	// 保证最慢模式（6 位小写字母，约 3.2 亿次）在数秒内完成。
-	MaxCrackCandidates = 400_000_000
+	// MaxCrackCandidates 是单次反查的候选硬上限（多模式共享）：约 1.5×10^7
+	// 次 MD5 校验，与 CrackTimeBudget 共同保证最坏情况在数秒内结束。
+	// 更长的空间（如 8 位纯数字 1e8、6 位小写 3.2e8）会在预算耗尽时返回
+	// CrackBudget，提示用户收窄模式或长度。
+	MaxCrackCandidates = 15_000_000
+	// CrackTimeBudget 是单次本地反查的默认时间预算（覆盖全部模式和候选生成）；
+	// 可用 CrackMD5Context / CrackMD5MultiContext 传入更短的 context 取消。
+	CrackTimeBudget = 2 * time.Second
 	// maxDictLen 是字典候选的最大长度（超过直接跳过，不浪费预算）。
 	maxDictLen = 64
 )
 
 // 每种枚举模式允许的最大长度：候选总量受 MaxCrackCandidates 约束，
-// 上限值保证该模式的完整空间小于预算（digits 8 位 = 1e8，lower 6 位 = 3.21e8，
-// alnum 5 位 = 6.2e7），不会中途耗尽预算。
+// 默认预算下 digits ≤7（1e7）/ lower ≤5（约 1.24e7）/ alnum ≤4（约 1.73e6）
+// 可完整枚举；更长的合法空间会在时间 / 候选预算耗尽时返回 CrackBudget。
 var modeMaxLen = map[CrackMode]int{
 	ModeDict:   maxDictLen,
 	ModeDigits: 8,
@@ -98,77 +109,91 @@ func CrackExceedsLimit(target string, mode CrackMode, maxLen int) bool {
 }
 
 // CrackMD5Multi 按顺序跑多个模式（命中即停），全部模式共享一份候选预算：
-// 多选时总尝试次数仍受 MaxCrackCandidates 约束。目标长度超出某模式上限时
-// 该模式跳过（避免整轮空跑后只能报笼统的未命中）。
+// 多选时总尝试次数仍受 MaxCrackCandidates 与 CrackTimeBudget 约束。目标哈希
+// 非法时返回 CrackInvalid（不再吞掉错误伪装成未命中）；需要错误详情可改用
+// CrackMD5MultiContext（签名与原函数兼容）。
 func CrackMD5Multi(target string, modes []CrackMode) (string, CrackStatus) {
+	plain, status, _ := CrackMD5MultiContext(context.Background(), target, modes)
+	return plain, status
+}
+
+// CrackMD5MultiContext 与 CrackMD5Multi 相同，但支持 context 取消 / 更短超时，
+// 并对非法哈希返回 NormalizeHash 的具体错误。
+func CrackMD5MultiContext(ctx context.Context, target string, modes []CrackMode) (string, CrackStatus, error) {
 	t, err := NormalizeHash(target)
 	if err != nil {
-		return "", CrackNotFound
+		return "", CrackInvalid, err
 	}
-	budget := MaxCrackCandidates
 	var targetRaw [md5.Size]byte
 	if raw, derr := hex.DecodeString(t); derr == nil {
 		copy(targetRaw[:], raw)
 	}
-	budgetHit := false
-	var candidate string
-	try := func(s string, maxLen int) bool {
-		if len(s) > maxLen || budget <= 0 {
-			return false
-		}
-		budget--
-		sum := md5.Sum([]byte(s))
-		if sum == targetRaw {
-			candidate = s
-			return true
-		}
-		return false
+	if ctx == nil {
+		ctx = context.Background()
 	}
+	ctx, cancel := context.WithTimeout(ctx, CrackTimeBudget)
+	defer cancel()
+	r := newCrackRun(ctx, targetRaw)
 	for _, mode := range modes {
 		maxLen, ok := modeMaxLen[mode]
 		if !ok {
 			continue
 		}
+		if r.exhausted {
+			break
+		}
 		switch mode {
 		case ModeDict:
 			for _, pw := range commonPasswords {
-				if try(pw, maxLen) {
-					return candidate, CrackFound
+				if len(pw) > maxLen {
+					continue
+				}
+				if r.try(pw) {
+					return r.candidate, CrackFound, nil
+				}
+				if r.exhausted {
+					break
 				}
 			}
 		case ModeDigits:
-			for n := 0; n <= pow10(maxLen); n++ {
-				if try(itoa(n), maxLen) {
-					return candidate, CrackFound
+			limit := pow10(maxLen)
+			for n := 0; n <= limit; n++ {
+				if r.try(itoa(n)) {
+					return r.candidate, CrackFound, nil
 				}
-				if budget <= 0 {
-					budgetHit = true
+				if r.exhausted {
 					break
 				}
 			}
 		case ModeLower:
-			if enumerate(targetRaw, "abcdefghijklmnopqrstuvwxyz", maxLen, &budget, &candidate) {
-				return candidate, CrackFound
+			if enumerate(r, "abcdefghijklmnopqrstuvwxyz", maxLen) {
+				return r.candidate, CrackFound, nil
 			}
 		case ModeAlnum:
-			if enumerate(targetRaw, "abcdefghijklmnopqrstuvwxyz0123456789", maxLen, &budget, &candidate) {
-				return candidate, CrackFound
+			if enumerate(r, "abcdefghijklmnopqrstuvwxyz0123456789", maxLen) {
+				return r.candidate, CrackFound, nil
 			}
 		}
-		if budget <= 0 {
-			budgetHit = true
+		if r.exhausted {
 			break
 		}
 	}
-	if budgetHit {
-		return "", CrackBudget
+	if r.exhausted {
+		return "", CrackBudget, nil
 	}
-	return "", CrackNotFound
+	return "", CrackNotFound, nil
 }
 
 // CrackMD5 对目标 MD5 做本地反查：字典或有限枚举。命中前用标准库复核，
-// 保证返回的原文一定与目标哈希一致。
+// 保证返回的原文一定与目标哈希一致。默认 2 秒 / 1500 万候选总预算，
+// 超限返回 CrackBudget。
 func CrackMD5(target string, opt CrackOptions) (string, CrackStatus, error) {
+	return CrackMD5Context(context.Background(), target, opt)
+}
+
+// CrackMD5Context 与 CrackMD5 相同，但支持 context 取消或更短的超时预算；
+// ctx 取消 / deadline 到达时返回 CrackBudget（可通过 ctx.Err() 区分调用方取消）。
+func CrackMD5Context(ctx context.Context, target string, opt CrackOptions) (string, CrackStatus, error) {
 	t, err := NormalizeHash(target)
 	if err != nil {
 		return "", "", err
@@ -185,58 +210,114 @@ func CrackMD5(target string, opt CrackOptions) (string, CrackStatus, error) {
 	if opt.MaxLen > 0 && opt.MaxLen < maxLen {
 		maxLen = opt.MaxLen
 	}
-
-	budget := MaxCrackCandidates
-	var candidate string
 	var targetRaw [md5.Size]byte
 	if raw, derr := hex.DecodeString(t); derr == nil {
 		copy(targetRaw[:], raw)
 	}
-	try := func(s string) bool {
-		if len(s) > maxLen || budget <= 0 {
-			return false
-		}
-		budget--
-		sum := md5.Sum([]byte(s))
-		if sum == targetRaw {
-			candidate = s
-			return true
-		}
-		return false
+	if ctx == nil {
+		ctx = context.Background()
 	}
+	ctx, cancel := context.WithTimeout(ctx, CrackTimeBudget)
+	defer cancel()
+	r := newCrackRun(ctx, targetRaw)
 
 	switch mode {
 	case ModeDict:
 		for _, pw := range commonPasswords {
-			if try(pw) {
-				return candidate, CrackFound, nil
+			if len(pw) > maxLen {
+				continue
+			}
+			if r.try(pw) {
+				return r.candidate, CrackFound, nil
+			}
+			if r.exhausted {
+				break
 			}
 		}
 	case ModeDigits:
-		for n := 0; n <= pow10(maxLen); n++ {
-			if try(itoa(n)) {
-				return candidate, CrackFound, nil
+		limit := pow10(maxLen)
+		for n := 0; n <= limit; n++ {
+			if r.try(itoa(n)) {
+				return r.candidate, CrackFound, nil
+			}
+			if r.exhausted {
+				break
 			}
 		}
 	case ModeLower:
-		if enumerate(targetRaw, "abcdefghijklmnopqrstuvwxyz", maxLen, &budget, &candidate) {
-			return candidate, CrackFound, nil
+		if enumerate(r, "abcdefghijklmnopqrstuvwxyz", maxLen) {
+			return r.candidate, CrackFound, nil
 		}
 	case ModeAlnum:
-		if enumerate(targetRaw, "abcdefghijklmnopqrstuvwxyz0123456789", maxLen, &budget, &candidate) {
-			return candidate, CrackFound, nil
+		if enumerate(r, "abcdefghijklmnopqrstuvwxyz0123456789", maxLen) {
+			return r.candidate, CrackFound, nil
 		}
 	}
-	if budget <= 0 {
+	if r.exhausted {
 		return "", CrackBudget, nil
 	}
 	return "", CrackNotFound, nil
 }
 
+// crackRun 在候选生成循环间共享候选预算、时间预算与取消信号。
+// 每 1024 个候选才读一次时钟 / context（MD5 单次约百纳秒，检查过密会明显降速）。
+type crackRun struct {
+	target    [md5.Size]byte
+	remaining int
+	steps     int
+	deadline  time.Time
+	ctx       context.Context
+	candidate string
+	exhausted bool
+}
+
+func newCrackRun(ctx context.Context, target [md5.Size]byte) *crackRun {
+	r := &crackRun{target: target, remaining: MaxCrackCandidates, ctx: ctx, deadline: time.Now().Add(CrackTimeBudget)}
+	if d, ok := ctx.Deadline(); ok && d.Before(r.deadline) {
+		r.deadline = d
+	}
+	if ctx.Err() != nil {
+		r.exhausted = true
+	}
+	return r
+}
+
+// spend 消耗一个候选额度并周期性检查 deadline / ctx；预算耗尽时置 exhausted。
+func (r *crackRun) spend() bool {
+	if r.exhausted {
+		return false
+	}
+	if r.remaining <= 0 {
+		r.exhausted = true
+		return false
+	}
+	r.steps++
+	if r.steps&1023 == 0 {
+		if !time.Now().Before(r.deadline) || r.ctx.Err() != nil {
+			r.exhausted = true
+			return false
+		}
+	}
+	r.remaining--
+	return true
+}
+
+// try 尝试一个候选并本地复核目标 MD5。
+func (r *crackRun) try(s string) bool {
+	if !r.spend() {
+		return false
+	}
+	if md5.Sum([]byte(s)) == r.target {
+		r.candidate = s
+		return true
+	}
+	return false
+}
+
 // enumerate 按长度递增（1..to）、同长度内按字典序枚举 alphabet 的全部候选，
-// 逐个复核目标哈希，返回是否命中。预算耗尽时停止并把 *budget 留在 0；
+// 逐个复核目标哈希，返回是否命中；预算耗尽时停止并置 r.exhausted。
 // 用原始字节比较避免逐候选 hex 编码的开销。
-func enumerate(target [md5.Size]byte, alphabet string, to int, budget *int, found *string) bool {
+func enumerate(r *crackRun, alphabet string, to int) bool {
 	n := len(alphabet)
 	buf := make([]byte, to)
 	for length := 1; length <= to; length++ {
@@ -245,13 +326,12 @@ func enumerate(target [md5.Size]byte, alphabet string, to int, budget *int, foun
 			buf[i] = alphabet[0]
 		}
 		for {
-			if *budget <= 0 {
+			if !r.spend() {
 				return false
 			}
-			*budget--
 			sum := md5.Sum(buf[:length])
-			if sum == target {
-				*found = string(buf[:length])
+			if sum == r.target {
+				r.candidate = string(buf[:length])
 				return true
 			}
 			// 进位到下一个候选：先定位当前字符在 alphabet 中的下标

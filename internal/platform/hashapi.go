@@ -3,10 +3,10 @@
 package platform
 
 import (
-	"bufio"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -27,6 +27,11 @@ type MD5Result struct {
 
 // md5ProviderTimeout 是单个渠道的请求超时。
 const md5ProviderTimeout = 5 * time.Second
+
+// maxHashAPIBody 是单个在线反查渠道响应体的总上限（含所有行）。
+// 旧实现只用 bufio.Scanner 限制单行 1 MiB，攻击者 / 异常服务返回大量短行仍可
+// 让内存无限增长；这里用 io.LimitReader 对总字节数封顶。
+const maxHashAPIBody = 1 << 20
 
 // nitrxgenURL / gromwebURL / md5decryptURL 是渠道端点（测试时可注入 httptest 地址）。
 var (
@@ -183,12 +188,12 @@ func httpDo(client *http.Client, req *http.Request) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", i18n.E("err.hashx.crack_online_status", resp.StatusCode)
 	}
-	var b strings.Builder
-	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 64*1024), 1<<20)
-	for sc.Scan() {
-		b.WriteString(sc.Text())
-		b.WriteString("\n")
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHashAPIBody+1))
+	if err != nil {
+		return "", err
 	}
-	return b.String(), sc.Err()
+	if len(body) > maxHashAPIBody {
+		return "", i18n.E("err.hashx.crack_online_too_large", maxHashAPIBody>>10)
+	}
+	return string(body), nil
 }

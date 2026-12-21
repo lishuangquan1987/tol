@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,6 +30,25 @@ import (
 	"github.com/lishuangquan1987/tol/internal/tools/timex"
 )
 
+// 可注入依赖（测试替换为桩）：在线反查与桌面偏好里的 md5decrypt key。
+var (
+	lookupMD5     = platform.LookupMD5
+	md5DecryptKey = platform.ReadMD5DecryptKey
+)
+
+// diffLimit 是 diff 子命令的资源上限（测试可调小以覆盖 limited 分支）。
+var diffLimit = diffx.DefaultLimit()
+
+const (
+	// maxCLIInputBytes 是 CLI 从 stdin / -i 文件读入文本的总上限（64 MiB），
+	// 与 platform.MaxReadFileBytes 对齐，避免无界 ReadAll 吃光内存。
+	maxCLIInputBytes = 64 << 20
+	// maxCLIGithubLinkBytes 是 `tol github` 从 stdin 管道读取链接的上限。
+	maxCLIGithubLinkBytes = 1 << 20
+	// maxCLIGithubAPIBytes 是 GitHub 搜索 / Releases API 响应体的总上限。
+	maxCLIGithubAPIBytes = 4 << 20
+)
+
 // Run 执行命令行：args 为 os.Args[1:]，返回进程退出码。
 func Run(args []string, version string) int {
 	if len(args) == 0 {
@@ -45,6 +65,13 @@ func Run(args []string, version string) int {
 	}
 	var err error
 	rest := args[1:]
+	// 子命令 --help：打印该子命令用法并成功退出，不能把 --help 当作输入/参数。
+	if wantsHelp(rest) {
+		if key := subcommandUsage(args[0], rest); key != "" {
+			fmt.Println(i18n.T(i18n.ZhHans, key))
+			return 0
+		}
+	}
 	switch args[0] {
 	case "json":
 		err = cmdJSON(rest)
@@ -93,6 +120,62 @@ var boolCLIFlags = map[string]bool{
 	"sort":    true,
 	"favicon": true,
 	"hidden":  true,
+	"online":  true,
+}
+
+// wantsHelp 只识别长的帮助开关：-h 在 `hash crack -h <md5>` 里是哈希参数，
+// 不能当作帮助。
+func wantsHelp(args []string) bool {
+	for _, a := range args {
+		if a == "--help" || a == "-help" {
+			return true
+		}
+	}
+	return false
+}
+
+// subcommandUsage 返回子命令（含二级子命令）对应的用法文案 key；未知命令返回空。
+func subcommandUsage(cmd string, rest []string) string {
+	switch cmd {
+	case "json":
+		return "cli.json_usage"
+	case "escape":
+		return "cli.escape_usage"
+	case "convert":
+		return "cli.convert_usage"
+	case "diff":
+		return "cli.diff_usage"
+	case "regex":
+		return "cli.regex_usage"
+	case "hash":
+		if len(rest) > 0 && rest[0] == "crack" {
+			return "cli.hash_crack_usage"
+		}
+		return "cli.hash_usage"
+	case "github":
+		if len(rest) > 0 {
+			switch rest[0] {
+			case "search":
+				return "cli.github_search_usage"
+			case "releases":
+				return "cli.github_releases_usage"
+			}
+		}
+		return "cli.github_usage"
+	case "time":
+		return "cli.time_usage"
+	case "recipe":
+		return "cli.recipe_usage"
+	case "mock":
+		return "cli.mock_usage"
+	case "compose":
+		return "cli.compose_usage"
+	case "image":
+		return "cli.image_usage"
+	case "qr":
+		return "cli.qr_usage"
+	}
+	return ""
 }
 
 func looksNegativeNumber(s string) bool {
@@ -184,18 +267,44 @@ func rangeFlag(name string, v, min, max int) error {
 	return nil
 }
 
+// readAllLimited 读取 r 直到 EOF，但总字节数最多 limit；超限返回 cli.input_too_large。
+func readAllLimited(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, i18n.E("cli.input_too_large", limit>>20)
+	}
+	return data, nil
+}
+
+// readFileLimited 读取本地输入文件并套用总大小上限。
+func readFileLimited(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readAllLimited(f, limit)
+}
+
 func readStdin() ([]byte, error) {
 	info, err := os.Stdin.Stat()
 	if err == nil && info.Mode()&os.ModeCharDevice != 0 {
 		return nil, i18n.E("cli.no_input")
 	}
-	return io.ReadAll(os.Stdin)
+	return readAllLimited(os.Stdin, maxCLIInputBytes)
 }
 
 func readInput(p parsed, positional string) (string, error) {
 	if file := p.flag("i", ""); file != "" {
-		data, err := os.ReadFile(file)
+		data, err := readFileLimited(file, maxCLIInputBytes)
 		if err != nil {
+			var ie *i18n.Error
+			if errors.As(err, &ie) {
+				return "", err // 体积超限等结构化错误原样上抛，不包成"读取失败"
+			}
 			return "", i18n.E("cli.read_fail", err)
 		}
 		return string(data), nil
@@ -386,9 +495,16 @@ func cmdDiff(args []string) error {
 	if err != nil {
 		return i18n.E("cli.read_fail", err)
 	}
-	lines, _ := diffx.LinesGuardOpt(string(a), string(b), diffx.Options{}, diffx.DefaultLimit())
+	lines, limited := diffx.LinesGuardOpt(string(a), string(b), diffx.Options{}, diffLimit)
 	out := diffx.UnifiedFromLines(lines, fa, fb)
-	return writeOut(p, []byte(out+"\n"))
+	if err := writeOut(p, []byte(out+"\n")); err != nil {
+		return err
+	}
+	if limited {
+		// 输出保底差异后以非零退出，避免脚本把被截断的对比当成完整结果。
+		return i18n.E("cli.diff_limited")
+	}
+	return nil
 }
 
 func cmdRegex(args []string) error {
@@ -420,11 +536,18 @@ func cmdRegex(args []string) error {
 }
 
 func cmdHash(args []string) error {
-	p := parseArgs(args)
-	// tol hash crack -h <md5> ...：MD5 本地 / 在线反查
-	if len(p.pos) > 0 && p.pos[0] == "crack" {
-		return cmdHashCrack(p.pos[1:])
+	// tol hash crack -h <md5> ...：MD5 本地 / 在线反查。
+	// 直接在原始参数里定位 "crack"：若先 parseArgs 再传 p.pos[1:]，-h / -online
+	// 等 flag 已被第一层解析吞掉，子命令就拿不到了。
+	for i, a := range args {
+		if a == "crack" {
+			rest := make([]string, 0, len(args)-1)
+			rest = append(rest, args[:i]...)
+			rest = append(rest, args[i+1:]...)
+			return cmdHashCrack(rest)
+		}
 	}
+	p := parseArgs(args)
 	src, err := readInput(p, "")
 	if err != nil {
 		return err
@@ -462,7 +585,11 @@ func cmdHashCrack(args []string) error {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.hash_crack_usage"))
 	}
 	if p.bools["online"] {
-		res, err := platform.LookupMD5(target, "")
+		key := ""
+		if md5DecryptKey != nil {
+			key = strings.TrimSpace(md5DecryptKey())
+		}
+		res, err := lookupMD5(target, key)
 		if err != nil {
 			return err
 		}
@@ -509,7 +636,11 @@ func cmdGithub(args []string) error {
 		link = p.pos[0]
 	}
 	if link == "" {
-		link = strings.TrimSpace(readPipeOrEmpty())
+		piped, perr := readPipeOrEmpty()
+		if perr != nil {
+			return perr
+		}
+		link = strings.TrimSpace(piped)
 	}
 	if link == "" {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.github_usage"))
@@ -557,7 +688,14 @@ func cmdGithubSearch(p parsed) error {
 	if query == "" {
 		return i18n.E("cli.bad_args", i18n.T(i18n.ZhHans, "cli.github_search_usage"))
 	}
-	body, err := ghAPIGet(ghx.SearchAPIURL(query, intFlagOr(p, 10), 1))
+	count, err := p.intFlag("n", 10)
+	if err != nil {
+		return err
+	}
+	if err := rangeFlag("n", count, 1, 100); err != nil {
+		return err
+	}
+	body, err := ghAPIGet(ghx.SearchAPIURL(query, count, 1))
 	if err != nil {
 		return err
 	}
@@ -566,13 +704,22 @@ func cmdGithubSearch(p parsed) error {
 		return err
 	}
 	for _, r := range repos {
-		desc := r.Description
-		if len(desc) > 60 {
-			desc = desc[:60] + "…"
-		}
-		fmt.Printf("★%-6d %s  %s\n", r.Stars, r.FullName, desc)
+		fmt.Printf("★%-6d %s  %s\n", r.Stars, r.FullName, truncateDesc(r.Description, 60))
 	}
 	return nil
+}
+
+// truncateDesc 按 rune 截断仓库描述（不超过 maxRunes 个字符，超出追加省略号），
+// 不会把 UTF-8 多字节字符 / 中文 / emoji 从中间截断。
+func truncateDesc(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes]) + "…"
 }
 
 // cmdGithubReleases 处理 `tol github releases <owner/repo>`：列出 release
@@ -611,15 +758,6 @@ func cmdGithubReleases(p parsed) error {
 	return nil
 }
 
-// intFlagOr 读取整数 flag，缺失 / 非法返回默认值。
-func intFlagOr(p parsed, def int) int {
-	v, err := p.intFlag("n", def)
-	if err != nil {
-		return def
-	}
-	return v
-}
-
 // ghAPIGet 通过 GitHub API 取 JSON（CLI 桌面环境直连）。
 func ghAPIGet(url string) ([]byte, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
@@ -639,20 +777,20 @@ func ghAPIGet(url string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, i18n.E("err.ghx.api_status", resp.StatusCode)
 	}
-	return io.ReadAll(resp.Body)
+	return readAllLimited(resp.Body, maxCLIGithubAPIBytes)
 }
 
-// readPipeOrEmpty 在 stdin 为管道时读入内容，终端模式返回空串。
-func readPipeOrEmpty() string {
+// readPipeOrEmpty 在 stdin 为管道时读入内容（有总上限），终端模式返回空串。
+func readPipeOrEmpty() (string, error) {
 	info, err := os.Stdin.Stat()
 	if err != nil || info.Mode()&os.ModeCharDevice != 0 {
-		return ""
+		return "", nil
 	}
-	data, err := io.ReadAll(os.Stdin)
+	data, err := readAllLimited(os.Stdin, maxCLIGithubLinkBytes)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return string(data)
+	return string(data), nil
 }
 
 func cmdTime(args []string) error {

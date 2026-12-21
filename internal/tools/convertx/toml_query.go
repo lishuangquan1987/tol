@@ -283,7 +283,25 @@ func (n *queryNode) childIndex(i int) *queryNode {
 	return c
 }
 
-func (n *queryNode) set(tokens []string, val string) {
+type queryToken struct {
+	key       string
+	bracketed bool
+}
+
+// queryIndexToken 报告一个 token 是否表示数组下标：只有来自方括号的 token 才
+// 参与数组判定（顶层 base 键即使全是数字也保持对象键，如 0=x → {"0":"x"}）。
+func queryIndexToken(tok queryToken) (int, bool) {
+	if !tok.bracketed {
+		return 0, false
+	}
+	idx, err := strconv.Atoi(tok.key)
+	if err != nil || idx < 0 {
+		return 0, false
+	}
+	return idx, true
+}
+
+func (n *queryNode) set(tokens []queryToken, val string) {
 	if len(tokens) == 0 {
 		if n.isSet || len(n.list) > 0 {
 			if len(n.list) == 0 {
@@ -298,13 +316,13 @@ func (n *queryNode) set(tokens []string, val string) {
 	}
 	tok := tokens[0]
 	rest := tokens[1:]
-	if len(tokens) > 1 {
-		if idx, err := strconv.Atoi(tok); err == nil && idx >= 0 {
-			n.childIndex(idx).set(rest, val)
-			return
-		}
+	// 数值下标作用于任意深度（包括最后一个 token）：a[0]=x 必须生成 {"a":["x"]}，
+	// a[0][b]=x 生成 {"a":[{"b":"x"}]}，而 a[b]=x 仍是对象键。
+	if idx, ok := queryIndexToken(tok); ok {
+		n.childIndex(idx).set(rest, val)
+		return
 	}
-	n.childMapKey(tok).set(rest, val)
+	n.childMapKey(tok.key).set(rest, val)
 }
 
 func (n *queryNode) value() any {
@@ -341,7 +359,7 @@ func (n *queryNode) value() any {
 	return ""
 }
 
-func splitQueryKeyTokens(key string) []string {
+func splitQueryKeyTokens(key string) []queryToken {
 	base := key
 	var brackets []string
 	for {
@@ -356,13 +374,15 @@ func splitQueryKeyTokens(key string) []string {
 		brackets = append(brackets, base[i+1:i+j])
 		base = base[:i] + base[i+j+1:]
 	}
-	tokens := []string{base}
-	tokens = append(tokens, brackets...)
+	tokens := []queryToken{{key: base}}
+	for _, b := range brackets {
+		tokens = append(tokens, queryToken{key: b, bracketed: true})
+	}
 	return tokens
 }
 
 // QueryToJSON 把 query string（或完整 URL）解析为格式化 JSON：
-// a[b]=1 成为嵌套对象，a[0]=x 成为数组，重复的顶层键合并为数组。
+// a[b]=1 成为嵌套对象，a[0]=x / a[0][b]=x 成为数组（含嵌套数组），重复的顶层键合并为数组。
 func QueryToJSON(src string) (string, error) {
 	if strings.TrimSpace(src) == "" {
 		return "", i18n.E("err.escape.empty")

@@ -27,6 +27,11 @@ const (
 // 过长内容既难被普通扫码枪可靠识别，也会让位图宽度与内存暴涨。
 const MaxCode128Bytes = 512
 
+// MaxPNGPixels 是 PNG 位图允许的最大像素数（800 万）。Code 128 达到 512 字符上限
+// 时模块数约 5700，若同时用高模块宽度 / 高度会生成数千万像素的 RGBA（上百 MB），
+// 因此 PNG 在分配位图前按总像素预算拒绝并提示降低尺寸；SVG 是矢量输出，不受此限。
+const MaxPNGPixels = 8_000_000
+
 // Symbologies 返回全部制式（界面下拉顺序）。
 var Symbologies = []Symbology{Code128, EAN13}
 
@@ -356,11 +361,15 @@ func PNG(content string, sym Symbology, module, height int) ([]byte, error) {
 	}
 	module, height = normalizeSize(module, height)
 	total := pat.QuietLeft + len(pat.Modules) + pat.QuietRight
-	img := image.NewRGBA(image.Rect(0, 0, total*module, height))
+	width := total * module
+	if int64(width)*int64(height) > MaxPNGPixels {
+		return nil, i18n.E("err.barcode.too_large", width, height, MaxPNGPixels/1_000_000)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	white := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
 	black := color.RGBA{A: 0xff}
 	for y := 0; y < height; y++ {
-		for x := 0; x < total*module; x++ {
+		for x := 0; x < width; x++ {
 			img.SetRGBA(x, y, white)
 		}
 	}

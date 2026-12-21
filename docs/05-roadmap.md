@@ -195,6 +195,7 @@
 - [x] 桌面截图入口对标 Snipaste / ShareX / Greenshot：入口显示键帽与已生效 / 未绑定 / 注册失败三态（失败 Alert 详情）；长提示拆成三步完成截图（框选区域 / 标注与打码 / 完成输出）与快捷键速查（确认 / 复制 / 保存 / 撤销 / 重做 / 取色 / 微调 / 取消）；桌面 / 手机 / 暗色英文 Tester 与 Web 降级验证；原生覆盖层与既有测试保持不变；差距见 `docs/04` §4.43
 - [x] 全量 UX 审查与修复（Round 29）：逐项复查 `cf49a9d..6258d15` 28 个提交，修复 Web 早期 15 页不安全定时器（实际 Web 验证 unit / base / JSON 自动）、首页文件拖入不识别、openWith 旧结果 / QR 不生成 / 历史重复、diff 忽略选项右列原文、JSON 错误摘录错位、Ctrl+Enter 模式、转换方向、时区暂停、GitHub 分页空页 / 状态泄漏 / 空搜索重译、设置恢复默认失败提示、Vault 搜索焦点、图片校验 / 语言、QR 模板 / 旧导出 / 解码取消、Recipe 错误被自动任务清掉 / 二进制回填、Base 重译、Compose 误判与测试偏好隔离；新增 4 组审计回归测试；剩余低优先级项见 `docs/04` §4.44
 +- [x] 审查后续补强（Round 30）：Base / Image 纳入 Ctrl+Cmd+Enter 与命令面板主操作；首页 `homeAutoAfter` 测试钩子 + `TestAuditHomeGeneration...` 真正验证旧任务丢弃与显式取消；GitHub 慢网络 / 慢解析错误确定性丢弃测试（两个错误分支）；Escape 智能候选校验 URL 组件口径并在切换后立即隐藏旧候选；详见 `docs/04` §4.45
++- [x] 最近一周全量代码审查与修复（Round 1）：对 `b57dede..6b0d997` 全仓 113 提交做 4 片只读审查，关闭 1 Critical（vault 弱 KDF → PBKDF2-HMAC-SHA256 600k + 随机盐 + 版本化信封 + 旧格式迁移）与 30+ Important（工具层 Schema/jq/PCRE/MD5/diff/Compose/图片/QR/Recipe/JWT/证书/Mock/NanoID/条码/ghx、UI 语言与竞态/持久化、平台 UIA/坐标/托盘/CLI/Scoop/CI、shotx 分层），补对应回归并全量复验；详见 `docs/04` §4.46
 - [ ] 继续逐页对标其余工具（按首屏频次 / 差距优先），每次记录标杆来源、对比结论与验证证据
 
 ## 每个里程碑的 DoD（完成定义）

@@ -1,11 +1,16 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
+	"github.com/lishuangquan1987/tol/internal/tools/diffx"
 	"github.com/lishuangquan1987/tol/internal/tools/imgx"
 )
 
@@ -106,5 +111,244 @@ func TestImageAndQRFlagValidation(t *testing.T) {
 	}
 	if st, err := os.Stat(out); err != nil || st.Size() == 0 {
 		t.Fatalf("qr output missing: %v", err)
+	}
+}
+
+func TestParseArgsOnlineFlagDoesNotConsumeHash(t *testing.T) {
+	const hash = "5d41402abc4b2a76b9719d911017c592"
+	// -online 是布尔开关：不能把紧随其后的 <md5> 吞成它的取值。
+	p := parseArgs([]string{"crack", "-online", hash})
+	if !p.bools["online"] {
+		t.Fatalf("-online should be a boolean flag: %+v", p)
+	}
+	if _, ok := p.flags["online"]; ok {
+		t.Fatalf("-online must not be stored as a value flag: %v", p.flags)
+	}
+	if strings.Join(p.pos, ",") != "crack,"+hash {
+		t.Fatalf("positional = %v, want crack + hash", p.pos)
+	}
+	// -online 与 -h 组合
+	p = parseArgs([]string{"-online", "-h", hash})
+	if !p.bools["online"] || p.flags["h"] != hash {
+		t.Fatalf("online + -h parse = %+v", p)
+	}
+	// --online=false 等号写法仍是布尔
+	p = parseArgs([]string{"--online=false", hash})
+	if p.bools["online"] || strings.Join(p.pos, ",") != hash {
+		t.Fatalf("online=false parse = %+v", p)
+	}
+}
+
+func TestHashCrackOnlineUsesDesktopKey(t *testing.T) {
+	origLookup, origKey := lookupMD5, md5DecryptKey
+	t.Cleanup(func() { lookupMD5, md5DecryptKey = origLookup, origKey })
+
+	var gotHash, gotKey string
+	called := 0
+	lookupMD5 = func(hash, key string) ([]platform.MD5Result, error) {
+		called++
+		gotHash, gotKey = hash, key
+		return []platform.MD5Result{{Provider: "md5decrypt.net", Plaintext: "hello", Found: true}}, nil
+	}
+	md5DecryptKey = func() string { return "  saved-key  " }
+
+	const hash = "5d41402abc4b2a76b9719d911017c592"
+	// 完整路径：tol hash crack -online -h <md5>（Run 会把 args[1:] 交给 cmdHash）。
+	if err := cmdHash([]string{"crack", "-online", "-h", hash}); err != nil {
+		t.Fatalf("hash crack online -h: %v", err)
+	}
+	if called != 1 || gotHash != hash || gotKey != "saved-key" {
+		t.Fatalf("lookup args = count=%d hash=%q key=%q, want hash %q and trimmed saved key", called, gotHash, gotKey, hash)
+	}
+	// 位置参数写法：tol hash crack -online <md5>
+	called = 0
+	if err := cmdHash([]string{"crack", "-online", hash}); err != nil {
+		t.Fatalf("hash crack online positional: %v", err)
+	}
+	if called != 1 || gotHash != hash || gotKey != "saved-key" {
+		t.Fatalf("positional lookup args = count=%d hash=%q key=%q", called, gotHash, gotKey)
+	}
+	// 无 key：仍调用 LookupMD5（由平台层跳过 md5decrypt，其余两个免 key 渠道继续）。
+	md5DecryptKey = func() string { return "   " }
+	called, gotKey = 0, "unset"
+	if err := cmdHash([]string{"crack", "-online", hash}); err != nil {
+		t.Fatalf("hash crack online without key: %v", err)
+	}
+	if called != 1 || gotKey != "" {
+		t.Fatalf("no-key lookup = count=%d key=%q, want empty key", called, gotKey)
+	}
+}
+
+func TestHashCrackMissingTargetStillErrors(t *testing.T) {
+	origLookup, origKey := lookupMD5, md5DecryptKey
+	t.Cleanup(func() { lookupMD5, md5DecryptKey = origLookup, origKey })
+	called := false
+	lookupMD5 = func(hash, key string) ([]platform.MD5Result, error) {
+		called = true
+		return nil, nil
+	}
+	md5DecryptKey = func() string { return "" }
+	if err := cmdHash([]string{"crack", "-online"}); err == nil {
+		t.Fatal("hash crack -online without target should error")
+	}
+	if called {
+		t.Fatal("lookup should not be called without target")
+	}
+}
+
+func TestGithubSearchFlagValidation(t *testing.T) {
+	// 非法 / 越界 / 缺值必须在发网络请求前报错，不能静默回退默认条数。
+	for _, args := range [][]string{
+		{"search", "tol", "-n", "abc"},
+		{"search", "tol", "-n"},
+		{"search", "tol", "-n", "0"},
+		{"search", "tol", "-n", "101"},
+		{"search", "tol", "-n", "-1"},
+	} {
+		p := parseArgs(args)
+		if err := cmdGithubSearch(p); err == nil {
+			t.Errorf("cmdGithubSearch(%v) should error", args)
+		}
+	}
+	// 合法范围由 intFlag + rangeFlag 接受（这里只验证解析层，不发请求）。
+	for _, raw := range []string{"1", "10", "100"} {
+		p := parseArgs([]string{"search", "tol", "-n", raw})
+		n, err := p.intFlag("n", 10)
+		if err != nil {
+			t.Fatalf("intFlag(%q): %v", raw, err)
+		}
+		if err := rangeFlag("n", n, 1, 100); err != nil {
+			t.Fatalf("rangeFlag(%q): %v", raw, err)
+		}
+	}
+	// 缺省为 10
+	if n, err := parseArgs([]string{"search", "tol"}).intFlag("n", 10); err != nil || n != 10 {
+		t.Fatalf("default -n = %d, %v; want 10", n, err)
+	}
+}
+
+func TestTruncateDescRuneSafe(t *testing.T) {
+	if got := truncateDesc("short", 60); got != "short" {
+		t.Fatalf("short desc = %q", got)
+	}
+	sixty := strings.Repeat("a", 60)
+	if got := truncateDesc(sixty, 60); got != sixty {
+		t.Fatalf("60 ascii should be unchanged, got %q", got)
+	}
+	if got := truncateDesc(sixty+"b", 60); got != sixty+"…" {
+		t.Fatalf("61 ascii = %q", got)
+	}
+	// 中文 70 个字符：不能按字节截断成非法 UTF-8，也不能少数 / 多数字符。
+	cn := strings.Repeat("中", 70)
+	got := truncateDesc(cn, 60)
+	if !strings.HasSuffix(got, "…") || len([]rune(got)) != 61 {
+		t.Fatalf("cn truncation rune len = %d (suffix ok=%v)", len([]rune(got)), strings.HasSuffix(got, "…"))
+	}
+	if got != strings.Repeat("中", 60)+"…" {
+		t.Fatalf("cn truncation content wrong: %q", got)
+	}
+	for _, r := range got {
+		if r == '\uFFFD' {
+			t.Fatalf("truncation produced replacement rune: %q", got)
+		}
+	}
+	// 混合 emoji / 中文 / ASCII
+	mixed := "TOL🚀" + strings.Repeat("测", 70)
+	m := truncateDesc(mixed, 60)
+	if len([]rune(m)) != 61 || !strings.HasSuffix(m, "…") {
+		t.Fatalf("mixed truncation rune len = %d", len([]rune(m)))
+	}
+	if !strings.HasPrefix(m, "TOL🚀") {
+		t.Fatalf("mixed truncation broke prefix: %q", m)
+	}
+}
+
+func TestReadAllLimited(t *testing.T) {
+	// 恰好到上限：允许
+	data, err := readAllLimited(strings.NewReader("0123456789"), 10)
+	if err != nil || string(data) != "0123456789" {
+		t.Fatalf("at limit = %q, %v", data, err)
+	}
+	// 超过上限 1 字节：报结构化错误
+	_, err = readAllLimited(strings.NewReader("0123456789X"), 10)
+	if err == nil {
+		t.Fatal("oversize input should error")
+	}
+	var ie *i18n.Error
+	if !errors.As(err, &ie) || ie.Key != "cli.input_too_large" {
+		t.Fatalf("oversize error = %v, want cli.input_too_large", err)
+	}
+	// 文件版同样有上限
+	path := filepath.Join(t.TempDir(), "big.txt")
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", 11)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readFileLimited(path, 10); err == nil {
+		t.Fatal("readFileLimited should reject oversize file")
+	}
+	if got, err := readFileLimited(path, 11); err != nil || string(got) != strings.Repeat("x", 11) {
+		t.Fatalf("readFileLimited at limit: len=%d err=%v", len(got), err)
+	}
+}
+
+func TestDiffLimitedReturnsWarningAndNonZero(t *testing.T) {
+	orig := diffLimit
+	t.Cleanup(func() { diffLimit = orig })
+	// 极小预算强制走 limited 保底分支。
+	diffLimit = diffx.Limit{MaxCells: 1, MaxBytes: 1, MaxLines: 1, Timeout: time.Nanosecond}
+	tmp := t.TempDir()
+	a := filepath.Join(tmp, "a.txt")
+	b := filepath.Join(tmp, "b.txt")
+	out := filepath.Join(tmp, "diff.txt")
+	if err := os.WriteFile(a, []byte("one\ntwo\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("one\nTWO\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := cmdDiff([]string{"-a", a, "-b", b, "-o", out})
+	if err == nil {
+		t.Fatal("limited diff should return a non-nil error so the CLI exits non-zero")
+	}
+	var ie *i18n.Error
+	if !errors.As(err, &ie) || ie.Key != "cli.diff_limited" {
+		t.Fatalf("diff error = %v, want cli.diff_limited", err)
+	}
+	// 保底差异仍应写出，方便用户看到已有结果。
+	if data, rerr := os.ReadFile(out); rerr != nil || len(data) == 0 {
+		t.Fatalf("limited diff output missing: len=%d err=%v", len(data), rerr)
+	}
+	// 正常预算：不报错。
+	diffLimit = diffx.DefaultLimit()
+	if err := cmdDiff([]string{"-a", a, "-b", b, "-o", out}); err != nil {
+		t.Fatalf("normal diff failed: %v", err)
+	}
+}
+
+func TestSubcommandHelp(t *testing.T) {
+	// --help / -help 不能落进输入读取（否则会报 no_input 或把 --help 当内容）。
+	for _, args := range [][]string{
+		{"json", "--help"},
+		{"diff", "--help"},
+		{"hash", "crack", "--help"},
+		{"github", "search", "--help"},
+		{"qr", "-help"},
+	} {
+		if code := Run(args, "test"); code != 0 {
+			t.Errorf("Run(%v) = %d, want 0 (help)", args, code)
+		}
+	}
+	// -h 在 hash crack 里是哈希目标，不是帮助。
+	if wantsHelp([]string{"crack", "-h", "5d41402abc4b2a76b9719d911017c592"}) {
+		t.Fatal("wantsHelp must not treat -h as help")
+	}
+	if got := subcommandUsage("hash", []string{"crack", "--help"}); got != "cli.hash_crack_usage" {
+		t.Fatalf("hash crack usage key = %q", got)
+	}
+	if got := subcommandUsage("github", []string{"search", "--help"}); got != "cli.github_search_usage" {
+		t.Fatalf("github search usage key = %q", got)
+	}
+	if got := subcommandUsage("nope", nil); got != "" {
+		t.Fatalf("unknown command usage key = %q", got)
 	}
 }

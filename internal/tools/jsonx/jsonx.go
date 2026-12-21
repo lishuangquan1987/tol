@@ -4,10 +4,13 @@ package jsonx
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -73,14 +76,23 @@ func Position(src string, offset int64) (line, col int) {
 func toSyntaxError(src string, err error) error {
 	switch e := err.(type) {
 	case *json.SyntaxError:
+		if strings.Contains(e.Error(), "unexpected end of JSON input") || strings.Contains(e.Error(), "unexpected EOF") {
+			line, col := Position(src, int64(len(src)))
+			return &SyntaxError{Line: line, Col: col, Key: "err.json.unexpected_eof"}
+		}
 		line, col := Position(src, e.Offset-1)
 		return &SyntaxError{Line: line, Col: col, Detail: e.Error()}
 	case *json.UnmarshalTypeError:
 		line, col := Position(src, e.Offset-1)
 		return &SyntaxError{Line: line, Col: col, Detail: e.Error()}
-	default:
-		return err
 	}
+	// 截断的 JSON（{"a":、[1,2,、"abc、tru 等）由标准库返回 io.ErrUnexpectedEOF，
+	// 这里统一转成带末尾位置与本地化文案的 SyntaxError，界面才能显示行列与 ^。
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		line, col := Position(src, int64(len(src)))
+		return &SyntaxError{Line: line, Col: col, Key: "err.json.unexpected_eof"}
+	}
+	return err
 }
 
 // prepare 返回可解析的 JSON 文本：严格 JSON 原样返回；
@@ -95,8 +107,15 @@ func prepare(src string) (string, error) {
 	if err := validateStrict(src); err == nil {
 		return trimmed, nil
 	}
-	if cleaned := CleanJSONC(trimmed); cleaned != trimmed && validateStrict(cleaned) == nil {
-		return strings.TrimSpace(cleaned), nil
+	// JSONC：在保留原始空白 / 换行的前提下清理注释与尾逗号，并把清理后文本的
+	// 错误位置映射回原文（否则语法错误会错误地指向注释行）。
+	cleaned, offs := cleanJSONCMapped(src)
+	if cleaned != src {
+		if err := validateStrict(cleaned); err == nil {
+			return strings.TrimSpace(cleaned), nil
+		} else {
+			return "", remapJSONCError(src, cleaned, offs, err)
+		}
 	}
 	return "", validateStrict(src)
 }
@@ -128,19 +147,32 @@ func validateStrict(src string) error {
 
 // CleanJSONC 去掉 // 与 /* */ 注释以及尾逗号；字符串字面量内的内容不受影响。
 func CleanJSONC(src string) string {
-	return stripTrailingCommas(stripComments(src))
+	cleaned, _ := cleanJSONCMapped(src)
+	return cleaned
 }
 
-func stripComments(src string) string {
+// cleanJSONCMapped 返回清理后的文本，以及清理后每个字节在原文中的字节偏移，
+// 供错误行列映射回原文使用。
+func cleanJSONCMapped(src string) (string, []int) {
+	cleaned, offs := stripCommentsMapped(src)
+	return stripTrailingCommasMapped(cleaned, offs)
+}
+
+func stripCommentsMapped(src string) (string, []int) {
 	b := []byte(src)
 	out := make([]byte, 0, len(b))
+	offs := make([]int, 0, len(b))
+	appendByte := func(c byte, off int) {
+		out = append(out, c)
+		offs = append(offs, off)
+	}
 	inStr := false
 	escaped := false
 	i := 0
 	for i < len(b) {
 		c := b[i]
 		if inStr {
-			out = append(out, c)
+			appendByte(c, i)
 			if escaped {
 				escaped = false
 			} else if c == '\\' {
@@ -154,7 +186,7 @@ func stripComments(src string) string {
 		switch c {
 		case '"':
 			inStr = true
-			out = append(out, c)
+			appendByte(c, i)
 			i++
 		case '/':
 			if i+1 < len(b) && b[i+1] == '/' {
@@ -167,7 +199,7 @@ func stripComments(src string) string {
 				i += 2
 				for i+1 < len(b) && !(b[i] == '*' && b[i+1] == '/') {
 					if b[i] == '\n' {
-						out = append(out, '\n')
+						appendByte('\n', i)
 					}
 					i++
 				}
@@ -178,25 +210,30 @@ func stripComments(src string) string {
 				}
 				continue
 			}
-			out = append(out, c)
+			appendByte(c, i)
 			i++
 		default:
-			out = append(out, c)
+			appendByte(c, i)
 			i++
 		}
 	}
-	return string(out)
+	return string(out), offs
 }
 
-func stripTrailingCommas(src string) string {
+func stripTrailingCommasMapped(src string, offs []int) (string, []int) {
 	b := []byte(src)
 	out := make([]byte, 0, len(b))
+	outOffs := make([]int, 0, len(b))
+	appendAt := func(i int) {
+		out = append(out, b[i])
+		outOffs = append(outOffs, offs[i])
+	}
 	inStr := false
 	escaped := false
 	for i := 0; i < len(b); i++ {
 		c := b[i]
 		if inStr {
-			out = append(out, c)
+			appendAt(i)
 			if escaped {
 				escaped = false
 			} else if c == '\\' {
@@ -208,7 +245,7 @@ func stripTrailingCommas(src string) string {
 		}
 		if c == '"' {
 			inStr = true
-			out = append(out, c)
+			appendAt(i)
 			continue
 		}
 		if c == ',' {
@@ -220,9 +257,55 @@ func stripTrailingCommas(src string) string {
 				continue
 			}
 		}
-		out = append(out, c)
+		appendAt(i)
 	}
-	return string(out)
+	return string(out), outOffs
+}
+
+// byteOffsetAtPosition 把清理后文本的（1 起始行、列，列按 rune 计数）换算成字节偏移。
+func byteOffsetAtPosition(s string, line, col int) int {
+	if line < 1 {
+		return 0
+	}
+	cur := 1
+	i := 0
+	for i < len(s) && cur < line {
+		if s[i] == '\n' {
+			cur++
+		}
+		i++
+	}
+	if cur < line {
+		return len(s)
+	}
+	for c := 1; c < col && i < len(s); c++ {
+		_, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+	}
+	return i
+}
+
+// mapCleanOffset 把清理后文本的字节偏移映射回原文偏移；文件末尾映射到原文末尾。
+func mapCleanOffset(offs []int, cleanOff, srcLen int) int {
+	if cleanOff < 0 {
+		return 0
+	}
+	if cleanOff >= len(offs) {
+		return srcLen
+	}
+	return offs[cleanOff]
+}
+
+// remapJSONCError 把针对清理后文本生成的 SyntaxError 行列映射回原文。
+func remapJSONCError(src, cleaned string, offs []int, err error) error {
+	se, ok := err.(*SyntaxError)
+	if !ok || se.Line <= 0 {
+		return err
+	}
+	cleanOff := byteOffsetAtPosition(cleaned, se.Line, se.Col)
+	origOff := mapCleanOffset(offs, cleanOff, len(src))
+	line, col := Position(src, int64(origOff))
+	return &SyntaxError{Line: line, Col: col, Key: se.Key, Args: se.Args, Detail: se.Detail}
 }
 
 // Format 格式化（或压缩）JSON。错误带行列位置。
@@ -357,8 +440,45 @@ func Decode(src string) (any, error) {
 	return v, nil
 }
 
+const (
+	// QueryTimeout 是 jq 查询的默认时间预算：repeat / while / range 等无限
+	// 表达式或极端回溯必须在预算内中止，不能把同步调用的界面卡死。
+	QueryTimeout = 2 * time.Second
+	// MaxQueryItems 是单次 jq 查询允许的最大结果条数（与正则 MaxMatches 一致）。
+	MaxQueryItems = 10_000
+	// MaxQueryBytes 是单次 jq 查询序列化输出的字节上限。
+	MaxQueryBytes = 4 << 20
+)
+
 // Query 用 jq 表达式查询 JSON，返回格式化后的结果（多结果以换行分隔）。
+// 默认带 2 秒时间预算、最多 10000 条结果与 4 MiB 输出上限。
 func Query(src, expr string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), QueryTimeout)
+	defer cancel()
+	return QueryWithContext(ctx, src, expr)
+}
+
+// QueryWithContext 与 Query 相同，但使用调用方提供的 context 控制超时 / 取消
+// （若 ctx 没有 deadline，仍会应用默认的 QueryTimeout 上限）。
+func QueryWithContext(ctx context.Context, src, expr string) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, QueryTimeout)
+		defer cancel()
+	}
+	return queryWithLimits(ctx, src, expr, MaxQueryItems, MaxQueryBytes)
+}
+
+// queryWithLimits 是 QueryWithContext 的实现；拆出条数 / 字节参数便于回归测试
+// 单独验证超时路径（不会被条数上限抢先截断）。
+func queryWithLimits(ctx context.Context, src, expr string, maxItems, maxBytes int) (string, error) {
+	timeout := func() error { return i18n.E("err.jsonx.jq_timeout") }
+	if ctx.Err() != nil {
+		return "", timeout()
+	}
 	v, err := Decode(src)
 	if err != nil {
 		return "", err
@@ -371,29 +491,39 @@ func Query(src, expr string) (string, error) {
 	if err != nil {
 		return "", i18n.E("err.jsonx.jq_syntax", err)
 	}
-	iter := q.Run(v)
-	var items []any
+	iter := q.RunWithContext(ctx, v)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	count := 0
 	for {
+		if ctx.Err() != nil {
+			return "", timeout()
+		}
 		out, ok := iter.Next()
 		if !ok {
 			break
 		}
 		if e, ok := out.(error); ok {
+			if errors.Is(e, context.DeadlineExceeded) || errors.Is(e, context.Canceled) || ctx.Err() != nil {
+				return "", timeout()
+			}
 			return "", i18n.E("err.jsonx.jq_run", e)
 		}
-		items = append(items, out)
-	}
-	if len(items) == 0 {
-		return "", nil
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	for _, it := range items {
-		if err := enc.Encode(it); err != nil {
+		count++
+		if count > maxItems {
+			return "", i18n.E("err.jsonx.jq_items", maxItems)
+		}
+		if err := enc.Encode(out); err != nil {
 			return "", err
 		}
+		if buf.Len() > maxBytes {
+			return "", i18n.E("err.jsonx.jq_bytes", float64(maxBytes)/(1<<20))
+		}
+	}
+	if count == 0 {
+		return "", nil
 	}
 	return strings.TrimRight(buf.String(), "\n"), nil
 }
@@ -413,7 +543,7 @@ func ToGoStruct(src, root string) (string, error) {
 	} else {
 		g.decls = append([]string{"type " + rootName + " " + g.typeFor(v, rootName+"Item") + "\n"}, g.decls...)
 	}
-	return strings.Join(g.decls, "\n"), nil
+	return g.source(), nil
 }
 
 // ToTSInterface 根据 JSON 样例生成 TypeScript interface 定义。
@@ -498,8 +628,15 @@ func sortedKeys(m map[string]any) []string {
 }
 
 type goGen struct {
-	decls []string
-	taken map[string]bool
+	decls   []string
+	methods []string
+	taken   map[string]bool
+}
+
+type goField struct {
+	goName string
+	key    string
+	typ    string
 }
 
 func (g *goGen) declName(base string) string {
@@ -544,12 +681,119 @@ func (g *goGen) object(name string, m map[string]any) {
 	var b strings.Builder
 	b.WriteString("type " + name + " struct {\n")
 	seen := map[string]bool{}
+	var fields []goField
+	needJSONMethods := false
 	for _, k := range sortedKeys(m) {
 		fn := fieldName(k, seen)
-		b.WriteString("\t" + fn + " " + g.typeFor(m[k], fn) + " `json:\"" + k + "\"`\n")
+		typ := g.typeFor(m[k], fn)
+		fields = append(fields, goField{goName: fn, key: k, typ: typ})
+		if !jsonTagUsable(k) {
+			needJSONMethods = true
+		}
+		switch {
+		case strings.Contains(k, ","):
+			// encoding/json 的 tag 语法里逗号后是选项（omitempty 等），无法表示
+			// 键名中的逗号；不写会误导的 tag，改由生成的方法显式映射。
+			b.WriteString("\t// JSON key " + strconv.Quote(k) + " cannot be represented in a json tag\n")
+			b.WriteString("\t// (a comma starts tag options); the generated JSON methods map it explicitly.\n")
+			b.WriteString("\t" + fn + " " + typ + "\n")
+		case !jsonTagUsable(k):
+			// 含引号 / 反斜杠 / 换行 / 反引号 / 撇号等字符：把整个 tag 内容按 Go
+			// 字符串规则转义。tag 内容本身含反引号时不能用原始字面量，改用带引号
+			// 的 Go 字符串字面量（避免像 `json:"a`b"` 那样提前闭合）。
+			tag := jsonTagContent(k)
+			if strings.ContainsRune(tag, '`') {
+				b.WriteString("\t" + fn + " " + typ + " " + strconv.Quote(tag) + "\n")
+			} else {
+				b.WriteString("\t" + fn + " " + typ + " `" + tag + "`\n")
+			}
+		default:
+			b.WriteString("\t" + fn + " " + typ + " `json:\"" + k + "\"`\n")
+		}
 	}
 	b.WriteString("}\n")
 	g.decls = append([]string{b.String()}, g.decls...)
+	if needJSONMethods {
+		g.methods = append(g.methods, g.jsonMethods(name, fields))
+	}
+}
+
+// source 拼出最终结果：有特殊 JSON 键时附带 encoding/json 导入与显式
+// MarshalJSON / UnmarshalJSON 方法，保证这些键在运行时也能正确映射。
+func (g *goGen) source() string {
+	out := strings.Join(g.decls, "\n")
+	if len(g.methods) == 0 {
+		return out
+	}
+	return "import \"encoding/json\"\n\n" + out + "\n" + strings.Join(g.methods, "\n")
+}
+
+// jsonTagUsable 报告键名能否被 encoding/json 原样用作 json tag 的 name。
+// 与标准库一致：name 不能含逗号（分隔选项），不能为空 / "-"，且只允许
+// 字母、数字与标准库 isValidTag 允许的标点；反引号、引号、反斜杠、换行、
+// 撇号等都会被标准库忽略，因此需要生成显式方法。
+func jsonTagUsable(key string) bool {
+	if key == "" || key == "-" || strings.Contains(key, ",") {
+		return false
+	}
+	for _, c := range key {
+		if strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", c) {
+			continue
+		}
+		if !unicode.IsLetter(c) && !unicode.IsDigit(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// jsonTagContent 构造 tag 内容（json:"..."），其中值按 Go 字符串转义规则编码，
+// 使 reflect.StructTag.Get("json") 解出的名称与原始键完全一致。
+func jsonTagContent(key string) string {
+	var b strings.Builder
+	b.WriteString(`json:"`)
+	for _, r := range key {
+		switch r {
+		case '\\':
+			b.WriteString(`\\`)
+		case '"':
+			b.WriteString(`\"`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 || r == 0x7f {
+				writeUnicodeUnit(&b, uint16(r))
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+func (g *goGen) jsonMethods(name string, fields []goField) string {
+	var b strings.Builder
+	b.WriteString("func (x *" + name + ") UnmarshalJSON(data []byte) error {\n")
+	b.WriteString("\tvar raw map[string]json.RawMessage\n")
+	b.WriteString("\tif err := json.Unmarshal(data, &raw); err != nil {\n\t\treturn err\n\t}\n")
+	for _, f := range fields {
+		b.WriteString("\tif v, ok := raw[" + strconv.Quote(f.key) + "]; ok {\n")
+		b.WriteString("\t\tif err := json.Unmarshal(v, &x." + f.goName + "); err != nil {\n\t\t\treturn err\n\t\t}\n")
+		b.WriteString("\t}\n")
+	}
+	b.WriteString("\treturn nil\n}\n\n")
+	b.WriteString("func (x " + name + ") MarshalJSON() ([]byte, error) {\n")
+	b.WriteString("\treturn json.Marshal(map[string]any{\n")
+	for _, f := range fields {
+		b.WriteString("\t\t" + strconv.Quote(f.key) + ": x." + f.goName + ",\n")
+	}
+	b.WriteString("\t})\n}\n")
+	return b.String()
 }
 
 type tsGen struct {

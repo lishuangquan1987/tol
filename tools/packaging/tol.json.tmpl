@@ -20,10 +20,18 @@
   "autoupdate": {
     "architecture": {
       "64bit": {
-        "url": "{{URL_BASE}}/tol-$version-windows-amd64.zip"
+        "url": "https://github.com/{{REPO}}/releases/download/v$version/tol-$version-windows-amd64.zip",
+        "hash": {
+          "url": "https://github.com/{{REPO}}/releases/download/v$version/SHA256SUMS",
+          "regex": "(?m)^([0-9a-fA-F]{64})\\s+\\*?tol-$version-windows-amd64\\.zip\\s*$"
+        }
       },
       "arm64": {
-        "url": "{{URL_BASE}}/tol-$version-windows-arm64.zip"
+        "url": "https://github.com/{{REPO}}/releases/download/v$version/tol-$version-windows-arm64.zip",
+        "hash": {
+          "url": "https://github.com/{{REPO}}/releases/download/v$version/SHA256SUMS",
+          "regex": "(?m)^([0-9a-fA-F]{64})\\s+\\*?tol-$version-windows-arm64\\.zip\\s*$"
+        }
       }
     }
   }

@@ -78,7 +78,7 @@ MD5 在数学上不可逆，不存在一般性求逆算法。本工具提供「�
 
 | 深度规格 | 验收标准 |
 | --- | --- |
-| 本地反查：内置约 300 条常见口令字典 + 有界枚举（纯数字 ≤8 位 / 小写字母 ≤6 位 / 数字+小写 ≤5 位），全部模式共享 4×10⁸ 候选预算硬上限 | `123456` / `password` / `12345678` 命中；9 位数与 7 位小写不在枚举空间内（枚举到上限即止并提示收窄），不会长时间卡死；反查在后台执行，界面显示进行中状态 |
+| 本地反查：内置约 300 条常见口令字典 + 有界枚举（默认上限：纯数字 ≤7 位 / 小写字母 ≤5 位 / 数字+小写 ≤4 位；推荐 6 位数字 / 4 位小写 / 4 位数字+小写以内），全部模式共享 1500 万候选与 2 秒时间双预算硬上限 | `123456` / `password` / `12345678` 命中；9 位数与 7 位小写不在枚举空间内；超出预算返回 `CrackBudget` 并提示收窄，不会长时间卡死；反查在后台执行，界面显示进行中状态；`CrackMD5Context`/`CrackMD5MultiContext` 支持调用方取消，`CrackMD5Multi` 对非法哈希返回 `CrackInvalid`，UI 在启动前用 `NormalizeHash` 给出具体格式错误并随语言重译 |
 | 在线反查（桌面专属）：nitrxgen.net（无 key）与 md5decrypt.net（免费 key，100 次/月，**设置页录入、本地偏好存储**）双渠道，单渠道 5 秒超时、失败跳下一家；**命中明文先本地重算 MD5 复核再展示**；解析用标准库 `encoding/json` | Web 端置灰并提示"需桌面端"；渠道返回错误明文被复核丢弃；全部失败提示"收录有限不代表不存在"；未配置 key 时文案如实说明只有 nitrxgen 渠道 |
 | 多模式并行：字典 / 纯数字 / 小写 / 数字+小写复选，命中即停 | 勾选多模式后自动依次尝试，预算跨模式共享 |
 | CLI：`tol hash crack -h <md5> [-mode ...] [-max N] [-online]`（`-online` 读取设置页 key） | `tol hash crack -mode digits 25d55ad283aa400af464c76d713c07ad` 输出 `12345678` |
@@ -92,12 +92,12 @@ MD5 在数学上不可逆，不存在一般性求逆算法。本工具提供「�
 | 卡片 | 深度规格 | 验收标准 |
 | --- | --- | --- |
 | ⓪ 仓库浏览与 release 下载（桌面专属） | 关键字搜索仓库（GitHub Search API，按 star 排序取前 15）→ 点仓库列 Releases → 点 release 列附件（名称 + 人类可读大小）→ 点附件下载；下载前并发探测全部镜像延迟并缓存，**按延迟最小优先逐个镜像自动后台切换**（网络错误 / 非 2xx 即换下一个）；进度按百分比显示，结果给出保存路径。API 解析为 ghx 纯函数（`ParseRepoSearch` / `ParseReleases`，标准库 JSON），网络只在 UI 桌面层 | 搜索「dev sidecar」能列出 dev-sidecar；附件下载在首选镜像失败时自动切换次选；API 限流（403/429）给出明确提示；Web 端降级说明 |
-| ① 链接转换 | 识别 `github.com` 仓库 / blob / tree、`raw.githubusercontent.com`、gist（页面与 raw）、`codeload`（archive）、`/releases/download/` 附件（路径段级匹配）、`git@github.com:` SSH、`.git` clone 与 `owner/repo` 简写；生成 gh-proxy 系镜像（ghfast.top / gh-proxy.com / ghproxy.net / hub.gitmirror.com）完整 URL + clone 命令 + `git config insteadOf` 片段（含恢复直连，注释按界面语言渲染）；支持自定义镜像前缀（同样进入 config 片段） | 粘贴 release 附件地址一键得到 4 个镜像下载地址；SSH 地址自动转 https 并提示 |
+| ① 链接转换 | 识别 `github.com` 仓库 / blob / tree、`raw.githubusercontent.com`、gist（页面与 raw）、`codeload`（archive）、`/releases/download/` 附件（路径段级匹配）、`git@github.com:` SSH、`.git` clone 与 `owner/repo` 简写；`avatars.githubusercontent.com` / `objects.githubusercontent.com` 归为资产地址（不再误当 owner/repo）；生成 gh-proxy 系镜像（ghfast.top / gh-proxy.com / ghproxy.net / hub.gitmirror.com）完整 URL + clone 命令 + `git config insteadOf` 片段（含恢复直连，注释按界面语言渲染）；支持自定义镜像前缀（同样进入 config 片段；校验为合法 http(s) URL，拒绝空白 / 引号 / 控制字符 / query / fragment 等） | 粘贴 release 附件地址一键得到 4 个镜像下载地址；SSH 地址自动转 https 并提示；非法自定义前缀明确报错，不进入 git config |
 | ② 镜像测速 | 桌面端并发 HEAD 请求（3 秒超时）按延迟排序，标出最快镜像；**非 2xx 响应视为失败**；Web 端降级并说明原因 | 镜像失效（超时 / 4xx / 5xx）显示"失败"而非卡死，僵尸镜像不会被推荐 |
 | ③ hosts 加速 | 拉取 GitHub520（每日更新，30k+ star，**经镜像 URL 包装**）与 ineo6/hosts（每日更新，托管 gitlab.com 直连）hosts 内容；多源回退，5 秒超时；只保留 GitHub 相关系目；**内容展示 + 复制 + 来源标注** + 三平台 hosts 文件路径与刷新 DNS 指引；**绝不自动写系统文件** | 断网时明确报错；Windows 指引含 `ipconfig /flushdns` |
 | ④ 深度加速指引 | 推荐成熟独立开源方案：dev-sidecar 开发者边车（25.5k star，本地代理覆盖 GitHub/npm/StackOverflow，2026-12 仍活跃）与 FastGithub 社区维护版；说明其需安装与系统代理 / 证书配置，附官方仓库地址 | 需要完整“打开就顺畅”体验的用户有明确去处；TOL 保持零权限零安装 |
 
-CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（prefix 对两种模式都生效，也可从 stdin 传入链接）；`tol github search <关键字> [-n 条数]` 搜索仓库；`tol github releases <owner/repo>` 列出 release 与附件。首页粘贴 GitHub 链接（https / SSH / owner-repo 简写）时自动追加"去 GitHub 加速"动作。镜像站会随时间失效：测速卡验证可用性、自定义前缀兜底，清单集中在 `ghx.Mirrors()` 便于维护。GitHub API 未认证限流为 10 次/分钟，界面与 CLI 均给出明确提示。
+CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（prefix 对两种模式都生效，也可从 stdin 传入链接）；`tol github search <关键字> [-n 条数]` 搜索仓库（`-n` 为 1–100 整数，非法值明确报错）；`tol github releases <owner/repo>` 列出 release 与附件。首页粘贴 GitHub 链接时追加「去 GitHub 加速」动作：https / SSH / `owner/repo.git` 直接作为 GitHub 链接；裸 `owner/repo` 有歧义（`and/or`、`src/main.go`、`2026/12` 等），只降级为**纯文本结果里的可选 GitHub 动作**，不覆盖文本主结论。镜像站会随时间失效：测速卡验证可用性、自定义前缀兜底，清单集中在 `ghx.Mirrors()` 便于维护。GitHub API 未认证限流为 10 次/分钟，界面与 CLI 均给出明确提示。
 
 依赖：`internal/tools/ghx` 纯函数（不碰网络）；网络请求在 `ui/gh_desktop.go`（`//go:build !js`）与 `internal/platform`。
 
@@ -108,7 +108,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 | 深度规格 | 验收标准 |
 | --- | --- |
 | 默认 RE2（标准库 `regexp`）；界面明确标注“不支持前后瞻 / 反向引用”，需要时可切 PCRE 兼容模式（`dlclark/regexp2`） | 用户知道为什么 `(?<=a)` 在默认模式下报错 |
-| 分组表格、替换预览（`$1` / 命名组）、多行样本、常用正则库、生成 Go / JS / Python 代码 | 10 MB 日志匹配设超时，不卡死 |
+| 分组表格、替换预览（`$1` / 命名组）、多行样本、常用正则库、生成 Go / JS / Python 代码 | 输入上限 4 MiB；PCRE 模式在 2 秒总预算内匹配（含整次 find / replace 循环，rune→byte 偏移一次构建），超限 / 超时返回明确错误，不卡死 |
 
 **当前状态（v0.2.2）**：RE2 匹配 / 替换 / 分组表格已上线；新增 10 个常用预设（邮箱、手机号、URL、IPv4、日期、时间、身份证、十六进制颜色、HTML 标签、连续中文）与 Go / JavaScript / Python 代码生成；界面明确提示不支持前后瞻与反向引用。新增 PCRE 兼容模式开关（`dlclark/regexp2`）：支持前后瞻、反向引用与 `(?<name>…)` 命名分组，带 2 秒超时保护；默认仍为 RE2，切换后自动重跑上次匹配并提示语法差异。 v0.4.1 起 RE2 与 PCRE 模式单次最多返回 `MaxMatches = 10,000` 条匹配，零宽模式（如 `x*`）超限时 `Result.Truncated=true`，界面提示已截断，避免数百万空匹配占满内存与渲染。
 
@@ -123,8 +123,8 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 **当前状态（v0.2.0）**：
 - 生成：文本 / URL / WiFi / vCard / 短信 / 地理 / 邮件 / 电话模板；L/M/Q/H 纠错；SVG（可改前景 / 背景色）与 PNG（可嵌 Logo，居中圆形白底）；批量每行一个导出 ZIP。
-- 反向解码：`internal/tools/qrx/decode.go` 自研纯 Go 解码器（Otsu / 自适应二值化、定位点识别、仿射采样、BCH 格式纠错、Reed-Solomon 纠错、数字/字母数字/字节/ECI 段解析，UTF-8 失败回退 GBK）；支持 PNG / JPEG / GIF、旋转与局部遮挡（配合 H 级）。桌面端可从文件 / 剪贴板读图，Web 端可粘贴图片 Base64 / data URI；Web 端同样支持浏览器文件选择 / 剪贴板选图作为 Logo 或解码输入，PNG 保存触发浏览器下载。
-- 颜色与校验：前景 / 背景色实时色块预览、无效颜色明确报错并规范化输出；PNG 按自定义颜色与 Logo 合成（Logo 预乘 alpha 正确合成），带 Logo 的 PNG 已验证可被解码器读出。
+- 反向解码：`internal/tools/qrx/decode.go` 自研纯 Go 解码器（Otsu / 自适应二值化、定位点识别、仿射采样、BCH 格式纠错、Reed-Solomon 纠错、数字/字母数字/字节/ECI/FNC1 段解析，UTF-8 失败回退 GBK）；支持 PNG / JPEG / GIF、旋转与局部遮挡（配合 H 级）。解码前先 `DecodeConfig` 读头，超过 40M 像素拒绝完整解码；不支持的段模式（Kanji / Hanzi / Structured Append 等）明确报“不支持”，不再静默截断或返回空成功；FNC1 第二位置消费 8 位应用指示符。桌面端可从文件 / 剪贴板读图，Web 端可粘贴图片 Base64 / data URI；Web 端同样支持浏览器文件选择 / 剪贴板选图作为 Logo 或解码输入，PNG 保存触发浏览器下载。
+- 颜色与校验：前景 / 背景色实时色块预览、无效颜色明确报错并规范化输出（`SVGColor` 与 `EncodePNGStyled` 口径一致，不再静默回退）；PNG 按自定义颜色与 Logo 合成（Logo 预乘 alpha 正确合成），带 Logo 的 PNG 已验证可被解码器读出；Logo 先校验字节 ≤2 MiB、像素 ≤4M 再解码。
 - 体积：解码器不引入第三方二维码库；不设 6 MiB 硬性上限，构建仍输出 Web wasm gzip 体积。
 
 ## 4.7 文本 diff
@@ -162,7 +162,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 **验收**：粘一段被压缩后的 Base64，一步看到解压后的 JSON 数组，且每步中间结果可见。
 
-**当前状态（v0.4.1）**：已实现（`internal/tools/recipe` + 界面「流水线 Recipe」），支持 18 种操作、单步失败即停、导出 / 导入分享串；桌面端保存到用户偏好、Web 端保存到 `localStorage`；内置 4 套常用模板；支持把配方编码进 `?recipe=` 链接打开即恢复。资源边界：最多 32 步、单步参数 4 KiB、分享串 512 KiB、gzip 解压输出 32 MiB；载入已保存配方复用 `Validate` 校验；`sortLines` 改用 `sort.Strings`（O(n log n)）。
+**当前状态（v0.4.1）**：已实现（`internal/tools/recipe` + 界面「流水线 Recipe」），支持 18 种操作、单步失败即停、导出 / 导入分享串；桌面端保存到用户偏好、Web 端保存到 `localStorage`；内置 4 套常用模板；支持把配方编码进 `?recipe=` 链接打开即恢复（分享链接只载入内存，**不覆盖**用户已保存配方；步骤类型 / jq 参数编辑会立即落盘）。资源边界：最多 32 步、单步参数 4 KiB、分享串 512 KiB、gzip 解压输出 32 MiB；行级操作（`text_sort` / `text_unique`）另有单次 10 万行与 16 MiB 行工作量预算（超限返回本地化错误，避免小压缩串放大出 GB 级分配）；载入已保存配方复用 `Validate` 校验；`sortLines` 改用 `sort.Strings`（O(n log n)）。
 
 ## 4.9 桌面截图（微信式，桌面专属）
 
@@ -171,7 +171,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 | 项 | 规格 |
 | --- | --- |
 | 触发 | 全局快捷键默认 `CmdOrCtrl+Shift+A`（避开微信 `Alt+A`，可在“设置”页用按键录制器修改 / 清除 / 恢复默认；用 `GlobalShortcut.RegisterWith` 描述用途以适配 Wayland 门户）；主窗口按钮 / 托盘菜单同入口；快捷键被占用时明确提示并可重设 |
-| 设置与托盘 | 桌面“设置”页（侧栏底部常驻入口）：截图快捷键、唤醒 TOL 快捷键（默认 `Alt+Shift+T`，后台 / 托盘时恢复并聚焦主窗口）均可录制、撤销与恢复默认，偏好持久化；关闭窗口 / 最小化窗口时隐藏到系统托盘可分别开关；托盘图标左键恢复主窗口、右键菜单（显示主窗口 / 立即截图 / 退出 TOL）；macOS 点击 Dock 图标或应用重新激活且无可见窗口时同样恢复 |
+| 设置与托盘 | 桌面“设置”页（侧栏底部常驻入口）：截图快捷键、唤醒 TOL 快捷键（默认 `Alt+Shift+T`，后台 / 托盘时恢复并聚焦主窗口）均可录制、撤销与恢复默认，偏好持久化；关闭窗口 / 最小化窗口时隐藏到系统托盘可分别开关；托盘图标左键恢复主窗口、右键菜单（显示主窗口 / 立即截图 / 退出 TOL）；Linux 将菜单持久挂在托盘图标上（MyGo Linux `PopUpMenu` 为空操作，部分 SNI 面板左键即弹菜单，菜单首项可恢复主窗口）；macOS 点击 Dock 图标或应用重新激活且无可见窗口时同样恢复 |
 | 冻结与覆盖层 | 触发瞬间捕获光标所在显示器的整屏图像；每屏一个无边框、透明、置顶全屏覆盖窗显示冻结图；选区外压暗约 50%，选框保持原亮度；显示选区尺寸与十字辅助线；支持拖动选区、方向键微调、`Shift` 等比、`Enter` / 双击确认、`Esc` 取消 |
 | 标注 | 矩形、椭圆、箭头、画笔、马赛克（像素化强度可调）、文字、序号；颜色与线宽可选；撤销 / 重做（`Ctrl+Z` / `Ctrl+Shift+Z`）；确认前不修改原图 |
 | 输出 | 默认复制为 PNG 到剪贴板并提示；`Ctrl+S` 保存文件（记住上次目录）；可选“贴到 TOL 窗口”；不加水印 |
@@ -259,13 +259,13 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 ### 条形码（`internal/tools/barcodex`）
 
 - 制式：Code 128（可打印 ASCII 32–126，107 符号表；纯数字偶数位直接 Start C，其余在连续 4 位以上数字处自动切换 B/C，奇数位数字先 B 编一位再切 C；mod 103 校验；左右静区各 10 模块）、EAN-13（12 位自动补校验位 / 13 位校验，错误校验位报“最后一位应为 X”；首位数字通过左侧 6 位 L/G 奇偶排列表达；左静区 11、右静区 7 模块）。
-- 输出：SVG 源码（可复制 / 保存 SVG）与 PNG 位图预览（点击可放大、可保存 PNG）；模块宽度 1–8 px、高度 24–240 px；字典型错误提示中文 / 英文对应（含非法字符位置）。
+- 输出：SVG 源码（可复制 / 保存 SVG）与 PNG 位图预览（点击可放大、可保存 PNG）；模块宽度 1–8 px、高度 24–240 px；PNG 分配前校验总像素上限 8,000,000（超限返回本地化错误，SVG 不受限，避免 512 字符 + module 8/height 240 生成 45,496×240 px 的 43.7MB RGBA 缓冲）；字典型错误提示中文 / 英文对应（含非法字符位置）。
 - 验收：单测校验符号表结构、Code 128 纯数字 / 混合 / 奇数位公式与校验值、EAN-13 校验位与 95 模块结构、SVG 宽度与 PNG 像素（静区为白、首模块为黑）；桌面与手机视口实测预览清晰、按钮与字段无溢出。
 
 ### 证书解析（`internal/tools/certx`）
 
-- 输入：单张或多张 PEM 证书（私钥等非证书块忽略，兼容单张 DER）；错误分“空输入 / 未找到证书 / 第 N 张解析失败”。
-- 输出：逐张展示主题、颁发者、序列号（十六进制）、有效期状态（有效剩余天数 / 已过期天数 / 尚未生效天数）、NotBefore / NotAfter（UTC RFC3339）、SAN（DNS / IP / Email）、公钥算法（RSA 位数 / ECDSA 曲线 / Ed25519）、签名算法、是否 CA / 自签名、SHA-1 与 SHA-256 冒号分隔指纹。
+- 输入：单张或多张 PEM 证书（只接受 `CERTIFICATE` / `X509 CERTIFICATE` / `TRUSTED CERTIFICATE`；私钥、CSR `CERTIFICATE REQUEST` 等非证书块忽略，不再把 CSR 当证书导致整批失败；兼容单张 DER）；错误分“空输入 / 未找到证书 / 第 N 张解析失败”。
+- 输出：逐张展示主题、颁发者、序列号（十六进制）、有效期状态（有效剩余天数 / 已过期天数 / 尚未生效天数）、NotBefore / NotAfter（UTC RFC3339）、SAN（DNS / IP / Email）、公钥算法（RSA 位数 / ECDSA 曲线 / Ed25519）、签名算法、是否 CA / 自签名（自签名需同时满足 Issuer==Subject 且验签通过，同名换钥不会误报）、SHA-1 与 SHA-256 冒号分隔指纹。
 - 示例：内置 CN=TOL Sample 的 ECDSA P-256 自签 CA 证书（2024–2124，SAN `tol.local` / `cert.tol.local` / `127.0.0.1` / `dev@tol.local`），一键填入并解析；结果卡片可复制报告，切换语言后重新渲染标签与状态。
 - 验收：单测覆盖示例证书全部字段与指纹、证书链 + 忽略私钥块、空 / 非证书 / 损坏证书报错、有效期状态边界；`ui/cert_test.go` 验证中英文报告标签与状态；桌面端与 Web 手机视口实测解析结果与布局。
 
@@ -353,7 +353,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - HMAC 签名：算法 SHA-256（默认）/ SHA-512 / SHA-1 / MD5；算法、密钥或消息变化后 160 ms 防抖自动重算；HEX 与 Base64 拆成独立代码块各自复制，底部保留「复制全部文本」；消息 >256 KiB 清空过期结果并暂停自动计算，点「重新计算」仍可立即运行；空密钥或空消息不产生结果也不报错；自动重算不写历史。
 - AES-256-GCM：口令任意字符串，本地经 SHA-256 派生 256 位密钥；加密使用 `crypto/rand` 随机 12 字节 nonce，输出 Base64（nonce + 密文 + 认证标签），相同明文每次密文不同；解密对错误口令、非法 Base64、过短密文或篡改数据统一提示“解密失败：密文格式无效、口令错误或数据被篡改”。首次使用需显式选择「加密」或「解密」；之后明文 / 密文、口令或「生成随机口令」变化 200 ms 自动按上次方向重算；输入 >256 KiB 清空过期结果并暂停，按钮仍可立即运行。结果标题明确「加密结果（Base64 密文）」或「解密结果（明文）」，结果位于按钮之前，提供复制结果与「用作输入」（回填并复位方向，避免对回填结果自动重复旧方向）。
 - “生成随机口令”按钮生成 32 字节随机密钥（URL-safe Base64，43 字符）；提供“加密”（主按钮，`Ctrl/Cmd+Enter` 执行）、“解密”与清空按钮；当前生效方向按钮用主色高亮；清空取消待执行任务并复位口令 / 输入 / 结果 / 错误 / 方向 / 暂停；页面说明所有运算在本地完成，不上传输入或密钥。加密输入不写入历史记录，避免把密钥 / 明文留在历史摘要中。`openWith("crypto", text)` 带入消息时清空旧密钥 / 旧结果，避免用陈旧密钥悄悄签名新文本。
-- 说明与取舍：不复刻过时的 DES / 3DES / RC4 / ECB 等弱算法，避免给出错误的安全示范；也不提供可随意选择密钥编码 / IV / 认证标签长度等容易误用的低层旋钮，固定 AES-256-GCM + SHA-256 口令派生 + 每次随机 nonce，优先给出安全默认。
+- 说明与取舍：不复刻过时的 DES / 3DES / RC4 / ECB 等弱算法，避免给出错误的安全示范；也不提供可随意选择密钥编码 / IV / 认证标签长度等容易误用的低层旋钮，固定 AES-256-GCM + SHA-256 口令派生 + 每次随机 nonce，优先给出安全默认。（单次 SHA-256 快速派生仅保留给独立 AES 演示工具；密码箱已改用 PBKDF2-HMAC-SHA256 600k + 随机盐，见 §4.37。）
 
 **加密工具体验升级（2026-12，见 §4.26）**：HMAC 从即时整段文本改为 160 ms 防抖 + 256 KiB 暂停、HEX / Base64 分区复制 + 全部复制；AES 从只能手动点按钮改为「首次显式选方向、之后自动按上次方向重算」，模式按钮高亮、结果标题区分明文 / 密文、结果上移并支持复制 / 用作输入、回填后复位方向。未做 HMAC 校验已有 MAC、密钥 Hex/Base64 解码、AES-128/192 与 CBC/CTR/ECB、IV 自定义等，见 §4.26 差距记录。
 
@@ -1191,7 +1191,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 | 删除与误触保护 | 密码管理器普遍需显式确认后才删除；TOL 旧版点击删除图标立即写加密文件，无法撤销 | 删除图标改为进入条目内确认状态：显示「确认删除『标题』？此操作不可撤销。」+ 红色「确认删除」+「取消」；取消保留条目；只有确认才调用 `vaultDelete` 写回文件；搜索 / 清空筛选 / 锁定会取消待确认；确认按钮使用主题 danger 色，不引入系统原生弹窗 | 防止误删、无模态打断；**没有** 回收站 / 撤销 / 批量删除 / 删除后恢复 |
 | 搜索与状态可见性 | KeePassXC 支持高级模式搜索；TOL 旧版只有子串筛选，无结果与空库提示相同 | 搜索框旁显示「共 N 条」或「匹配 M / 共 N 条」；有筛选但无结果时显示「没有匹配『关键词』的条目。」+「清空筛选」按钮（保留搜索词，不丢上下文）；空库仍显示「暂无条目：点『新增』保存第一条账号密码。」；搜索 / 清空筛选会取消待确认删除 | 不再把「搜不到」误报成「没有条目」；**没有** 分组 / 标签 / 高级正则搜索 / 排序 |
 | 锁定与恢复 | KeePassXC 可手动锁定 / 快速解锁；TOL 旧版手动锁定但保留部分状态 | 锁定清除主口令、解密条目、显隐映射、搜索词、表单、待确认删除并刷新列表；重新解锁需正确主口令，错误时报「主口令错误，或密码箱文件已损坏」且不加载条目；正确后条目从加密文件恢复 | 锁定清理更完整且可验证；**没有** 空闲自动锁定 / 系统空闲检测 / 生物识别 / 快速解锁 |
-| 隐私与安全 | KeePassXC 离线无云，1Password / Bitwarden 为云端或付费服务；TOL 旧版本地 AES-256-GCM、主口令仅内存 | 维持 AES-256-GCM 本地单文件、主口令仅内存、不上传、无账号 / 付费；测试在隔离临时配置目录运行并断言加密文件不包含主口令、条目标题、账号或密码明文；Web 构建继续显示「此功能仅在桌面端可用」降级说明 | 本地离线隐私明确占优；**没有** 第三方安全审计 / 生物识别 / 硬件密钥 / 多设备同步 / 泄露监控 |
+| 隐私与安全 | KeePassXC 离线无云，1Password / Bitwarden 为云端或付费服务；TOL 旧版本地 AES-256-GCM、主口令仅内存 | 维持 AES-256-GCM 本地单文件、主口令仅内存、不上传、无账号 / 付费；**Round 1 代码审查修复后**主口令经每次保存随机 16 字节盐 + PBKDF2-HMAC-SHA256（600,000 次）派生 256 位密钥，使用绑定版本 / KDF / 迭代次数的 AAD，密文写入 v2 JSON 信封（magic/version/kdf/iterations/salt/nonce/ciphertext）；临时文件 0600 + fsync + 原子改名，Windows/Unix 文件均不暴露组 / 其他读权限；旧版单次 SHA-256 格式仍可解锁并在成功后尽力透明迁移到 v2；`crypto/pbkdf2` 为 Go 1.27 标准库，无新依赖；测试在隔离临时配置目录运行并断言加密文件不包含主口令、条目标题、账号、密码或盐 / 密文明文、篡改密文 / 迭代次数 / 版本统一 `ErrLocked`、随机盐与密文每次不同；Web 构建继续显示「此功能仅在桌面端可用」降级说明 | 本地离线隐私明确占优，弱 KDF 阻断项已关闭；**没有** 第三方安全审计 / 生物识别 / 硬件密钥 / 多设备同步 / 泄露监控 |
 
 **有意不做 / 已知差距**：条目附件 / 自定义图标 / 分组 / 标签 / 自定义字段 / 历史版本 / 回收站；高级搜索、排序、批量选择 / 批量删除；可配置主口令策略（口令短语、随机主口令、Secret Key）、空闲自动锁定 / 系统屏保锁定；自动填充 / 浏览器扩展 / Auto-Type / 打开网址；TOTP / Passkeys / 泄露监控（Watchtower 类）/ 强弱审计 / 安全分享 / 云同步 / 多设备；导入导出 CSV / KDBX / JSON、合并冲突、备份恢复；第三方安全审计 / 生物识别 / 硬件密钥；删除确认不是原生模态弹窗（条目内确认，键盘 Esc 关闭未实现）。
 
@@ -1465,3 +1465,57 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **GitHub 慢错误 / 慢解析错误不能覆盖新查询**：`TestGhAuditStaleSlowErrorsDropped` 用两个子用例（网络错误、解析错误）先发慢请求再发快查询；快查询完成后释放慢响应，再把 `postUI` 回调桥接到专用 channel，确定性等到迟到的错误回调被调用，断言 `ghBrowseErr / ghBrowseErrR` 仍为空、结果仍是快查询、页码不变。既覆盖了两个错误分支的 generation 守卫，也避免仅靠 `Sleep` 猜测回调执行。
 - **Escape 智能候选口径新鲜度**：`escapeSmartState` 增加 `URLComponent bool`，渲染时同时校验输入与 URL 组件模式；切换「URL 空格编码为 %20（组件模式）」后，旧口径候选立即隐藏，180 ms 后按新口径重算再显示。`TestAuditEscapeSmartCandidatesHideImmediatelyOnOptionChange` 通过真实 Tester 先确认候选可见，切选项后立即不可见，再 `refreshEscapeSmartNow()` 后恢复可见。
 - **Round 30 验证**：上述新增回归 + 既有相关测试全通过；`gofmt -l .`、`git diff --check`、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译通过；最终 Web 构建 wasm gzip **6,822,402 字节（约 6.51 MB）**。已知剩余项（非阻塞）见 §4.44 的未验证清单与原生截图广度差距说明；`-race` 未运行、真实桌面系统热键 / 抓屏未人工复验的边界不变。
+
+## 4.46 最近一周全量代码审查与修复（2026-12-21，Round 1）
+
+**范围**：`b57dede..6b0d997`（2026-12-17..12-21，113 个提交，项目本周创建故同全仓）。4 个只读审查代理按工具层 A / B、UI/i18n、平台/CLI/发布流水线分工，在仓库外临时模块与临时副本中实际复现；主代理复核关键证据后分 4 个修复批次 + 主代理 C1/杂项修复全部落地。审查发现 **1 项 Critical、30+ 项 Important、若干 Minor**，以下逐组记录修复与回归；历史章节（§4.44–§4.45）的「已修复 / 剩余」以本节为最新状态。
+
+### Critical 修复
+
+- **密码箱弱 KDF**：`vaultx` 改为 v2 JSON 信封（`magic/version/kdf/iterations/salt/nonce/ciphertext`），主口令经随机 16 字节盐 + `crypto/pbkdf2` PBKDF2-HMAC-SHA256 600,000 次派生 256 位密钥（Go 1.27 标准库，无新依赖），AES-256-GCM + 绑定版本/KDF/迭代次数的 AAD；每次保存随机盐与 nonce；临时文件 `CreateTemp` 0600 + `Sync` + 原子改名 + 目录 fsync（失败忽略）。旧版单次 SHA-256 密文仍可解锁，成功后尽力透明迁移到 v2；错误口令 / 篡改密文 / 迭代次数 / 版本统一 `ErrLocked` 且不改写旧文件。测试：v2 往返、泄漏检查、文件权限、随机盐/密文、篡改矩阵、旧格式迁移与错误口令不迁移。文档 §4.14/§4.37 同步更新；独立 AES 演示工具仍保留单次 SHA-256 并明确披露（只为教学演示，密码箱已不再使用）。
+
+### 工具层 A（jsonx / regexx / diffx / escape / convertx / hashx / detect / basex）
+
+- **JSON Schema**：`$ref` 活动栈环检测（自环 / 互环 / 属性与组合子）+ 200,000 步总预算，`err.schema.ref_cycle` / `too_complex` 本地化；`minimum`/`maximum`/exclusive/`multipleOf`/长度/数量与 `integer` 全部改 `big.Rat` 精确比较，错误保留原始十进制文本；`additionalItems:false` 独立 `schema.additional_items` 文案。
+- **jq**：`Query` 默认 2 秒超时 + 最多 10,000 条 + 4 MiB 编码字节；新增 `QueryWithContext`，`gojq.RunWithContext`；超时 / 超条数 / 超字节返回本地化错误；无限生成器测试快速返回。
+- **PCRE**：单次输入构建一次 rune→byte 偏移表（O(n)），find / replace 统一总时间预算与到期检查；替换改 timed 循环并兼容 regexp2 `$` 展开；大前缀多匹配从 ~17.5s 降到毫秒级并保持 2 秒超时可控。
+- **截断 JSON**：`io.ErrUnexpectedEOF/EOF` 映射为 `*SyntaxError`（`Position(src,len(src))` + `err.json.unexpected_eof`），Validate/Format/ValidateStream/FormatStream 四路径统一行列 + `^` + 本地化。
+- **Query / XML / SQL / Go 代码**：`QueryToJSON` 按 token 位置建数组（`a[0]=x`、嵌套 `a[0][b]`、顶层数字键），`JSONToQuery→QueryToJSON` 结构等价；`JSONToXML` 单键数组走合法单根并 roundtrip；`JSONToSQL` 声明 MySQL 默认方言并转义 `\`、NUL、`\n`、`\r`、0x1A、`'`；`ToGoStruct` 针对反引号/引号/逗号/换行/反斜杠键安全生成 tag 与必要的 `MarshalJSON`/`UnmarshalJSON`，用 `go/parser` 与 `reflect.StructTag` 验证。
+- **MD5 反查**：共享 2 秒时间预算 + 1500 万候选预算，新增 `CrackMD5Context`/`CrackMD5MultiContext` 支持取消；`CrackMD5Multi` 非法哈希返回 `CrackInvalid`；UI 启动前用 `NormalizeHash` 立即给具体格式错误（随语言重译），不再误报未找到；文档与 UI 枚举标签改为推荐 ≤6 位数字 / ≤4 位小写 / ≤4 位数字+小写（默认上限仍 7/5/4，超出预算返回提示）；`TestCrackMD5Digits` 从 66s 降到 ~2s。
+- **diffx**：`Limit.MaxLines` 默认 20 万；切分前按行数/字节估算（含等值行输出与 `n+m` 预分配）拦截，4 MiB 空行输入 `limited=true` 且分配 <8 MiB；同时保留既有 `MaxBytes` 语义。
+- **次要项**：非法 JSONC 错误映射回原始行列；escape/convertx 错误文案无 `%!`/`%v` 错位（新 key `err.escape.hex_empty` 等）；CSV 去 BOM、重复表头报错；INI 引号键 / 行内注释 / null / 数组往返；XML 名合法性（emoji 不入名）；`BuildQuery` 查询 + fragment 双 `?`；`TestStreamMatchesFormat` 真正比较两棵树、`TestLinesGuard` 确定性预算；`basex.Format` 非法 base 返回空串不 panic。
+- **detect**：撤销“任意 `a/b` 即 GitHub”规则；`src/main.go`、`2026/12`、`and/or`、`a/b` 不再标为 GitHub 链接（前二纯文本且无 GitHub 候选；后二纯文本 + 可选 GitHub 动作）；`golang/go` 等裸简写仅作为纯文本结果的候选动作；`owner/repo.git`、`git@github.com:owner/repo`、`ssh://git@github.com/owner/repo` 等无歧义形态仍直接为 GitHub 链接；`git@github.com:hello world` 不再命中。`TestDetectGitHubShorthandDoesNotMislabelPlainText` 覆盖正反例。
+
+### 工具层 B（composex / imgx / qrx / jwtx / certx / idgen / mockx / recipe / barcodex / ghx）
+
+- **Compose**：`RunToCompose` 未知选项统一报 `err.compose.flag_unknown` 并正确消费值型 flag；支持 `--gpus all|N`→`deploy.resources.reservations.devices`、`--log-driver/--log-opt`→`logging{driver,options}`、`--ulimit`→`ulimits` map、`--stop-timeout`→`stop_grace_period`、短选项粘连与组合布尔；`--ip`/`--cidfile` 明确拒绝并提示正确写法。`ComposeToRun` 支持 ports/volumes 长语法与 `entrypoint`/`command` 列表 / 字符串 argv 语义，非法端口 / 音量字段报本地化错误；补 5 组测试。
+- **图片 / QR**：`imgx.Info` 改 `image.DecodeConfig` 仅读头（ICO 返回最大帧尺寸）；完整解码前限额：图片 64M 像素（除法比较防溢出）、QR 解码 40M 像素、Logo 2 MiB / 4M 像素；新增纯 Go ICO 解码器（PNG 帧 + 1/4/8/24/32bpp BMP 帧、AND 透明、top-down、预算），ICO 过滤 / 文档声明成立；`qrx.Decode` 不支持模式（Kanji/Structured Append 等）报 `err.qr.decode_unsupported`（不静默截断）、FNC1 第二位置消费 8 位、空结果报错；`qrx.SVGColor` 非法颜色改为报错与 PNG 口径一致。
+- **JWT**：TTL 改 `now.Unix()+TTL` + int64 溢出检查（越界报 `err.jwt.ttl_overflow`）；时间声明用 `json.Number` 精确解析整数秒，小数 / 越界保持 nil，不再 float64 截断或未定义转换；`BuildClaims.Extra` 用 `UseNumber` 保留大整数；`Sign`/`Decode` 拒绝 null 与非对象 claims/header；`Verify` header 与期望 alg 大小写敏感（`hs256`/带空格拒绝），`Sign`/`GenerateKey` 入参保持归一化兼容。
+- **证书**：仅接受精确 `CERTIFICATE` / `X509 CERTIFICATE` / `TRUSTED CERTIFICATE`（后者截首个 ASN.1 对象），CSR / 私钥 / 公钥跳过；`SelfSigned` 需 `CheckSignatureFrom`（自签叶子回退直接 `CheckSignature`），同名换钥不误报。
+- **ID / Mock**：NanoID 自定义字母表按 rune 校验（≤255 rune）、拒绝采样与长度计算，多字节 / emoji 输出合法 UTF-8，非法 UTF-8 报错；Mock 性别由身份证第 17 位奇偶推导，所有 locale / 格式与 `genUser` 一致，校验位仍正确。
+- **Recipe / Barcode / ghx**：行级操作单次 10 万行 / 16 MiB 工作量预算（`gzip_decompress` 后同样计入），小输入放大到 GB 级被拒；条码 PNG 8,000,000 像素上限（超限报 `err.barcode.too_large`，SVG 不受限）；`ghx.Parse` 将 avatars/objects 主机归为 `KindAsset`（新 `gh.kind_asset` 双语）；`Accelerate` 自定义前缀严格校验 http(s) URL（拒绝空白 / 引号 / 控制字符 / query / fragment / userinfo / 缺 host 等），非法报 `err.ghx.custom_prefix`。
+
+### UI（语言新鲜度、异步代次、持久化、QR / Regex / GH）
+
+- **Crypto / Vault 表单重译**：`refreshOutputs` 新增 `vaultFormErrR`、`cryptoHmacErrRaw`/`cryptoHmacHex`/`cryptoHmacB64`、`cryptoAesErrRaw` 分支；HMAC 合并文本按当前语言 `HEX：/Base64：` 标签重建；AES 缺口令存 raw error；所有成功 / 清空 / 暂停路径同步清 raw，防旧语言复活。
+- **MD5 反查 UI**：新增 `crackGen` + `crackStatus/crackPlain/crackOnline` 结构化状态；`onCrackInputChanged`/`clearCrack`/新查询递增代次、取消在途标记，`postUI` 校验代次与当前输入，旧结果不能覆盖新输入或清空后复活；输入 / 清空 / 新查询立即 `crackRunning=false`；`refreshCrackTexts` 按当前语言重译；本地非法哈希前置校验给具体 `NormalizeHash` 错误并重译。
+- **Recipe**：步骤 op / jq arg 的 OnChange 走 `recipeStepsEdited`（先 `saveRecipeNow` 再 `scheduleRecipe`），重启保留编辑；`?recipe=` 分享串仅载入内存、不覆盖用户已保存配方；主输入变化仍只防抖不写盘；测试覆盖 Tester 输入→重启读回、分享载入不覆盖。
+- **GitHub 状态**：下载进行中搜索 / 翻页 / 展开不再静默丢弃——`cancelGhDownload` 递增 `ghDownloadGen`、清 running 项与忙提示，迟到下载进度/完成/错误回调按代次丢弃；新搜索发请求前重置 `ghPage=0/ghHasMore=false/ghTreeRev++`；已有下载时再点下载显示 `gh.dl_busy`；`ghBrowseMsg` 改存 key（`gh.searching` 等）随语言重译；空输入显式转换存 `ghErrRaw`；SSH 提示改由 `ghx.Link.IsSSH` 决定并经 `ghMirrorsText` 重建，zh→en→zh 不丢；测速 / hosts 后台只存结构化结果，单一 `postUI` 写入并按当前语言渲染，新增独立 `ghSpeedRunning/ghHostsRunning`，切语言重绘；`httpGetBody` 改 `io.LimitReader` 总上限 1 MiB（不再只限单行）；保存附件标题走 `gh.save_attachment` 新 key。
+- **Regex**：`regexCodeSnapshot` 记录生成代码时的 pattern/input/repl/i·m·s/PCRE，参数或输入变化（含防抖窗口内）立即失效旧代码；移除 `scheduleRegex` 的当前页守卫，离开正则页后防抖仍完成，返回即最新。
+- **QR**：`qrErrRaw`/`qrPNGErrRaw` + `setQRErr/setQRPNGErr` 统一保存原始错误；模板 / 批量失败走 `failQRAction`（取消防抖、清旧 SVG / PNG、存 raw 错误），切语言只重译错误、不重跑主生成（修掉旧结果残留与错误消失）；`scheduleQR` / `openWithQR` / `applyQRTemplate` 等递增 `qrTplAutoGen` 取消挂起模板任务，避免模板回填覆盖新主内容。
+
+### 平台 / CLI / 发布 / 测试工程
+
+- **Windows UIA**：IID 改 `30cbe57d-d9d0-452a-ab13-7ac5ac4825ee`；按系统类型库核对 vtable（ElementFromHandle=6、CreateTrueCondition=21、ControlViewWalker=14、BoundingRectangle=43、Name=23、LocalizedControlType=22、ClassName=30、ProcessId=20、TreeWalker FirstChild=4/NextSibling=6）；`CurrentBoundingRectangle` 按 Win32 `RECT`（int32×4）读而非 `UiaRect`；COM 生命周期改为启动专用 `LockOSThread` 线程 + `sync.Once` 保活 controller/walker，每次探测线程级 MTA 初始化并成对反初始化；`uiaDescend` 明确 root 借用 / 返回 owned、替换 best 与跳过兄弟均 Release，不再返回已释放节点，可下钻至控件级（深度 32、最小 12px）；`WarmupUIA` 预热 provider。Windows 原生子进程测试实测命中 BUTTON 控件级 rect / label（窗口 480×300，按钮 240×60）。
+- **Windows 回退探测**：`realChildWindowAtPoint` 先 `ScreenToClient` 再 `RealChildWindowFromPoint`（POINT 按值 ABI）；窗口可见 rect 用 `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)`，失败回退 `GetWindowRect`；兄弟遍历改 `GW_HWNDNEXT`。
+- **截图坐标统一**：新增 `internal/platform/coords.go`（Windows 虚拟桌面物理含负原点；macOS 全局 DIP origin + scale；X11 root 物理 origin + round scale）与 `display_windows.go`（枚举显示器、按 MyGo `dipSpace` 公式算 DIP、`resolveDisplayTarget` 不读光标）；`shot_desktop.go` 初始探测 `(cursor-sd.X)*scale`、`probeControlAt/probeWindowAt` 做图像局部↔平台坐标互转，返回 rect 换算回图像物理像素并夹取；`snapSel` 空 / 过小回退整屏选区（<4px 图像不伪造）。纯函数测试覆盖负原点副屏 @150%、Windows 主屏 150%、Retina 2x、X11 150%/1x、跨边界夹取。
+- **抓屏与托盘**：Windows `CaptureScreen*At(t)` 严格按 `DisplayTarget` 抓指定显示器（零值 target 保留光标兼容语义），不在隐藏等待后重选；非 Windows 抓屏只尝试一次（避免双 8s 超时）；Linux 托盘持久 `SetMenu`（不依赖 MyGo no-op `PopUpMenu`），语言切换刷新菜单，Windows/macOS 保留一次性右键弹出；新增托盘接线测试。
+- **字体分层**：删除 `internal/tools/shotx/font.go` 的宿主机文件 / 环境访问；`shotx` 改 `FaceProvider` / `ComposeWithFace`，字体加载下沉到 `ui/shot_font_desktop.go`（候选 CJK / Latin 字体缓存），按 rune `GlyphAdvance` 检查缺字并逐字符回退 5×7；`internal/tools/shotx` 恢复纯函数；测试用内置 `basicfont.Face7x13` 验证 ASCII / 中文缺字回退，本机 msyh 实测 CJK 有像素。
+- **CLI**：`online` 加入 `boolCLIFlags`；修复 `cmdHash` 先解析整串导致 `-h/-online` flag 丢失的问题；`-online` 通过 `platform.ReadMD5DecryptKey` 读偏好 key（`store.md5decrypt.key`，兼容 `tol` / `TOL` / `io.github.lishuangquan1987.tol` 配置目录）并传给 `LookupMD5`；`github search -n` 用 `intFlag`+`rangeFlag(1..100)` 严格报错；`truncateDesc` 按 rune 截断；stdin / `-i` 总上限 64 MiB、GitHub 链接 stdin 1 MiB、GitHub API 响应 4 MiB；`diff` 超限输出保底差异并返回 `cli.diff_limited` 非零；子命令 `--help`（`json`/`hash crack`/`github search/releases`/`diff`/`qr` 等）返回用法；补 9 组 CLI 测试。
+- **网络 / 发布**：`hashapi.go` 响应体总上限 1 MiB（`io.LimitReader`，超限报 `err.hashx.crack_online_too_large`）；Scoop 模板 autoupdate URL 改 `.../releases/download/v$version/tol-$version-windows-<arch>.zip` 并加按架构的 `hash.url`（SHA256SUMS）+ `hash.regex`；打包黄金测试覆盖渲染 JSON / 两种架构 hash 提取；CI 新增 `windows-latest` + `macos-latest` 平台专项 job（`go vet ./...`、`go test ./internal/platform/... ./internal/cli/... ./internal/tools/...`、`go build ./...`，timeout 25 分钟），release 各 job 加 `timeout-minutes`；`ghAPIGet` 响应 4 MiB 上限。
+
+### 验证与仍待人工确认
+
+- Round 1 验证记录：`gofmt -l .`、`git diff --check`、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译通过（修复了 Web 构建缺失 `ghSpeedResult` / `refreshGhActionTexts` 的 stub 后 js/wasm 通过）；最终 Web 构建 wasm gzip **6,894,186 字节（约 6.57 MB）**。Windows 原生 UIA / DWM / 抓屏测试在本机实际运行通过；Linux 托盘与 macOS Retina 为单测 / 源码验证。
+- **未在真实硬件 / 外部环境复验**：混合 DPI 多显示器、macOS Retina 实机窗口探测与抓屏、Linux 桌面 SNI 托盘左键行为；Scoop 实际 `scoop checkver -u`（仅验证渲染 + 模拟替换）；macOS CI job 未在本机执行；`-race` 未运行。
+- **仍保留的边界（非本次审查缺陷或已明示取舍）**：GitHub 下载在 UI 层按代次作废旧回调，底层 HTTP 流未实现真正 context 取消（旧下载可能继续写用户已选路径）；`QueryToJSON→JSONToQuery` 无法表达空对象；XML 单元素数组回读受 XMLToJSON 重复元素启发式限制；`mock` 种子 `MaxInt64` 递增仍按 int64 回绕负种子；Compose 仍只识别命令行首的 `docker run`（不支持前置 env / shell 提示符）；原生截图相对 Snipaste / ShareX / Greenshot 的 OCR / 长截图 / 历史 / 上传等广度差距同 §4.43；`-race` 与真实桌面系统热键 / 抓屏人工复验仍待用户环境。

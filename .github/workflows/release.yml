@@ -46,6 +46,7 @@ jobs:
   meta:
     name: 解析发布信息
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -90,6 +91,7 @@ jobs:
     needs: meta
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -147,6 +149,7 @@ jobs:
     needs: meta
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -212,6 +215,7 @@ jobs:
     needs: meta
     if: needs.meta.outputs.tag != ''
     runs-on: macos-latest
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -280,6 +284,7 @@ jobs:
     needs: [meta, desktop-linux, desktop-windows, desktop-macos]
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -316,6 +321,7 @@ jobs:
     needs: [meta, checksums]
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -421,6 +427,7 @@ jobs:
     name: 在线 Web（GitHub Pages）
     needs: meta
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       pages: write

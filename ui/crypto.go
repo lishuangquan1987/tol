@@ -195,6 +195,7 @@ func (a *App) scheduleHMAC() {
 		a.cryptoHmacHex.Set("")
 		a.cryptoHmacB64.Set("")
 		a.cryptoHmacErr.Set("")
+		a.cryptoHmacErrRaw = nil
 		a.cryptoHmacPaused.Set(true)
 		return
 	}
@@ -212,6 +213,7 @@ func (a *App) runHMAC() {
 func (a *App) runHMACNow() {
 	a.cryptoHmacPaused.Set(false)
 	a.cryptoHmacErr.Set("")
+	a.cryptoHmacErrRaw = nil
 	msg := a.cryptoHmacMsg.Peek()
 	key := a.cryptoHmacKey.Peek()
 	if msg == "" || key == "" {
@@ -226,6 +228,7 @@ func (a *App) runHMACNow() {
 	}
 	hexDigest, b64Digest, err := cryptox.HMACResult(cryptox.HMACAlgos[idx], key, msg)
 	if err != nil {
+		a.cryptoHmacErrRaw = err
 		a.cryptoHmacErr.Set(a.errText(err))
 		a.cryptoHmacOut.Set("")
 		a.cryptoHmacHex.Set("")
@@ -234,7 +237,34 @@ func (a *App) runHMACNow() {
 	}
 	a.cryptoHmacHex.Set(hexDigest)
 	a.cryptoHmacB64.Set(b64Digest)
-	a.cryptoHmacOut.Set(a.t("crypto.hex_line", hexDigest) + "\n" + a.t("crypto.base64_line", b64Digest))
+	a.cryptoHmacOut.Set(a.hmacCombinedText())
+}
+
+// hmacCombinedText 用当前界面语言把结构化 HEX / Base64 摘要拼成「复制全部」文本，
+// 语言切换时据此重建 cryptoHmacOut，避免残留旧语言的 HEX： / Base64： 标签。
+func (a *App) hmacCombinedText() string {
+	lines := make([]string, 0, 2)
+	if hexDigest := a.cryptoHmacHex.Peek(); hexDigest != "" {
+		lines = append(lines, a.t("crypto.hex_line", hexDigest))
+	}
+	if b64Digest := a.cryptoHmacB64.Peek(); b64Digest != "" {
+		lines = append(lines, a.t("crypto.base64_line", b64Digest))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// refreshCryptoTexts 在切换语言后重译 HMAC / AES 的派生文案与错误：
+// HMAC 的拼接输出按当前语言重建，原始错误按当前语言重新格式化。
+func (a *App) refreshCryptoTexts() {
+	if a.cryptoHmacErrRaw != nil {
+		a.cryptoHmacErr.Set(a.errText(a.cryptoHmacErrRaw))
+	}
+	if a.cryptoHmacHex.Peek() != "" || a.cryptoHmacB64.Peek() != "" {
+		a.cryptoHmacOut.Set(a.hmacCombinedText())
+	}
+	if a.cryptoAesErrRaw != nil {
+		a.cryptoAesErr.Set(a.errText(a.cryptoAesErrRaw))
+	}
 }
 
 // clearHMAC 取消待执行自动计算并清空消息 / 密钥 / 结果 / 错误 / 暂停；算法保留。
@@ -246,6 +276,7 @@ func (a *App) clearHMAC() {
 	a.cryptoHmacHex.Set("")
 	a.cryptoHmacB64.Set("")
 	a.cryptoHmacErr.Set("")
+	a.cryptoHmacErrRaw = nil
 	a.cryptoHmacPaused.Set(false)
 }
 
@@ -259,6 +290,7 @@ func (a *App) openWithCrypto(text string) {
 	a.cryptoHmacHex.Set("")
 	a.cryptoHmacB64.Set("")
 	a.cryptoHmacErr.Set("")
+	a.cryptoHmacErrRaw = nil
 	a.cryptoHmacPaused.Set(false)
 }
 
@@ -270,6 +302,7 @@ func (a *App) scheduleAES() {
 	if len(a.cryptoAesIn.Peek()) > cryptoAutoMaxBytes {
 		a.cryptoAesOut.Set("")
 		a.cryptoAesErr.Set("")
+		a.cryptoAesErrRaw = nil
 		a.cryptoAesPaused.Set(true)
 		return
 	}
@@ -282,6 +315,7 @@ func (a *App) scheduleAES() {
 		if strings.TrimSpace(a.cryptoAesIn.Peek()) == "" {
 			a.cryptoAesOut.Set("")
 			a.cryptoAesErr.Set("")
+			a.cryptoAesErrRaw = nil
 			return
 		}
 		oldSuppress := a.suppressHis
@@ -301,6 +335,7 @@ func (a *App) runAESNow(mode string) {
 	a.cryptoAesPaused.Set(false)
 	a.cryptoAesMode.Set(mode)
 	a.cryptoAesErr.Set("")
+	a.cryptoAesErrRaw = nil
 	if strings.TrimSpace(a.cryptoAesIn.Peek()) == "" {
 		a.cryptoAesOut.Set("")
 		return
@@ -308,7 +343,8 @@ func (a *App) runAESNow(mode string) {
 	pass := a.cryptoPass.Peek()
 	if pass == "" {
 		a.cryptoAesOut.Set("")
-		a.cryptoAesErr.Set(a.t("err.cryptox.need_pass"))
+		a.cryptoAesErrRaw = i18n.E("err.cryptox.need_pass")
+		a.cryptoAesErr.Set(a.errText(a.cryptoAesErrRaw))
 		return
 	}
 	var out string
@@ -320,6 +356,7 @@ func (a *App) runAESNow(mode string) {
 	}
 	if err != nil {
 		a.cryptoAesOut.Set("")
+		a.cryptoAesErrRaw = err
 		a.cryptoAesErr.Set(a.errText(err))
 		return
 	}
@@ -333,6 +370,7 @@ func (a *App) clearAES() {
 	a.cryptoAesIn.Set("")
 	a.cryptoAesOut.Set("")
 	a.cryptoAesErr.Set("")
+	a.cryptoAesErrRaw = nil
 	a.cryptoAesMode.Set("")
 	a.cryptoAesPaused.Set(false)
 }
@@ -348,6 +386,7 @@ func (a *App) applyAESResult() {
 	a.cryptoAesIn.Set(out)
 	a.cryptoAesOut.Set("")
 	a.cryptoAesErr.Set("")
+	a.cryptoAesErrRaw = nil
 	a.cryptoAesMode.Set("")
 	a.cryptoAesPaused.Set(false)
 }

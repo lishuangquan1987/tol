@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -26,6 +27,52 @@ const (
 	qrAutoMaxBytes    = 256 << 10
 	qrDecAutoMaxBytes = 256 << 10
 )
+
+// setQRErr 保存主二维码 / 模板 / 批量 / 保存等动作的原始错误并按当前语言渲染；
+// 传 nil 清空错误。错误统一保留可重译的原始值，切语言时只重译，不重跑主生成，
+// 因此不会把模板 / 批量 / 保存动作的错误悄悄清掉，也不会留下与错误并存的结果。
+func (a *App) setQRErr(err error) {
+	a.qrErrRaw = err
+	if err == nil {
+		a.qrErr.Set("")
+		return
+	}
+	a.qrErr.Set(a.errText(err))
+}
+
+// setQRPNGErr 保存 PNG 编码错误并按当前语言渲染。
+func (a *App) setQRPNGErr(err error) {
+	a.qrPNGErrRaw = err
+	if err == nil {
+		a.qrPNGErr.Set("")
+		return
+	}
+	a.qrPNGErr.Set(a.errText(err))
+}
+
+// clearQRMainOutput 清掉当前主二维码 SVG / PNG（不动输入与错误），用于模板 / 批量
+// 验证失败时避免旧结果与新错误并存。
+func (a *App) clearQRMainOutput() {
+	a.qrOut.Set("")
+	a.qrPNG = nil
+	a.qrPNGFor = ""
+	a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+}
+
+// isQREmptyError 报告错误是否为「必填内容为空」：按错误 key 判断，不比较本地化文案。
+func isQREmptyError(err error) bool {
+	var ie *i18n.Error
+	return errors.As(err, &ie) && ie.Key == "err.qr.empty"
+}
+
+// failQRAction 处理模板 / 批量等显式动作的失败：取消防抖中的自动任务，清掉旧主
+// 结果 / PNG，并保留可重译错误（切语言后不会因重跑主生成而悄悄消失）。
+func (a *App) failQRAction(err error) {
+	a.qrAutoGen++
+	a.qrTplAutoGen++
+	a.clearQRMainOutput()
+	a.setQRErr(err)
+}
 
 func (a *App) qrPage() {
 	c := mgo.Current()
@@ -132,7 +179,7 @@ func (a *App) qrPage() {
 						a.qrLogo = nil
 						a.qrPNG = nil
 						a.qrPNGFor = ""
-						a.qrPNGErr.Set("")
+						a.setQRPNGErr(nil)
 						a.qrAutoGen++
 						a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
 						if strings.TrimSpace(a.qrIn.Peek()) != "" {
@@ -261,8 +308,8 @@ func (a *App) runQR() {
 func (a *App) runQRNow(record bool) {
 	content := a.qrIn.Peek()
 	level := a.qrLevelName()
-	a.qrErr.Set("")
-	a.qrPNGErr.Set("")
+	a.setQRErr(nil)
+	a.setQRPNGErr(nil)
 	a.qrSave.Set("")
 	clearPreview := func() {
 		a.qrPNG = nil
@@ -276,21 +323,21 @@ func (a *App) runQRNow(record bool) {
 	}
 	dark, ok := normalizeQRColor(a.qrDark.Peek(), "#000000")
 	if !ok {
-		a.qrErr.Set(a.t("err.qr.color", a.qrDark.Peek()))
+		a.setQRErr(i18n.E("err.qr.color", a.qrDark.Peek()))
 		a.qrOut.Set("")
 		clearPreview()
 		return
 	}
 	light, ok := normalizeQRColor(a.qrLight.Peek(), "#ffffff")
 	if !ok {
-		a.qrErr.Set(a.t("err.qr.color", a.qrLight.Peek()))
+		a.setQRErr(i18n.E("err.qr.color", a.qrLight.Peek()))
 		a.qrOut.Set("")
 		clearPreview()
 		return
 	}
 	svg, err := qrx.SVGColor(strings.TrimSpace(content), level, dark, light)
 	if err != nil {
-		a.qrErr.Set(a.errText(err))
+		a.setQRErr(err)
 		a.qrOut.Set("")
 		clearPreview()
 		return
@@ -300,7 +347,7 @@ func (a *App) runQRNow(record bool) {
 	if err != nil {
 		a.qrPNG = nil
 		a.qrPNGFor = ""
-		a.qrPNGErr.Set(a.errText(err))
+		a.setQRPNGErr(err)
 	} else {
 		a.qrPNG = pngData
 		a.qrPNGFor = strings.TrimSpace(content)
@@ -315,11 +362,14 @@ func (a *App) runQRNow(record bool) {
 // 清空过期结果并暂停自动生成。窗口上下文用 MyGo 引擎计时器，单测回退 timer。
 func (a *App) scheduleQR() {
 	a.qrAutoGen++
+	// 主内容 / 参数已变化：取消挂起的模板自动填充，避免先排队的模板任务在新主内容
+	// 输入后回写旧模板内容把它覆盖。
+	a.qrTplAutoGen++
 	seq := a.qrAutoGen
 	if len(a.qrIn.Peek()) > qrAutoMaxBytes {
 		a.qrOut.Set("")
-		a.qrErr.Set("")
-		a.qrPNGErr.Set("")
+		a.setQRErr(nil)
+		a.setQRPNGErr(nil)
 		a.qrSave.Set("")
 		a.qrPNG = nil
 		a.qrPNGFor = ""
@@ -331,8 +381,8 @@ func (a *App) scheduleQR() {
 	// 输入 / 参数已变化：立即让旧 SVG / PNG 失效，避免在 200 ms 防抖窗口内
 	// 点保存导出上一个内容的结果；保存入口会在为空时同步重算当前输入。
 	a.qrOut.Set("")
-	a.qrErr.Set("")
-	a.qrPNGErr.Set("")
+	a.setQRErr(nil)
+	a.setQRPNGErr(nil)
 	a.qrSave.Set("")
 	a.qrPNG = nil
 	a.qrPNGFor = ""
@@ -353,6 +403,7 @@ func (a *App) scheduleQR() {
 // fillQRSample 填入示例并立即生成预览（不写历史）。
 func (a *App) fillQRSample() {
 	a.qrAutoGen++
+	a.qrTplAutoGen++
 	a.qrAutoPaused.Set(false)
 	a.qrIn.Set(a.t("qr.sample"))
 	a.runQRNow(false)
@@ -361,10 +412,11 @@ func (a *App) fillQRSample() {
 // clearQR 取消待执行自动生成并清空输入 / SVG / PNG / 错误 / 保存提示 / 暂停。
 func (a *App) clearQR() {
 	a.qrAutoGen++
+	a.qrTplAutoGen++
 	a.qrIn.Set("")
 	a.qrOut.Set("")
-	a.qrErr.Set("")
-	a.qrPNGErr.Set("")
+	a.setQRErr(nil)
+	a.setQRPNGErr(nil)
 	a.qrSave.Set("")
 	a.qrAutoPaused.Set(false)
 	a.qrPNG = nil
@@ -376,11 +428,12 @@ func (a *App) clearQR() {
 // 配色 / 纠错 / Logo 生成 SVG 与 PNG（不写历史）；空内容保持空状态。
 func (a *App) openWithQR(text string) {
 	a.qrAutoGen++
+	a.qrTplAutoGen++
 	a.qrAutoPaused.Set(false)
 	a.qrIn.Set(text)
 	a.qrOut.Set("")
-	a.qrErr.Set("")
-	a.qrPNGErr.Set("")
+	a.setQRErr(nil)
+	a.setQRPNGErr(nil)
 	a.qrSave.Set("")
 	a.qrPNG = nil
 	a.qrPNGFor = ""
@@ -393,7 +446,7 @@ func (a *App) openWithQR(text string) {
 // saveQRSVG 将当前带配色的 SVG 源码保存为 .svg（Web 端触发下载）。
 func (a *App) saveQRSVG() {
 	if strings.TrimSpace(a.qrIn.Peek()) == "" {
-		a.qrErr.Set(a.t("err.qr.empty"))
+		a.setQRErr(i18n.E("err.qr.empty"))
 		return
 	}
 	if a.qrOut.Peek() == "" {
@@ -402,11 +455,11 @@ func (a *App) saveQRSVG() {
 	if a.qrOut.Peek() == "" {
 		return
 	}
-	a.qrErr.Set("")
+	a.setQRErr(nil)
 	a.qrSave.Set("")
 	saved, err := platform.SaveFile(a.t("qr.save_svg"), "tol-qr.svg", []byte(a.qrOut.Peek()))
 	if err != nil {
-		a.qrErr.Set(a.errText(err))
+		a.setQRErr(err)
 		return
 	}
 	if saved != "" {
@@ -418,24 +471,24 @@ func (a *App) runQRBatch() {
 	a.qrSave.Set("")
 	dark, ok := normalizeQRColor(a.qrDark.Peek(), "#000000")
 	if !ok {
-		a.qrErr.Set(a.t("err.qr.color", a.qrDark.Peek()))
+		a.failQRAction(i18n.E("err.qr.color", a.qrDark.Peek()))
 		return
 	}
 	light, ok := normalizeQRColor(a.qrLight.Peek(), "#ffffff")
 	if !ok {
-		a.qrErr.Set(a.t("err.qr.color", a.qrLight.Peek()))
+		a.failQRAction(i18n.E("err.qr.color", a.qrLight.Peek()))
 		return
 	}
 	lines := strings.Split(a.qrIn.Peek(), "\n")
 	data, err := qrx.BatchZIPStyled(lines, a.qrLevelName(), 480, a.qrLogo, dark, light)
 	if err != nil {
-		a.qrErr.Set(a.errText(err))
+		a.failQRAction(err)
 		return
 	}
-	a.qrErr.Set("")
+	a.setQRErr(nil)
 	saved, err := platform.SaveFile(a.t("qr.batch_zip"), "qr-batch.zip", data)
 	if err != nil {
-		a.qrErr.Set(a.errText(err))
+		a.failQRAction(err)
 		return
 	}
 	if saved != "" {
@@ -446,7 +499,7 @@ func (a *App) runQRBatch() {
 func (a *App) pickQRLogoFile() {
 	platform.PickFileData(a.t("qr.logo_pick"), []platform.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif"}}}, func(name string, data []byte, err error) {
 		if err != nil {
-			a.qrErr.Set(a.errText(err))
+			a.setQRErr(err)
 			return
 		}
 		if len(data) == 0 {
@@ -462,11 +515,11 @@ func (a *App) pickQRLogoFile() {
 func (a *App) pickQRLogoClip() {
 	platform.ReadClipboardImageAsync(func(data []byte, err error) {
 		if err != nil {
-			a.qrErr.Set(a.errText(err))
+			a.setQRErr(err)
 			return
 		}
 		if len(data) == 0 {
-			a.qrErr.Set(a.t("qr.logo_empty"))
+			a.setQRErr(i18n.E("qr.logo_empty"))
 			return
 		}
 		a.qrLogo = data
@@ -478,7 +531,7 @@ func (a *App) pickQRLogoClip() {
 
 func (a *App) saveQRPNG() {
 	if a.qrIn.Peek() == "" {
-		a.qrErr.Set(a.t("err.qr.empty"))
+		a.setQRErr(i18n.E("err.qr.empty"))
 		return
 	}
 	if len(a.qrPNG) == 0 {
@@ -487,11 +540,11 @@ func (a *App) saveQRPNG() {
 	if len(a.qrPNG) == 0 {
 		return
 	}
-	a.qrErr.Set("")
+	a.setQRErr(nil)
 	a.qrSave.Set("")
 	saved, err := platform.SaveFile(a.t("qr.save_png"), "tol-qr.png", a.qrPNG)
 	if err != nil {
-		a.qrErr.Set(a.errText(err))
+		a.setQRErr(err)
 		return
 	}
 	if saved != "" {
@@ -521,12 +574,14 @@ func (a *App) qrTemplateData() qrx.TemplateFields {
 func (a *App) applyQRTemplate() {
 	content, err := qrx.Template(a.qrTemplateKind(), a.qrTemplateData())
 	if err != nil {
-		a.qrErr.Set(a.errText(err))
+		// 显式填入失败：取消挂起的自动任务并清掉旧主结果 / PNG，避免旧二维码与新错误并存。
+		a.failQRAction(err)
 		return
 	}
 	a.qrAutoGen++
+	a.qrTplAutoGen++
 	a.qrAutoPaused.Set(false)
-	a.qrErr.Set("")
+	a.setQRErr(nil)
 	a.qrIn.Set(content)
 	a.runQRNow(true)
 }
@@ -542,19 +597,17 @@ func (a *App) scheduleQRTemplate() {
 		}
 		content, err := qrx.Template(a.qrTemplateKind(), a.qrTemplateData())
 		if err != nil {
-			if a.errText(err) == a.t("err.qr.empty") {
-				a.qrErr.Set("")
+			if isQREmptyError(err) {
+				// 必填字段为空：跳过自动填充，不取消主内容自动任务；清掉之前的错误。
+				a.setQRErr(nil)
 				return
 			}
-			a.qrErr.Set(a.errText(err))
-			a.qrOut.Set("")
-			a.qrPNG = nil
-			a.qrPNGFor = ""
-			a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+			// 模板明确失败：取消主内容待执行任务，避免稍后主生成清掉这条错误。
+			a.failQRAction(err)
 			return
 		}
 		a.qrAutoPaused.Set(false)
-		a.qrErr.Set("")
+		a.setQRErr(nil)
 		// 模板真正生成了内容才接管主二维码的待执行任务；必填为空而跳过时
 		// 不能取消用户刚刚输入主内容的自动生成。
 		a.qrAutoGen++
@@ -661,8 +714,9 @@ func (a *App) useQRDecodedAsInput() {
 		return
 	}
 	a.qrAutoGen++
+	a.qrTplAutoGen++
 	a.qrAutoPaused.Set(false)
-	a.qrErr.Set("")
+	a.setQRErr(nil)
 	a.qrIn.Set(out)
 	a.runQRNow(false)
 }

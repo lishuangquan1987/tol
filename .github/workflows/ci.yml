@@ -85,3 +85,36 @@ jobs:
             -version ci \
             -site "https://lishuangquan1987.github.io/tol"
           ls -lh cmd/tol/dist/web
+
+  platform:
+    name: 平台专项（${{ matrix.os }}）
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows：UIA 控件探测 / GDI 抓屏 / DPI 坐标 / DWM 可见边框；macOS：Retina 抓屏与
+        # System Events 窗口探测。ubuntu 的 check job 覆盖通用逻辑，这里补平台特定代码的
+        # 编译与单测（平台测试在无交互桌面 / 无 UIA 环境中会自动 Skip 而不是失败）。
+        os: [windows-latest, macos-latest]
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装 Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 下载依赖
+        run: go mod download
+
+      - name: go vet（含平台构建约束代码）
+        run: go vet ./...
+
+      - name: 平台与 CLI / 工具单元测试
+        run: go test -count=1 ./internal/platform/... ./internal/cli/... ./internal/tools/...
+
+      - name: 构建全部包
+        run: go build ./...

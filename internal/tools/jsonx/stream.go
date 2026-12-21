@@ -2,6 +2,7 @@ package jsonx
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
@@ -148,12 +149,20 @@ func streamJSON(src string, opt Options) (string, error) {
 
 func streamErr(src string, dec *json.Decoder, err error) error {
 	if se, ok := err.(*json.SyntaxError); ok {
+		if strings.Contains(se.Error(), "unexpected end of JSON input") || strings.Contains(se.Error(), "unexpected EOF") {
+			line, col := Position(src, int64(len(src)))
+			return &SyntaxError{Line: line, Col: col, Key: "err.json.unexpected_eof"}
+		}
 		line, col := Position(src, se.Offset-1)
 		return &SyntaxError{Line: line, Col: col, Detail: se.Error()}
 	}
 	if ie, ok := err.(*i18n.Error); ok {
 		line, col := Position(src, dec.InputOffset())
 		return &SyntaxError{Line: line, Col: col, Key: ie.Key, Args: ie.Args}
+	}
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		line, col := Position(src, int64(len(src)))
+		return &SyntaxError{Line: line, Col: col, Key: "err.json.unexpected_eof"}
 	}
 	return err
 }

@@ -14,17 +14,17 @@ import (
 )
 
 // SVGColor 生成可指定前景/背景色的 SVG（便于适配暗色主题）。
-// 传入空字符串时分别回退到 #000000 与 #ffffff。
+// 颜色无效（或为空）时返回 err.qr.color，与 EncodePNGStyled 保持一致，不再静默回退。
 func SVGColor(content, level, dark, light string) (string, error) {
+	if !validHexColor(dark) {
+		return "", i18n.E("err.qr.color", dark)
+	}
+	if !validHexColor(light) {
+		return "", i18n.E("err.qr.color", light)
+	}
 	m, err := Matrix(content, level)
 	if err != nil {
 		return "", err
-	}
-	if !validHexColor(dark) {
-		dark = "#000000"
-	}
-	if !validHexColor(light) {
-		light = "#ffffff"
 	}
 	size := len(m)
 	const scale = 8
@@ -106,7 +106,45 @@ func EncodePNGStyled(content, level string, size int, logo []byte, dark, light s
 	return encodePNG(content, level, size, logo, d, l)
 }
 
+const (
+	// MaxLogoBytes 是二维码 Logo 图片允许的最大字节数（2 MiB）。
+	MaxLogoBytes = 2 << 20
+	// MaxLogoPixels 是 Logo 图片完整解码前允许的最大像素数（400 万）。
+	MaxLogoPixels = 4_000_000
+)
+
+// decodeLogo 在完整解码前校验 Logo 大小与像素预算，避免超大 Logo 图片耗尽内存。
+func decodeLogo(logo []byte) (image.Image, error) {
+	if len(logo) > MaxLogoBytes {
+		return nil, i18n.E("err.qr.logo_too_large", len(logo), MaxLogoBytes>>20)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(logo))
+	if err != nil {
+		return nil, i18n.E("err.qr.logo_decode", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil, i18n.E("err.qr.logo_decode", "invalid image dimensions")
+	}
+	// 用除法比较避免极端宽高相乘时 int64 溢出绕过预算。
+	if cfg.Width > MaxLogoPixels/cfg.Height {
+		return nil, i18n.E("err.qr.logo_pixels", cfg.Width, cfg.Height, MaxLogoPixels/1_000_000)
+	}
+	src, _, err := image.Decode(bytes.NewReader(logo))
+	if err != nil {
+		return nil, i18n.E("err.qr.logo_decode", err)
+	}
+	return src, nil
+}
+
 func encodePNG(content, level string, size int, logo []byte, dark, light color.RGBA) ([]byte, error) {
+	var logoSrc image.Image
+	if len(logo) > 0 {
+		src, err := decodeLogo(logo)
+		if err != nil {
+			return nil, err
+		}
+		logoSrc = src
+	}
 	m, err := Matrix(content, level)
 	if err != nil {
 		return nil, err
@@ -144,12 +182,8 @@ func encodePNG(content, level string, size int, logo []byte, dark, light color.R
 			}
 		}
 	}
-	if len(logo) > 0 {
-		src, _, err := image.Decode(bytes.NewReader(logo))
-		if err != nil {
-			return nil, i18n.E("err.qr.logo_decode", err)
-		}
-		if err := drawLogo(img, src, color.RGBA{255, 255, 255, 255}); err != nil {
+	if logoSrc != nil {
+		if err := drawLogo(img, logoSrc, color.RGBA{255, 255, 255, 255}); err != nil {
 			return nil, err
 		}
 	}

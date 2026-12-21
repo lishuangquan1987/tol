@@ -37,12 +37,16 @@ type recipeStepState struct {
 	arg *mgo.Signal[string]
 }
 
+// recipeURLParam 读取 ?recipe= 分享参数；测试可替换为桩以覆盖深链接加载路径。
+var recipeURLParam = platform.URLParam
+
 // initRecipe 载入已保存的步骤；URL 参数 ?recipe= 优先，没有时给一条默认示例流水线。
+// 注意：通过 ?recipe= 分享链接载入的步骤只进入内存，绝不回写用户已保存的配方；
+// 只有用户的显式编辑 / 增删 / 排序 / 模板 / 导入才会持久化。
 func (a *App) initRecipe() {
-	if raw := platform.URLParam("recipe"); raw != "" {
+	if raw := recipeURLParam("recipe"); raw != "" {
 		if steps, err := recipe.Decode(raw); err == nil {
 			a.resetRecipeSteps(steps)
-			a.saveRecipeNow()
 			return
 		}
 	}
@@ -188,7 +192,7 @@ func (a *App) recipeStepCard(i int) {
 					}
 					ant.SelectOf[string](st.op, items,
 						ant.AriaLabel(tr("recipe.op_aria", i+1)),
-						ant.OnChange(a.scheduleRecipe)).Style(s.Width(s.Fill))
+						ant.OnChange(a.recipeStepsEdited)).Style(s.Width(s.Fill))
 				})
 			})
 			mgo.DynamicOn(st.op.Get, func(op string) {
@@ -199,7 +203,7 @@ func (a *App) recipeStepCard(i int) {
 					ant.TextInput(st.arg,
 						ant.Placeholder(tr("recipe.arg_jq")),
 						ant.AriaLabel(tr("recipe.arg_aria", i+1)),
-						ant.OnChange(a.scheduleRecipe))
+						ant.OnChange(a.recipeStepsEdited))
 				})
 			})
 			if i > 0 {
@@ -276,6 +280,14 @@ func (a *App) moveRecipeStep(i, delta int) {
 
 func (a *App) saveRecipeNow() {
 	saveRecipe(a.recipeStepsNow())
+}
+
+// recipeStepsEdited 在步骤操作类型 / jq 参数被用户编辑后立即持久化当前步骤并触发
+// 自动重跑。操作类型是离散选择，参数通常是很短的 jq 表达式；直接落盘可避免防抖
+// 窗口内退出应用或重启时丢掉刚编辑的步骤。主输入变化仍只走防抖，不写盘。
+func (a *App) recipeStepsEdited() {
+	a.saveRecipeNow()
+	a.scheduleRecipe()
 }
 
 // recipeFinalCard 在步骤区上方展示最终结果与运行摘要；失败时只由步骤卡展示错误，

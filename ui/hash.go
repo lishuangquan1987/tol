@@ -91,7 +91,8 @@ func (a *App) hashPage() {
 			textArea(a.crackIn,
 				ant.Placeholder(tr("hash.crack_ph")),
 				ant.TextAreaRows(2),
-				ant.AriaLabel(tr("hash.crack_aria")))
+				ant.AriaLabel(tr("hash.crack_aria")),
+				ant.OnChange(a.onCrackInputChanged))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Checkbox(a.crackDict, tr("hash.crack_dict"))
 				ant.Checkbox(a.crackDigits, tr("hash.crack_digits"))
@@ -103,7 +104,7 @@ func (a *App) hashPage() {
 				if platform.IsDesktop() {
 					ant.Button(tr("hash.crack_online_run"), ant.OnClick(a.runCrackOnline))
 				}
-				a.clearButton(a.crackIn, a.crackOut, a.crackErr)
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCrack))
 			})
 			if !platform.IsDesktop() {
 				ant.Paragraph(tr("hash.crack_online_desktop_only"), ant.TextSecondary())
@@ -343,9 +344,6 @@ func (a *App) refreshPasswordTexts() {
 	if a.pwErrRaw != nil {
 		a.pwErr.Set(a.errText(a.pwErrRaw))
 	}
-	if a.crackErrRaw != nil {
-		a.crackErr.Set(a.errText(a.crackErrRaw))
-	}
 }
 
 // selectedCrackModes 读取勾选的反查模式集合。
@@ -369,74 +367,190 @@ func (a *App) selectedCrackModes() []hashx.CrackMode {
 	return modes
 }
 
+// crackLocalAPI / crackOnlineAPI 是反查计算的入口；测试可替换为桩以确定性地
+// 驱动「输入变化 / 清空 / 切语言发生在异步结果返回之前」的竞态。
+var (
+	crackLocalAPI  = hashx.CrackMD5Multi
+	crackOnlineAPI = platform.LookupMD5
+)
+
+// crackStatus 的取值：结构化保存反查结果，视图与语言切换只按当前语言渲染，
+// 不在异步回调里捕获旧语言文本。
+const (
+	crackStateFound    = "found"
+	crackStateOnline   = "online"
+	crackStateNotFound = "not_found"
+	crackStateBudget   = "budget"
+	crackStateError    = "error"
+)
+
+// invalidateCrack 作废进行中的反查回调并清掉结果 / 错误 / 运行态（保留输入）。
+// 输入变化、清空与新的显式查询都会递增代次，迟到的旧回调据此被丢弃。
+func (a *App) invalidateCrack() {
+	a.crackGen++
+	a.crackRunning.Set(false)
+	a.crackStatus = ""
+	a.crackPlain = ""
+	a.crackOnline = nil
+	a.crackErrRaw = nil
+	a.crackOut.Set("")
+	a.crackErr.Set("")
+}
+
+// onCrackInputChanged 在用户修改反查输入时立即作废旧结果与在途查询，避免旧哈希
+// 的命中 / 错误在新输入下“复活”。输入由控件信号自行更新。
+func (a *App) onCrackInputChanged() {
+	a.invalidateCrack()
+}
+
+// clearCrack 显式清空反查输入：取消在途查询（重置 running）并清空结果 / 错误。
+func (a *App) clearCrack() {
+	a.invalidateCrack()
+	a.crackIn.Set("")
+}
+
+// renderCrack 按当前界面语言把结构化反查状态渲染为 crackOut / crackErr。
+func (a *App) renderCrack() {
+	switch a.crackStatus {
+	case crackStateFound:
+		a.crackErrRaw = nil
+		a.crackErr.Set("")
+		a.crackOut.Set(a.t("hash.crack_found", a.crackPlain))
+	case crackStateOnline:
+		a.crackErrRaw = nil
+		a.crackErr.Set("")
+		lines := make([]string, 0, len(a.crackOnline))
+		for _, r := range a.crackOnline {
+			lines = append(lines, fmt.Sprintf("%s\n%s", r.Plaintext, r.Provider))
+		}
+		a.crackOut.Set(strings.Join(lines, "\n"))
+	case crackStateNotFound:
+		a.crackErrRaw = nil
+		a.crackOut.Set("")
+		a.crackErr.Set(a.t("hash.crack_not_found"))
+	case crackStateBudget:
+		a.crackErrRaw = nil
+		a.crackOut.Set("")
+		a.crackErr.Set(a.t("hash.crack_budget"))
+	case crackStateError:
+		a.crackOut.Set("")
+		if a.crackErrRaw != nil {
+			a.crackErr.Set(a.errText(a.crackErrRaw))
+		}
+	default:
+		a.crackOut.Set("")
+		a.crackErr.Set("")
+	}
+}
+
+// refreshCrackTexts 在切换语言后按当前语言重建命中文案 / 错误，不重新发起查询。
+func (a *App) refreshCrackTexts() {
+	a.renderCrack()
+}
+
+// crackEmptyInput 处理显式查询的空输入：作废旧结果并记录可重译的原始错误。
+func (a *App) crackEmptyInput() {
+	a.invalidateCrack()
+	a.crackErrRaw = i18n.E("err.hashx.crack_empty")
+	a.crackStatus = crackStateError
+	a.renderCrack()
+}
+
 // runCrack 本地反查：依次跑勾选的模式（命中即停），后台执行避免冻结界面。
 // 预算为全部模式共享一份：多选时总尝试次数仍受 MaxCrackCandidates 约束。
+// 结果绑定代次与发起时的输入；输入变化 / 清空 / 新查询后迟到的回调一律丢弃。
 func (a *App) runCrack() {
 	if a.crackRunning.Peek() {
 		return
 	}
-	lang := a.lang.Peek()
 	raw := a.crackIn.Peek()
 	if strings.TrimSpace(raw) == "" {
-		a.crackErr.Set(i18n.T(lang, "err.hashx.crack_empty"))
-		a.crackOut.Set("")
+		a.crackEmptyInput()
 		return
 	}
-	a.crackErr.Set("")
-	a.crackOut.Set("")
+	// 本地反查前先校验哈希格式：非法输入直接给具体、可重译的错误，不再落到
+	// “未找到”。（CrackMD5Multi 也会返回 CrackInvalid，这里兜底成同一路径。）
+	if _, err := hashx.NormalizeHash(raw); err != nil {
+		a.invalidateCrack()
+		a.crackErrRaw = err
+		a.crackStatus = crackStateError
+		a.renderCrack()
+		return
+	}
+	a.invalidateCrack()
+	gen := a.crackGen
 	a.crackRunning.Set(true)
 	modes := a.selectedCrackModes()
 	// 信号只能在主线程写：后台算完经 postUI（Window.Update）回主线程更新。
 	go func() {
-		plain, status := hashx.CrackMD5Multi(raw, modes)
+		plain, status := crackLocalAPI(raw, modes)
 		a.postUI(func() {
+			if gen != a.crackGen {
+				return
+			}
+			if raw != a.crackIn.Peek() {
+				// 输入已变但未走 OnChange（例如测试直接写信号）：只结束运行态，不写结果。
+				a.crackRunning.Set(false)
+				return
+			}
 			a.crackRunning.Set(false)
+			a.crackErrRaw = nil
 			switch status {
 			case hashx.CrackFound:
-				a.crackOut.Set(i18n.T(lang, "hash.crack_found", plain))
+				a.crackStatus = crackStateFound
+				a.crackPlain = plain
 			case hashx.CrackBudget:
-				a.crackErrRaw = i18n.E("hash.crack_budget")
-				a.crackErr.Set(i18n.T(lang, "hash.crack_budget"))
+				a.crackStatus = crackStateBudget
+			case hashx.CrackInvalid:
+				a.crackErrRaw = i18n.E("err.hashx.crack_len", 32)
+				a.crackStatus = crackStateError
 			default:
-				a.crackErrRaw = nil
-				a.crackErr.Set(i18n.T(lang, "hash.crack_not_found"))
+				a.crackStatus = crackStateNotFound
 			}
+			a.renderCrack()
 		})
 	}()
 }
 
 // runCrackOnline 在线反查（桌面端专属）：命中结果已在 platform 层本地复核。
-// md5decrypt key 来自设置页（本地偏好存储）。
+// md5decrypt key 来自设置页（本地偏好存储）。与本地反查相同，结果按代次 +
+// 输入绑定，并由结构化状态按当前语言渲染。
 func (a *App) runCrackOnline() {
 	if a.crackRunning.Peek() {
 		return
 	}
-	lang := a.lang.Peek()
 	raw := a.crackIn.Peek()
 	if strings.TrimSpace(raw) == "" {
-		a.crackErr.Set(i18n.T(lang, "err.hashx.crack_empty"))
-		a.crackOut.Set("")
+		a.crackEmptyInput()
 		return
 	}
-	a.crackErr.Set("")
-	a.crackOut.Set("")
+	a.invalidateCrack()
+	gen := a.crackGen
 	a.crackRunning.Set(true)
 	key := a.md5decryptKey.Peek()
 	go func() {
-		res, err := platform.LookupMD5(raw, key)
+		res, err := crackOnlineAPI(raw, key)
 		a.postUI(func() {
+			if gen != a.crackGen {
+				return
+			}
+			if raw != a.crackIn.Peek() {
+				a.crackRunning.Set(false)
+				return
+			}
 			a.crackRunning.Set(false)
 			if err != nil {
 				a.crackErrRaw = err
-				a.crackErr.Set(a.errText(err))
+				a.crackStatus = crackStateError
+				a.renderCrack()
 				return
 			}
-			var lines []string
-			for _, r := range res {
-				lines = append(lines, fmt.Sprintf("%s\n%s", r.Plaintext, r.Provider))
-			}
+			hits := make([]platform.MD5Result, len(res))
+			copy(hits, res)
+			a.crackOnline = hits
 			a.crackErrRaw = nil
-			a.crackOut.Set(strings.Join(lines, "\n"))
+			a.crackStatus = crackStateOnline
+			a.renderCrack()
 		})
 	}()
 }

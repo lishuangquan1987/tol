@@ -40,6 +40,12 @@ const (
 	MaxStepArgBytes = 4096
 	// MaxDecompressBytes 是 gzip 解压输出的最大字节数（32 MiB），防范压缩炸弹。
 	MaxDecompressBytes = 32 << 20
+	// MaxLines 是行级操作（text_sort / text_unique）允许的最大行数；在拆行前按换行符
+	// 计数校验，避免超大行数导致 strings.Split / map / sort 的内存放大。
+	MaxLines = 100_000
+	// MaxLineWorkBytes 是一次流水线中所有行级操作累计处理的输入字节上限（16 MiB），
+	// 防止多个行级步骤反复复制同一份大输入放大内存与耗时。
+	MaxLineWorkBytes = 16 << 20
 	// MaxShareBytes 是分享串编码前后允许的最大字节数。
 	MaxShareBytes = 512 << 10
 )
@@ -114,8 +120,9 @@ func Run(input string, steps []Step) []Result {
 	}
 	results := make([]Result, 0, len(steps))
 	cur := input
+	budget := &lineBudget{}
 	for _, st := range steps {
-		next, err := apply(cur, st)
+		next, err := applyBudget(cur, st, budget)
 		results = append(results, Result{Op: st.Op, Arg: st.Arg, Output: next, Err: err})
 		if err != nil {
 			return results
@@ -125,7 +132,12 @@ func Run(input string, steps []Step) []Result {
 	return results
 }
 
+// apply 保留原有签名（单步、独立行预算），供包内测试直接调用。
 func apply(input string, st Step) (string, error) {
+	return applyBudget(input, st, &lineBudget{})
+}
+
+func applyBudget(input string, st Step, budget *lineBudget) (string, error) {
 	switch st.Op {
 	case "json_format":
 		return jsonx.Format(input, jsonx.Options{Indent: "  "})
@@ -185,9 +197,9 @@ func apply(input string, st Step) (string, error) {
 	case "text_upper":
 		return strings.ToUpper(input), nil
 	case "text_sort":
-		return transformLines(input, sortLines), nil
+		return transformLinesBudget(input, budget, sortLines)
 	case "text_unique":
-		return transformLines(input, uniqueLines), nil
+		return transformLinesBudget(input, budget, uniqueLines)
 	default:
 		return "", i18n.E("err.recipe.op", st.Op)
 	}
@@ -216,7 +228,43 @@ func gunzip(input string) (string, error) {
 	return string(out), nil
 }
 
-func transformLines(input string, fn func([]string) []string) string {
+// lineBudget 记录一次 Run 中行级操作累计处理的字节数。
+type lineBudget struct {
+	used int64
+}
+
+func countLines(input string) int {
+	if input == "" {
+		return 0
+	}
+	n := strings.Count(input, "\n")
+	if !strings.HasSuffix(input, "\n") {
+		n++
+	}
+	return n
+}
+
+// charge 在拆行之前校验行数上限与累计工作量上限。
+func (b *lineBudget) charge(input string) error {
+	if n := countLines(input); n > MaxLines {
+		return i18n.E("err.recipe.too_many_lines", n, MaxLines)
+	}
+	if b != nil {
+		if int64(len(input)) > MaxLineWorkBytes-b.used {
+			return i18n.E("err.recipe.line_work", MaxLineWorkBytes>>20)
+		}
+		b.used += int64(len(input))
+	}
+	return nil
+}
+
+func transformLinesBudget(input string, budget *lineBudget, fn func([]string) []string) (string, error) {
+	if input == "" {
+		return "", nil
+	}
+	if err := budget.charge(input); err != nil {
+		return "", err
+	}
 	trailing := strings.HasSuffix(input, "\n")
 	body := strings.TrimSuffix(input, "\n")
 	lines := strings.Split(body, "\n")
@@ -224,6 +272,12 @@ func transformLines(input string, fn func([]string) []string) string {
 	if trailing && out != "" {
 		out += "\n"
 	}
+	return out, nil
+}
+
+// transformLines 保留旧签名（不带跨步骤预算）；新代码走 transformLinesBudget。
+func transformLines(input string, fn func([]string) []string) string {
+	out, _ := transformLinesBudget(input, nil, fn)
 	return out
 }
 

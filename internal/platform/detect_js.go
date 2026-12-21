@@ -18,3 +18,13 @@ func WindowRectAtPoint(x, y int) (Rect, string, bool) { return Rect{}, "", false
 
 // WarmupUIA 浏览器端无操作。
 func WarmupUIA() {}
+
+// ProbeControlAtImagePoint 浏览器端不可用。
+func ProbeControlAtImagePoint(DisplayTarget, int, int, int, int) (Rect, string, bool) {
+	return Rect{}, "", false
+}
+
+// ProbeWindowAtImagePoint 浏览器端不可用。
+func ProbeWindowAtImagePoint(DisplayTarget, int, int, int, int) (Rect, string, bool) {
+	return Rect{}, "", false
+}

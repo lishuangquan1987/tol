@@ -18,11 +18,16 @@ import (
 
 // ImageInfo 描述一张图片的基本信息。
 type ImageInfo struct {
-	Format string `json:"format"` // png / jpeg / gif
+	Format string `json:"format"` // png / jpeg / gif / ico
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	Bytes  int    `json:"bytes"`
 }
+
+// MaxPixels 是 Resize / Favicon 完整解码前允许的最大像素数（6400 万）。
+// 超过时在分配像素缓冲区之前返回本地化错误，避免 PNG 炸弹等输入耗尽内存。
+// Info 只读取图片头，不在此限制内，便于 UI 先行提示并让用户决定是否继续。
+const MaxPixels = 64_000_000
 
 // Options 控制缩放与编码。
 type Options struct {
@@ -32,9 +37,30 @@ type Options struct {
 	Quality   int    // JPEG 质量 1..100，默认 82
 }
 
-func decode(data []byte) (image.Image, string, error) {
+// decodeConfig 只读取图片头（image.DecodeConfig），不分配像素数据。
+func decodeConfig(data []byte) (image.Config, string, error) {
 	if len(data) == 0 {
-		return nil, "", i18n.E("err.image.empty")
+		return image.Config{}, "", i18n.E("err.image.empty")
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return image.Config{}, "", i18n.E("err.image.decode", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return image.Config{}, "", i18n.E("err.image.decode", "invalid image dimensions")
+	}
+	return cfg, format, nil
+}
+
+func decode(data []byte) (image.Image, string, error) {
+	cfg, _, err := decodeConfig(data)
+	if err != nil {
+		return nil, "", err
+	}
+	// 在完整解码（分配像素缓冲）之前先做像素预算检查。
+	// 用除法比较避免极端宽高相乘时 int64 溢出绕过预算。
+	if cfg.Width > MaxPixels/cfg.Height {
+		return nil, "", i18n.E("err.image.too_large", cfg.Width, cfg.Height, MaxPixels/1_000_000)
 	}
 	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -43,14 +69,15 @@ func decode(data []byte) (image.Image, string, error) {
 	return img, format, nil
 }
 
-// Info 读取图片格式与尺寸。
+// Info 读取图片格式与尺寸。只使用 image.DecodeConfig 读取文件头，不完整解码
+// 像素数据，因此大图 / 像素炸弹在得到尺寸（供调用方做像素预算判断）之前不会
+// 分配整张图的像素内存。ICO 返回最大帧的尺寸。
 func Info(data []byte) (ImageInfo, error) {
-	img, format, err := decode(data)
+	cfg, format, err := decodeConfig(data)
 	if err != nil {
 		return ImageInfo{}, err
 	}
-	b := img.Bounds()
-	return ImageInfo{Format: format, Width: b.Dx(), Height: b.Dy(), Bytes: len(data)}, nil
+	return ImageInfo{Format: format, Width: cfg.Width, Height: cfg.Height, Bytes: len(data)}, nil
 }
 
 func targetSize(w, h, maxW, maxH int) (int, int) {

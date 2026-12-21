@@ -2,6 +2,7 @@ package basex
 
 import (
 	"errors"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -98,5 +99,20 @@ func TestConvert(t *testing.T) {
 	}
 	if _, err := Convert("xyz", 2); err == nil {
 		t.Fatal("invalid binary should fail")
+	}
+}
+
+func TestFormatInvalidBaseDoesNotPanic(t *testing.T) {
+	n := big.NewInt(42)
+	for _, base := range []int{-1, 0, 1, 37, 100} {
+		if got := Format(n, base); got != "" {
+			t.Fatalf("Format(42, %d) = %q, want empty", base, got)
+		}
+	}
+	if Format(nil, 10) != "" {
+		t.Fatal("nil should format to empty")
+	}
+	if got := Format(n, 16); got != "2A" {
+		t.Fatalf("Format(42,16)=%q", got)
 	}
 }

@@ -182,7 +182,7 @@ func HexDecode(s string) (string, error) {
 	}, strings.TrimSpace(s))
 	clean = strings.TrimPrefix(strings.TrimPrefix(clean, "0x"), "0X")
 	if clean == "" {
-		return "", i18n.E("err.escape.hex")
+		return "", i18n.E("err.escape.hex_empty")
 	}
 	b, err := hex.DecodeString(clean)
 	if err != nil {
@@ -206,7 +206,7 @@ func Base32Decode(s string) (string, error) {
 	}, strings.TrimSpace(s)))
 	clean = strings.TrimRight(clean, "=")
 	if clean == "" {
-		return "", i18n.E("err.escape.b32")
+		return "", i18n.E("err.escape.b32_empty")
 	}
 	b, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(clean)
 	if err != nil {

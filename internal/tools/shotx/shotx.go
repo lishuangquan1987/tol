@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"math"
 	"strings"
+	"unicode"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
@@ -81,8 +82,21 @@ func Rect(a, b image.Point) image.Rectangle {
 	return image.Rect(min(a.X, b.X), min(a.Y, b.Y), max(a.X, b.X), max(a.Y, b.Y))
 }
 
+// FaceProvider 为指定像素字号提供字体 face。字体文件定位 / 读取属于平台能力，
+// 由 UI 层注入；internal/tools 不接触文件系统或 runtime.GOOS。返回 nil（或
+// face 缺少某个字形）时由内置 5×7 点阵字形回退。
+type FaceProvider func(size float64) font.Face
+
 // Compose 从 img 裁剪区域 crop 并绘制全部标注，返回新的 RGBA 图像。
+// 文字标注使用内置 5×7 点阵字形；需要系统字体时调用 ComposeWithFace。
 func Compose(img image.Image, crop image.Rectangle, anns []Annotation) *image.RGBA {
+	return ComposeWithFace(img, crop, anns, nil)
+}
+
+// ComposeWithFace 与 Compose 相同，但用调用方注入的字体 face 绘制文字与序号；
+// face 缺失字形（例如仅有拉丁字形的系统字体遇到中文）时逐字符回退 5×7 点阵，
+// 不会输出空白 / tofu。
+func ComposeWithFace(img image.Image, crop image.Rectangle, anns []Annotation, faces FaceProvider) *image.RGBA {
 	b := img.Bounds()
 	crop = crop.Intersect(b)
 	if crop.Empty() {
@@ -95,12 +109,12 @@ func Compose(img image.Image, crop image.Rectangle, anns []Annotation) *image.RG
 		}
 	}
 	for _, an := range anns {
-		drawAnnotation(out, an, crop.Min)
+		drawAnnotation(out, an, crop.Min, faces)
 	}
 	return out
 }
 
-func drawAnnotation(dst *image.RGBA, an Annotation, origin image.Point) {
+func drawAnnotation(dst *image.RGBA, an Annotation, origin image.Point, faces FaceProvider) {
 	col := ParseColor(an.Color)
 	w := an.Width
 	if w <= 0 {
@@ -138,10 +152,10 @@ func drawAnnotation(dst *image.RGBA, an Annotation, origin image.Point) {
 				}
 			}
 		}
-		drawCentered(dst, cx, cy, itoa(an.Number), math.Max(10, r*1.15), color.RGBA{255, 255, 255, 255})
+		drawCentered(dst, cx, cy, itoa(an.Number), math.Max(10, r*1.15), color.RGBA{255, 255, 255, 255}, faces)
 	case "text":
 		fontSize := TextFontSize(w)
-		if !drawTextFont(dst, x1, y1, an.Text, fontSize, col) {
+		if !drawTextFont(dst, x1, y1, an.Text, fontSize, col, faces) {
 			drawText5x7(dst, x1, y1, an.Text, max(1, int(math.Round(fontSize/14))), col)
 		}
 	}
@@ -360,39 +374,80 @@ func drawText5x7(dst *image.RGBA, x, y float64, text string, scale int, c color.
 	}
 }
 
-// drawTextFont 使用系统字体（支持中文）在 (x, y)（左上角）绘制文字；找不到可用字体时返回 false。
-func drawTextFont(dst *image.RGBA, x, y float64, text string, size float64, c color.RGBA) bool {
-	f := systemFont()
-	if f == nil || text == "" {
+// closeFace 释放实现了 io.Closer 的字体 face（opentype.Face 等）。
+func closeFace(face font.Face) {
+	if closer, ok := face.(interface{ Close() error }); ok {
+		_ = closer.Close()
+	}
+}
+
+// drawTextFont 使用注入的字体在 (x, y)（左上角）绘制文字；无字体或文本为空时
+// 返回 false，由调用方整体回退 5×7 点阵。
+func drawTextFont(dst *image.RGBA, x, y float64, text string, size float64, c color.RGBA, faces FaceProvider) bool {
+	if faces == nil || text == "" || size <= 0 {
 		return false
 	}
-	face, err := newFace(f, size)
-	if err != nil {
+	face := faces(size)
+	if face == nil {
 		return false
 	}
-	defer func() { _ = face.Close() }()
+	defer closeFace(face)
+	return drawTextWithFace(dst, x, y, text, size, c, face)
+}
+
+// drawTextWithFace 用给定 face 在 (x, y)（左上角）基线排版绘制一行文字。
+// 字体没有对应字形的 rune（GlyphAdvance ok=false）会以 5×7 点阵 '?' 回退绘制
+// ——Linux 上只有 DejaVu 等拉丁字体时，中文标注仍可见而不是缺字空白。
+func drawTextWithFace(dst *image.RGBA, x, y float64, text string, size float64, c color.RGBA, face font.Face) bool {
+	if face == nil || text == "" {
+		return false
+	}
 	m := face.Metrics()
 	baseline := int(math.Round(y + float64(m.Ascent.Ceil())))
-	d := &font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: face, Dot: fixed.P(int(math.Round(x)), baseline)}
-	d.DrawString(text)
+	d := &font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: face}
+	penX := fixed.I(int(math.Round(x)))
+	penY := fixed.I(baseline)
+	fallbackScale := max(1, int(math.Round(size/14)))
+	for _, r := range text {
+		switch r {
+		case '\n', '\r', '\t':
+			continue
+		}
+		_, ok := face.GlyphAdvance(r)
+		if !ok {
+			if unicode.IsSpace(r) {
+				penX += fixed.I(int(math.Round(size * 0.3)))
+				continue
+			}
+			// 基线对齐：点阵块底部落在当前字体基线上。
+			drawText5x7(dst, float64(penX.Round()), float64(baseline-7*fallbackScale), string(r), fallbackScale, c)
+			penX += fixed.I(6 * fallbackScale)
+			continue
+		}
+		d.Dot = fixed.Point26_6{X: penX, Y: penY}
+		d.DrawString(string(r))
+		penX = d.Dot.X
+	}
 	return true
 }
 
-// drawCentered 以 (cx, cy) 为中心绘制一行文字（优先系统字体，回退 5×7 点阵）。
-func drawCentered(dst *image.RGBA, cx, cy float64, text string, size float64, c color.RGBA) {
-	if f := systemFont(); f != nil && text != "" {
-		if face, err := newFace(f, size); err == nil {
+// drawCentered 以 (cx, cy) 为中心绘制一行文字（优先注入字体，回退 5×7 点阵）。
+func drawCentered(dst *image.RGBA, cx, cy float64, text string, size float64, c color.RGBA, faces FaceProvider) {
+	if faces != nil && text != "" && size > 0 {
+		if face := faces(size); face != nil {
 			m := face.Metrics()
 			adv := font.MeasureString(face, text)
 			x := cx - float64(adv)/64/2
 			if x < 0 {
 				x = 0
 			}
-			y := cy + float64(m.Ascent-m.Descent)/64/2
-			d := &font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: face, Dot: fixed.P(int(math.Round(x)), int(math.Round(y)))}
-			d.DrawString(text)
-			_ = face.Close()
-			return
+			// drawTextWithFace 的 y 是文字行顶部；把行垂直居中到 cy。
+			y := cy - float64(m.Ascent.Ceil()+m.Descent.Ceil())/2
+			ok := drawTextWithFace(dst, x, y, text, size, c, face)
+			closeFace(face)
+			if ok {
+				return
+			}
 		}
 	}
 	scale := max(1, int(math.Round(size/14)))

@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 )
@@ -86,7 +87,11 @@ func GenerateAt(opt Options, now time.Time, r io.Reader) ([]string, error) {
 		if alpha == "" {
 			alpha = DefaultAlpha
 		}
-		if len(alpha) < 2 || len(alpha) > 255 {
+		if !utf8.ValidString(alpha) {
+			return nil, i18n.E("err.id.alphabet_utf8")
+		}
+		// 字母表长度按 Unicode 字符（rune）计，支持中文 / emoji 等多字节字母表。
+		if n := utf8.RuneCountInString(alpha); n < 2 || n > 255 {
 			return nil, i18n.E("err.id.alphabet")
 		}
 	}
@@ -158,15 +163,18 @@ func ulid(ms int64, r io.Reader) (string, error) {
 }
 
 func nanoID(length int, alphabet string, r io.Reader) (string, error) {
-	// 拒绝采样避免取模偏差：只接受 < 256 - (256 % len) 的字节。
-	limit := 256 - (256 % len(alphabet))
-	out := make([]byte, 0, length)
+	// 按 rune 采样（长度也按 rune 计），避免把多字节字母表按字节索引切成非法 UTF-8。
+	// 拒绝采样避免取模偏差：只接受 < 256 - (256 % n) 的随机字节。
+	choices := []rune(alphabet)
+	alphaLen := len(choices)
+	limit := 256 - (256 % alphaLen)
+	out := make([]rune, 0, length)
 	buf := make([]byte, 32)
 	for len(out) < length {
 		n, err := r.Read(buf)
 		for _, c := range buf[:n] {
 			if int(c) < limit {
-				out = append(out, alphabet[int(c)%len(alphabet)])
+				out = append(out, choices[int(c)%len(choices)])
 				if len(out) == length {
 					break
 				}

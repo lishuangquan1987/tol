@@ -78,8 +78,8 @@ func Detect(s string) Result {
 		}
 	}
 
-	// SSH / owner-repo 简写的 GitHub 链接不是 http(s) URL，单独识别。
-	if isGitHubSSHOrgShort(t) {
+	// SSH / owner/repo.git 等无歧义的 GitHub 引用不是 http(s) URL，单独识别。
+	if isGitHubUnambiguousRef(t) {
 		return Result{
 			Kind:     KindURL,
 			LabelKey: "detect.github.label",
@@ -122,16 +122,22 @@ func Detect(s string) Result {
 		}
 	}
 
+	actions := []Action{
+		{LabelKey: "detect.text.action_text", ToolID: "text"},
+		{LabelKey: "detect.text.action_regex", ToolID: "regex"},
+		{LabelKey: "detect.text.action_diff", ToolID: "diff"},
+		{LabelKey: "detect.text.action_hash", ToolID: "hash"},
+	}
+	// 裸 owner/repo 有歧义（and/or、src/main.go 等）：只降级为可选的 GitHub
+	// 候选动作，仍按纯文本识别，不把普通路径 / 日期 / 分数误标为 GitHub 链接。
+	if isGitHubBareShorthand(t) {
+		actions = append(actions, Action{LabelKey: "detect.github.action", ToolID: "github"})
+	}
 	return Result{
 		Kind:     KindText,
 		LabelKey: "detect.text.label",
 		HintKey:  "detect.text.hint",
-		Actions: []Action{
-			{LabelKey: "detect.text.action_text", ToolID: "text"},
-			{LabelKey: "detect.text.action_regex", ToolID: "regex"},
-			{LabelKey: "detect.text.action_diff", ToolID: "diff"},
-			{LabelKey: "detect.text.action_hash", ToolID: "hash"},
-		},
+		Actions:  actions,
 	}
 }
 
@@ -172,23 +178,105 @@ func isGitHubURL(s string) bool {
 	return ghx.IsGitHubHost(strings.ToLower(u.Hostname()))
 }
 
-// isGitHubSSHOrgShort 识别 git@github.com:o/r、ssh://git@github.com/o/r 与
-// owner/repo 简写三种非 URL 形态（gh 页同样支持它们）。
-func isGitHubSSHOrgShort(s string) bool {
-	if strings.HasPrefix(s, "git@github.com:") || strings.HasPrefix(s, "ssh://git@github.com/") {
+// isGitHubUnambiguousRef 识别无歧义的 SSH / owner/repo.git 引用；裸 owner/repo
+// 留给纯文本结果中的候选动作（见 isGitHubBareShorthand），避免误标常见文本。
+func isGitHubUnambiguousRef(s string) bool {
+	if rest, ok := strings.CutPrefix(s, "git@github.com:"); ok {
+		return validRepoShorthand(rest, true)
+	}
+	if rest, ok := strings.CutPrefix(s, "ssh://git@github.com/"); ok {
+		return validRepoShorthand(rest, true)
+	}
+	if rest, ok := strings.CutSuffix(s, ".git"); ok {
+		return validRepoShorthand(rest, false) && strings.Contains(rest, "/")
+	}
+	return false
+}
+
+// isGitHubBareShorthand 判断裸 owner/repo 是否值得作为 GitHub 候选。排除
+// 文件路径形、常见源码扩展名、数字对（2026/12）与常见目录名，其余保留候选。
+func isGitHubBareShorthand(s string) bool {
+	if !validRepoShorthand(s, false) {
+		return false
+	}
+	low := strings.ToLower(s)
+	if strings.HasPrefix(low, "./") || strings.HasPrefix(low, "../") ||
+		strings.HasPrefix(low, "/") || strings.HasPrefix(low, "~/") || strings.HasPrefix(low, `\`) {
+		return false
+	}
+	parts := strings.Split(s, "/")
+	owner, repo := parts[0], parts[1]
+	allDigits := func(v string) bool {
+		if v == "" {
+			return false
+		}
+		for _, r := range v {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
 		return true
 	}
-	// owner/repo 简写：恰好一段斜杠、两段均非空且无空白
+	if allDigits(owner) && allDigits(repo) {
+		return false
+	}
+	if commonPathSegments[strings.ToLower(owner)] {
+		return false
+	}
+	repoLow := strings.ToLower(repo)
+	for _, ext := range commonFileExtensions {
+		if strings.HasSuffix(repoLow, ext) {
+			return false
+		}
+	}
+	return true
+}
+
+// validRepoShorthand 校验 owner/repo 结构：恰好两段、允许字符为 GitHub 常见
+// 名称字符，且不含空白 / query / fragment；allowGitSuffix 时允许末尾 .git。
+func validRepoShorthand(s string, allowGitSuffix bool) bool {
+	if allowGitSuffix {
+		s = strings.TrimSuffix(s, ".git")
+	}
 	parts := strings.Split(s, "/")
 	if len(parts) != 2 {
 		return false
 	}
 	for _, p := range parts {
-		if p == "" || strings.ContainsAny(p, " \t\n?#") {
+		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, " \t\r\n?#\\") {
 			return false
+		}
+		for _, r := range p {
+			ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+				(r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.'
+			if !ok {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+// commonPathSegments 是裸 owner/repo 误报高发的常见目录名（不区分大小写）。
+var commonPathSegments = map[string]bool{
+	"src": true, "cmd": true, "internal": true, "pkg": true, "docs": true, "doc": true,
+	"test": true, "tests": true, "scripts": true, "script": true, "assets": true,
+	"dist": true, "build": true, "out": true, "bin": true, "lib": true, "app": true,
+	"api": true, "config": true, "vendor": true, "node_modules": true, "tmp": true,
+	"temp": true, "home": true, "users": true, "var": true, "etc": true, "opt": true,
+	"usr": true, "mnt": true, "media": true, "root": true,
+}
+
+// commonFileExtensions 是裸 owner/repo 中常见“路径文件”后缀；带这些后缀仍然
+// 可以在 GitHub 页手动输入，但首页识别不把它当仓库候选。
+var commonFileExtensions = []string{
+	".go", ".js", ".jsx", ".ts", ".tsx", ".py", ".rb", ".php", ".java", ".kt", ".cs",
+	".c", ".h", ".cpp", ".hpp", ".cc", ".rs", ".swift", ".m", ".mm", ".sh", ".bash",
+	".zsh", ".ps1", ".bat", ".cmd", ".sql", ".md", ".markdown", ".txt", ".json", ".yaml",
+	".yml", ".toml", ".ini", ".cfg", ".conf", ".xml", ".html", ".htm", ".css", ".scss",
+	".less", ".vue", ".svelte", ".lock", ".log", ".csv", ".tsv", ".png", ".jpg", ".jpeg",
+	".gif", ".webp", ".svg", ".ico", ".pdf", ".zip", ".gz", ".tar", ".exe", ".dll",
+	".so", ".dylib", ".pyc", ".class", ".jar", ".map", ".env",
 }
 
 func isTimestamp(s string) bool {

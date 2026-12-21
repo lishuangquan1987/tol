@@ -2,6 +2,7 @@ package jsonx
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -16,10 +17,24 @@ func TestStreamMatchesFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 比较语义等价（键顺序保持原样）与缩进形态
-	var a, b any
-	_ = json.Unmarshal([]byte(got), &a)
-	_ = json.Unmarshal([]byte(want), &b)
+	// 比较语义等价（键顺序保持原样）与缩进形态：真正解析两边并深度比较，
+	// 数字用 json.Number 保留原文，避免大整数被 float64 舍入后掩盖差异。
+	decodeNums := func(s string) any {
+		dec := json.NewDecoder(strings.NewReader(s))
+		dec.UseNumber()
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			t.Fatalf("invalid JSON: %v\n%s", err, s)
+		}
+		return v
+	}
+	a, b := decodeNums(got), decodeNums(want)
+	if !reflect.DeepEqual(a, b) {
+		t.Fatalf("stream/format parsed JSON differ:\nstream=%#v\nformat=%#v\ngot:\n%s\nwant:\n%s", a, b, got, want)
+	}
+	if got != want {
+		t.Fatalf("stream/format pretty output differ:\ngot:\n%s\nwant:\n%s", got, want)
+	}
 	if !strings.Contains(got, "12345678901234567890") || !strings.Contains(got, `"x<y"`) {
 		t.Fatalf("got:\n%s", got)
 	}

@@ -24,6 +24,10 @@ func Format(n *big.Int, base int) string {
 	if n == nil {
 		return ""
 	}
+	// big.Int.Text 对非法进制会 panic；公开 API 统一返回空串，调用方按不支持处理。
+	if base < 2 || base > 36 {
+		return ""
+	}
 	return strings.ToUpper(n.Text(base))
 }
 

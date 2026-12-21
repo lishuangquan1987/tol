@@ -5,6 +5,7 @@ package ghx
 import (
 	"net/url"
 	"strings"
+	"unicode"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 )
@@ -18,6 +19,7 @@ const (
 	KindGist    Kind = "gist"    // gist（页面或 raw）
 	KindArchive Kind = "archive" // codeload 打包下载
 	KindRelease Kind = "release" // /releases/download/ 附件
+	KindAsset   Kind = "asset"   // avatars / objects 等非仓库资源（仅支持前缀镜像加速）
 )
 
 // githubHosts 是需要加速的 GitHub 站点域名。
@@ -155,6 +157,15 @@ func Parse(raw string) (Link, error) {
 		}
 		l.Kind = KindArchive
 		l.Owner, l.Repo, l.Path = segs[0], segs[1], strings.Join(segs[2:], "/")
+	case "avatars.githubusercontent.com", "objects.githubusercontent.com":
+		// 头像 / 发布对象等非仓库资源没有 owner/repo 结构：不能套用默认解析
+		// （否则 /u/123 会被误判为 owner=u、repo=123）。保留原始 URL（含查询串），
+		// 仅做前缀镜像加速。
+		if path == "" {
+			return Link{}, i18n.E("err.ghx.not_github")
+		}
+		l.Kind = KindAsset
+		l.Path = path
 	default: // github.com
 		if len(segs) < 2 {
 			return Link{}, i18n.E("err.ghx.need_repo")
@@ -207,7 +218,9 @@ type MirrorLink struct {
 }
 
 // Accelerate 为链接生成各镜像的加速 URL；customPrefix 非空时追加为最后一项。
-// gh-proxy 系镜像统一规则：镜像前缀 + 原始完整 URL。
+// gh-proxy 系镜像统一规则：镜像前缀 + 原始完整 URL。自定义前缀必须是合法的
+// http(s) URL（不允许空格、引号、控制字符、查询串 / 片段等），否则返回
+// err.ghx.custom_prefix，避免把非法内容带进 git 配置片段。
 func Accelerate(raw, customPrefix string) ([]MirrorLink, error) {
 	l, err := Parse(raw)
 	if err != nil {
@@ -221,9 +234,10 @@ func Accelerate(raw, customPrefix string) ([]MirrorLink, error) {
 			URL:  m + l.Original,
 		})
 	}
-	if cp := strings.TrimSpace(customPrefix); cp != "" {
-		if !strings.HasSuffix(cp, "/") {
-			cp += "/"
+	if rawCP := strings.TrimSpace(customPrefix); rawCP != "" {
+		cp, err := validateMirrorPrefix(rawCP)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, MirrorLink{
 			Name:   strings.Trim(strings.TrimPrefix(strings.TrimPrefix(cp, "https://"), "http://"), "/"),
@@ -233,6 +247,36 @@ func Accelerate(raw, customPrefix string) ([]MirrorLink, error) {
 		})
 	}
 	return out, nil
+}
+
+// validateMirrorPrefix 校验并规范化自定义镜像前缀。
+func validateMirrorPrefix(cp string) (string, error) {
+	if cp == "" {
+		return "", i18n.E("err.ghx.custom_prefix")
+	}
+	// 前缀会直接拼接进镜像 URL 与 git 配置的双引号字符串；拒绝空白、控制字符
+	// 以及会破坏引号 / shell 上下文的字符。
+	for _, r := range cp {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("\"'`\\$<>|;&", r) {
+			return "", i18n.E("err.ghx.custom_prefix")
+		}
+	}
+	u, err := url.Parse(cp)
+	if err != nil {
+		return "", i18n.E("err.ghx.custom_prefix")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", i18n.E("err.ghx.custom_prefix")
+	}
+	if u.Host == "" || u.Hostname() == "" || u.Opaque != "" || u.User != nil ||
+		u.RawQuery != "" || u.Fragment != "" {
+		return "", i18n.E("err.ghx.custom_prefix")
+	}
+	if !strings.HasSuffix(cp, "/") {
+		cp += "/"
+	}
+	return cp, nil
 }
 
 // GitConfigSnippet 生成把 github.com 重定向到镜像的 git 配置片段与对应
@@ -274,6 +318,8 @@ func (k Kind) Label() string {
 		return "gh.kind_archive"
 	case KindRelease:
 		return "gh.kind_release"
+	case KindAsset:
+		return "gh.kind_asset"
 	}
 	return "gh.kind_repo"
 }

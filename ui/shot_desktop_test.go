@@ -39,6 +39,10 @@ func newTestShotEditor(w, h, dispW, dispH int) *shotEditor {
 		hoverSig:    mgo.NewSignal([2]float64{-1, -1}),
 		hoverX:      -1,
 		hoverY:      -1,
+		target: platform.DisplayTarget{
+			X: 0, Y: 0, Width: dispW, Height: dispH,
+			Scale: float64(w) / float64(dispW),
+		},
 	}
 }
 
@@ -545,4 +549,47 @@ func TestShotDetectDirectCall(t *testing.T) {
 		t.Fatal("platform.ControlRectAtPoint failed in test process")
 	}
 	t.Logf("direct: %dx%d@(%d,%d) %q", rect.W, rect.H, rect.X, rect.Y, label)
+}
+
+func TestShotDetectSelectionSafeFallback(t *testing.T) {
+	ed := newTestShotEditor(200, 160, 200, 160)
+	ed.detectRev = mgo.NewSignal(0)
+	// 有效探测矩形（图像内物理像素）→ 原样选中
+	ed.detectRect = platform.Rect{X: 10, Y: 10, W: 50, H: 40}
+	ed.selectDetectedWindow()
+	if !ed.hasSel {
+		t.Fatal("valid detected rect should produce a selection")
+	}
+	if x1, y1, x2, y2 := ed.selRect(); x1 != 10 || y1 != 10 || x2 != 60 || y2 != 50 {
+		t.Fatalf("valid detected selection = %v,%v,%v,%v", x1, y1, x2, y2)
+	}
+	// 完全在图像外的探测矩形（坐标空间错位 / 窗口移出当前屏）：夹取为空时
+	// 必须回退整屏选区，不能保留空选区（hasSel=true 但宽高 0）。
+	ed.hasSel = false
+	ed.detectRect = platform.Rect{X: 500, Y: 500, W: 100, H: 60}
+	ed.selectDetectedWindow()
+	if !ed.hasSel {
+		t.Fatal("out-of-image detected rect should fall back to whole-screen selection")
+	}
+	if x1, y1, x2, y2 := ed.selRect(); x1 != 0 || y1 != 0 || x2 != 200 || y2 != 160 {
+		t.Fatalf("whole-screen fallback selection = %v,%v,%v,%v, want 0,0,200,160", x1, y1, x2, y2)
+	}
+	// 夹取后只剩 <4px 的碎片同样回退整屏。
+	ed.hasSel = false
+	ed.detectRect = platform.Rect{X: -500, Y: -500, W: 502, H: 502}
+	ed.selectDetectedWindow()
+	if !ed.hasSel {
+		t.Fatal("tiny clamped detected rect should fall back to whole-screen selection")
+	}
+	if x1, y1, x2, y2 := ed.selRect(); x1 != 0 || y1 != 0 || x2 != 200 || y2 != 160 {
+		t.Fatalf("tiny-clamp fallback selection = %v,%v,%v,%v, want whole screen", x1, y1, x2, y2)
+	}
+	// 图像本身不足 4px（异常后端）：不能伪造选区。
+	tiny := newTestShotEditor(2, 2, 2, 2)
+	tiny.detectRev = mgo.NewSignal(0)
+	tiny.detectRect = platform.Rect{X: 0, Y: 0, W: 2, H: 2}
+	tiny.selectDetectedWindow()
+	if tiny.hasSel {
+		t.Fatal("image smaller than minimum selection must not report hasSel")
+	}
 }

@@ -206,6 +206,8 @@ func cellString(v any) string {
 
 // CSVToJSON 把 CSV 转为 JSON 对象数组（保留表头顺序，值均为字符串）。
 func CSVToJSON(src string) (string, error) {
+	// 许多表格软件导出的 CSV 带 UTF-8 BOM；不剥离会把 BOM 当成第一个表头的一部分。
+	src = strings.TrimPrefix(src, "\uFEFF")
 	if strings.TrimSpace(src) == "" {
 		return "", i18n.E("err.convert.empty")
 	}
@@ -220,6 +222,15 @@ func CSVToJSON(src string) (string, error) {
 	}
 	if len(header) == 0 {
 		return "", i18n.E("err.convert.csv_headers")
+	}
+	// 重复表头会产生重复 JSON 键（解析后静默丢列）：明确拒绝并指出重复项，
+	// 而不是输出含重复 key 的对象。
+	seenHeader := make(map[string]bool, len(header))
+	for _, h := range header {
+		if seenHeader[h] {
+			return "", i18n.E("err.convert.csv_dup_header", h)
+		}
+		seenHeader[h] = true
 	}
 	var buf bytes.Buffer
 	buf.WriteString("[\n")
@@ -260,6 +271,10 @@ func CSVToJSON(src string) (string, error) {
 }
 
 // JSONToSQL 把 JSON 对象数组转成 INSERT INTO items (...) VALUES (...); 语句。
+// 输出面向 MySQL 默认模式（未启用 NO_BACKSLASH_ESCAPES）：标识符用反引号转义，
+// 字符串用单引号包裹，反斜杠与控制字符按 MySQL 规则转义（\ → \\、NUL → \0、
+// 换行 → \n、回车 → \r、0x1A → \Z），单引号写成 ”。这样字符串以反斜杠结尾、
+// 含 \' 或 NUL 时也不会提前闭合字符串或造成注入。
 func JSONToSQL(src string) (string, error) {
 	v, err := decodeJSON(src)
 	if err != nil {
@@ -318,7 +333,7 @@ func sqlValue(v any) string {
 	case nil:
 		return "NULL"
 	case string:
-		return "'" + strings.ReplaceAll(x, "'", "''") + "'"
+		return sqlString(x)
 	case bool:
 		if x {
 			return "TRUE"
@@ -332,6 +347,33 @@ func sqlValue(v any) string {
 		return x.String()
 	default:
 		b, _ := json.Marshal(x)
-		return "'" + strings.ReplaceAll(string(b), "'", "''") + "'"
+		return sqlString(string(b))
 	}
+}
+
+// sqlString 按 MySQL 默认（反斜杠转义开启）规则把字符串编码为安全的单引号字面量。
+func sqlString(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('\'')
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; c {
+		case '\\':
+			b.WriteString(`\\`)
+		case '\'':
+			b.WriteString(`''`)
+		case 0:
+			b.WriteString(`\0`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case 0x1a:
+			b.WriteString(`\Z`)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('\'')
+	return b.String()
 }

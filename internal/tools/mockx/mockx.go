@@ -123,11 +123,6 @@ func pick(r *rand.Rand, list []string) string { return list[r.Intn(len(list))] }
 
 func genUser(r *rand.Rand, id int, locale string) User {
 	u := User{ID: id}
-	if r.Intn(2) == 0 {
-		u.Gender = "male"
-	} else {
-		u.Gender = "female"
-	}
 	if locale == "en" {
 		first, last := pick(r, firstNamesEn), pick(r, lastNamesEn)
 		u.Name = first + " " + last
@@ -148,6 +143,13 @@ func genUser(r *rand.Rand, id int, locale string) User {
 		u.Job = pick(r, jobsZh)
 	}
 	u.IDCard = genIDCard(r)
+	// 性别严格由身份证第 17 位（顺序码末位）奇偶推导：奇数为男、偶数为女，
+	// 保证 gender 与 id_card 永远一致（所有语言 / 输出格式共用同一行数据）。
+	if (u.IDCard[16]-'0')%2 == 1 {
+		u.Gender = "male"
+	} else {
+		u.Gender = "female"
+	}
 	u.BankCard = genBankCard(r)
 	u.IP = fmt.Sprintf("%d.%d.%d.%d", 10+r.Intn(200), r.Intn(256), r.Intn(256), 1+r.Intn(254))
 	base := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -155,7 +157,8 @@ func genUser(r *rand.Rand, id int, locale string) User {
 	return u
 }
 
-// genIDCard 生成带合法校验位的 18 位身份证号（地区 110101）。
+// genIDCard 生成带合法校验位的 18 位身份证号（地区 110101）；第 17 位顺序码末位
+// 的奇偶决定性别（奇男偶女），genUser 据此设置 Gender。
 func genIDCard(r *rand.Rand) string {
 	year := 1965 + r.Intn(40)
 	month := 1 + r.Intn(12)

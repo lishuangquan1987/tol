@@ -157,6 +157,7 @@ type App struct {
 	qrIn            *mgo.Signal[string]
 	qrOut           *mgo.Signal[string]
 	qrErr           *mgo.Signal[string]
+	qrErrRaw        error // 仅 UI 线程读写，语言切换后据此重译主二维码 / 模板 / 批量 / 保存错误
 	qrAutoPaused    *mgo.Signal[bool]
 	qrLevel         *mgo.Signal[int]
 	qrDark          *mgo.Signal[string]
@@ -184,6 +185,7 @@ type App struct {
 	qrPNGFor        string
 	qrPNGN          int
 	qrPNGErr        *mgo.Signal[string]
+	qrPNGErrRaw     error // 仅 UI 线程读写，语言切换后据此重译 PNG 编码错误
 	qrPNGSig        *mgo.Signal[int]
 	qrSave          *mgo.Signal[string]
 	qrDecB64        *mgo.Signal[string]
@@ -261,42 +263,58 @@ type App struct {
 	crackErr     *mgo.Signal[string]
 	crackErrRaw  error // 仅 UI 线程读写，语言切换后据此重译反查错误
 	crackRunning *mgo.Signal[bool]
+	crackGen     int                  // 反查代次：输入变化 / 清空 / 新查询使旧回调失效
+	crackStatus  string               // 结构化反查状态（命中 / 未命中 / 预算 / 在线 / 错误），按当前语言渲染
+	crackPlain   string               // 本地命中的明文（crackStatus == crackStateFound 时有效）
+	crackOnline  []platform.MD5Result // 在线渠道命中结果（结构化保存）
 
 	// md5decrypt.net 免费 API key（设置页录入，桌面偏好存储）
 	md5decryptKey *mgo.Signal[string]
 
 	// GitHub 加速
-	ghIn         *mgo.Signal[string]
-	ghPrefix     *mgo.Signal[string]
-	ghKindOut    *mgo.Signal[string]
-	ghMirrorsOut *mgo.Signal[string]
-	ghGitOut     *mgo.Signal[string]
-	ghErr        *mgo.Signal[string]
-	ghErrRaw     error // 仅 UI 线程读写，语言切换后据此重译
-	ghSpeedOut   *mgo.Signal[string]
-	ghSpeedErr   *mgo.Signal[string]
-	ghHostsOut   *mgo.Signal[string]
-	ghHostsErr   *mgo.Signal[string]
-	ghRunning    *mgo.Signal[bool]
+	ghIn           *mgo.Signal[string]
+	ghPrefix       *mgo.Signal[string]
+	ghKindOut      *mgo.Signal[string]
+	ghMirrorsOut   *mgo.Signal[string]
+	ghGitOut       *mgo.Signal[string]
+	ghErr          *mgo.Signal[string]
+	ghErrRaw       error // 仅 UI 线程读写，语言切换后据此重译
+	ghSpeedOut     *mgo.Signal[string]
+	ghSpeedErr     *mgo.Signal[string]
+	ghHostsOut     *mgo.Signal[string]
+	ghHostsErr     *mgo.Signal[string]
+	ghRunning      *mgo.Signal[bool]
+	ghSpeedRunning *mgo.Signal[bool] // 测速进行中（与 hosts 拉取相互独立，避免跨卡片误报 / 静默无响应）
+	ghHostsRunning *mgo.Signal[bool] // hosts 拉取进行中
+	ghSpeedReady   bool              // 测速已得出结构化结果（可在语言切换后重译）
+	ghSpeedResults []ghSpeedResult   // 测速结果（按延迟排序）
+	ghSpeedErrRaw  error             // 测速原始错误（全失败），语言切换后据此重译
+	ghHostsReady   bool              // hosts 已拉取成功（保留来源 + 行，按当前语言重建输出）
+	ghHostsSource  string
+	ghHostsLines   []string
+	ghHostsErrRaw  error // hosts 拉取原始错误，语言切换后据此重译
 
 	// GitHub 浏览（搜索结果树：仓库节点折叠展开 release，release 节点折叠展开附件）
-	ghQuery       *mgo.Signal[string]
-	ghTree        []ghRepoNode
-	ghTreeRev     *mgo.Signal[int]
-	ghPage        int               // 当前页码（从 1 起）
-	ghQueryText   string            // 当前搜索关键字（翻页复用）
-	ghHasMore     bool              // 上一页结果满页说明可能还有下一页
-	ghSearchGen   int               // 搜索代次：新查询 / 清空后丢弃过期响应
-	ghDownloads   map[string]string // 下载状态，键 repoIdx/tag/assetName → running:<pct> / done:<path> / failed
-	ghRelOpen     map[string]bool   // release 折叠展开状态，键 ni/ri
-	ghDlRev       *mgo.Signal[int]
-	ghBrowseMsg   *mgo.Signal[string] // 浏览区状态（搜索中 / 下载中）
-	ghBrowseErr   *mgo.Signal[string]
-	ghBrowseErrR  error // 仅 UI 线程读写，语言切换后据此重译
-	ghProbes      []ghx.MirrorProbe
-	ghDownloading bool
-	ghAvatars     map[string]mgo.ImageSource // 头像 URL → 已解码位图（会话缓存）
-	ghAvatarMu    sync.Mutex
+	ghQuery          *mgo.Signal[string]
+	ghTree           []ghRepoNode
+	ghTreeRev        *mgo.Signal[int]
+	ghPage           int               // 当前页码（从 1 起）
+	ghQueryText      string            // 当前搜索关键字（翻页复用）
+	ghHasMore        bool              // 上一页结果满页说明可能还有下一页
+	ghSearchGen      int               // 搜索代次：新查询 / 清空后丢弃过期响应
+	ghDownloads      map[string]string // 下载状态，键 repoIdx/tag/assetName → running:<pct> / done:<path> / failed
+	ghRelOpen        map[string]bool   // release 折叠展开状态，键 ni/ri
+	ghDlRev          *mgo.Signal[int]
+	ghBrowseMsg      *mgo.Signal[string] // 浏览区状态（搜索中 / 下载中）
+	ghBrowseErr      *mgo.Signal[string]
+	ghBrowseErrR     error  // 仅 UI 线程读写，语言切换后据此重译
+	ghBrowseMsgKey   string // 浏览区进度提示的文案 key（如 "gh.searching"），仅 UI 线程读写
+	ghDownloadGen    int    // 附件下载代次：新搜索 / 翻页 / 展开使旧进度与完成回调失效
+	ghDlBusyNotified bool   // 是否正显示「已有下载进行中」提示
+	ghProbes         []ghx.MirrorProbe
+	ghDownloading    bool
+	ghAvatars        map[string]mgo.ImageSource // 头像 URL → 已解码位图（会话缓存）
+	ghAvatarMu       sync.Mutex
 
 	// 密码箱（桌面专属：全局加密文件 + 主口令）
 	vaultUnlocked bool           // 本次会话已解锁（主口令校验通过）
@@ -335,6 +353,7 @@ type App struct {
 	reDotAll     *mgo.Signal[bool]
 	reView       *mgo.Signal[*regexViewState]
 	rePick       *mgo.Signal[int]
+	reCodeSnap   regexCodeSnapshot // 生成代码时的输入 / 选项快照，变化后旧代码失效
 
 	// 文本对比
 	diffA           *mgo.Signal[string]
@@ -491,6 +510,8 @@ type App struct {
 	cryptoAesErr     *mgo.Signal[string]
 	cryptoAesMode    *mgo.Signal[string]
 	cryptoAesPaused  *mgo.Signal[bool]
+	cryptoHmacErrRaw error // 仅 UI 线程读写，语言切换后据此重译 HMAC 错误
+	cryptoAesErrRaw  error // 仅 UI 线程读写，语言切换后据此重译 AES 错误
 
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
 	lastJSONOp        string
@@ -760,17 +781,19 @@ func NewApp(version string) *App {
 
 		md5decryptKey: mgo.NewSignal(md5KeyInit),
 
-		ghIn:         mgo.NewSignal(""),
-		ghPrefix:     mgo.NewSignal(""),
-		ghKindOut:    mgo.NewSignal(""),
-		ghMirrorsOut: mgo.NewSignal(""),
-		ghGitOut:     mgo.NewSignal(""),
-		ghErr:        mgo.NewSignal(""),
-		ghSpeedOut:   mgo.NewSignal(""),
-		ghSpeedErr:   mgo.NewSignal(""),
-		ghHostsOut:   mgo.NewSignal(""),
-		ghHostsErr:   mgo.NewSignal(""),
-		ghRunning:    mgo.NewSignal(false),
+		ghIn:           mgo.NewSignal(""),
+		ghPrefix:       mgo.NewSignal(""),
+		ghKindOut:      mgo.NewSignal(""),
+		ghMirrorsOut:   mgo.NewSignal(""),
+		ghGitOut:       mgo.NewSignal(""),
+		ghErr:          mgo.NewSignal(""),
+		ghSpeedOut:     mgo.NewSignal(""),
+		ghSpeedErr:     mgo.NewSignal(""),
+		ghHostsOut:     mgo.NewSignal(""),
+		ghHostsErr:     mgo.NewSignal(""),
+		ghRunning:      mgo.NewSignal(false),
+		ghSpeedRunning: mgo.NewSignal(false),
+		ghHostsRunning: mgo.NewSignal(false),
 
 		ghQuery:     mgo.NewSignal(""),
 		ghTreeRev:   mgo.NewSignal(0),
@@ -1054,9 +1077,13 @@ func (a *App) refreshOutputs() {
 	if a.cidrOut.Peek() != "" || a.cidrErr.Peek() != "" {
 		a.runCIDR()
 	}
-	if a.qrOut.Peek() != "" || a.qrErr.Peek() != "" || a.qrPNGErr.Peek() != "" {
-		a.qrAutoGen++
-		a.runQRNow(false)
+	// 二维码的 SVG / PNG 是语言无关的数据输出，切语言时只重译错误文案，
+	// 不重跑主生成：否则模板 / 批量 / 保存动作的错误会被主二维码重算悄悄清掉。
+	if a.qrErrRaw != nil {
+		a.qrErr.Set(a.errText(a.qrErrRaw))
+	}
+	if a.qrPNGErrRaw != nil {
+		a.qrPNGErr.Set(a.errText(a.qrPNGErrRaw))
 	}
 	if a.mockOut.Peek() != "" || a.mockErr.Peek() != "" {
 		if a.mockRan {
@@ -1092,10 +1119,14 @@ func (a *App) refreshOutputs() {
 	if a.hashOut.Peek() != "" {
 		a.runHash()
 	}
-	if a.pwOut.Peek() != "" || a.pwScore.Peek() != "" || a.pwErr.Peek() != "" || a.crackErrRaw != nil {
+	if a.pwOut.Peek() != "" || a.pwScore.Peek() != "" || a.pwErr.Peek() != "" {
 		a.refreshPasswordTexts()
 	}
-	if a.ghErrRaw != nil || a.ghKindOut.Peek() != "" || a.ghMirrorsOut.Peek() != "" || a.ghBrowseErrR != nil {
+	if a.crackStatus != "" || a.crackErrRaw != nil || a.crackRunning.Peek() {
+		a.refreshCrackTexts()
+	}
+	if a.ghErrRaw != nil || a.ghKindOut.Peek() != "" || a.ghMirrorsOut.Peek() != "" || a.ghBrowseErrR != nil ||
+		a.ghBrowseMsgKey != "" || a.ghSpeedReady || a.ghSpeedErrRaw != nil || a.ghHostsReady || a.ghHostsErrRaw != nil {
 		a.refreshGhTexts()
 	}
 	if a.idErr.Peek() != "" {
@@ -1139,6 +1170,15 @@ func (a *App) refreshOutputs() {
 	}
 	if a.vaultErrRaw != nil {
 		a.vaultErr.Set(a.errText(a.vaultErrRaw))
+	}
+	if a.vaultFormErrR != nil {
+		a.vaultFormErr.Set(a.errText(a.vaultFormErrR))
+	}
+	if a.cryptoHmacErrRaw != nil || a.cryptoHmacHex.Peek() != "" || a.cryptoHmacB64.Peek() != "" {
+		a.refreshCryptoTexts()
+	}
+	if a.cryptoAesErrRaw != nil {
+		a.cryptoAesErr.Set(a.errText(a.cryptoAesErrRaw))
 	}
 	if a.unitOut.Peek() != "" || a.unitErr.Peek() != "" {
 		a.runUnit()
@@ -1460,6 +1500,7 @@ func (a *App) openWithRegex(text string) {
 	a.reOut.Set("")
 	a.reErr.Set("")
 	a.reCode.Set("")
+	a.reCodeSnap = regexCodeSnapshot{}
 	a.reView.Set(&regexViewState{})
 	a.rePick.Set(0)
 	if a.rePattern.Peek() != "" {

@@ -16,10 +16,27 @@ import (
 	qrcodegen "github.com/lishuangquan1987/tol/internal/tools/qrcodegen"
 )
 
+// MaxDecodePixels 是二维码解码允许的最大图片像素数（4000 万）。在完整解码
+// （分配整张图的像素缓冲）之前先用 image.DecodeConfig 读取头部并校验，超过时
+// 返回本地化的 err.qr.decode_too_large，避免超大截图 / 像素炸弹耗尽内存。
+const MaxDecodePixels = 40_000_000
+
 // Decode 从图片字节（PNG / JPEG / GIF）中识别二维码并返回内容。
 func Decode(data []byte) ([]string, error) {
 	if len(data) == 0 {
 		return nil, i18n.E("err.qr.decode_empty")
+	}
+	// 先只读图片头做像素预算检查，再完整解码。
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, i18n.E("err.qr.decode_image", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil, i18n.E("err.qr.decode_image", "invalid image dimensions")
+	}
+	// 用除法比较避免极端宽高相乘时 int64 溢出绕过预算。
+	if cfg.Width > MaxDecodePixels/cfg.Height {
+		return nil, i18n.E("err.qr.decode_too_large", cfg.Width, cfg.Height, MaxDecodePixels/1_000_000)
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -454,6 +471,9 @@ func decodeBinary(bin []bool, w, h int) ([]string, error) {
 	text, err := decodeSegments(dataBytes, version)
 	if err != nil {
 		return nil, err
+	}
+	if text == "" {
+		return nil, i18n.E("err.qr.decode_empty_result")
 	}
 	return []string{text}, nil
 }
@@ -964,7 +984,6 @@ func decodeSegments(data []byte, version int) (string, error) {
 	numBits := [3]int{10, 12, 14}
 	alnumBits := [3]int{9, 11, 13}
 	byteBits := [3]int{8, 16, 16}
-	kanjiBits := [3]int{8, 10, 12}
 	const alnumChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
 	for br.remaining() >= 4 {
 		mode, ok := br.read(4)
@@ -973,6 +992,9 @@ func decodeSegments(data []byte, version int) (string, error) {
 		}
 		switch mode {
 		case 0: // 结束符
+			if out.Len() == 0 {
+				return "", i18n.E("err.qr.decode_empty_result")
+			}
 			return out.String(), nil
 		case 1: // 数字
 			cnt, ok := br.read(numBits[rangeIdx])
@@ -1051,21 +1073,22 @@ func decodeSegments(data []byte, version int) (string, error) {
 					}
 				}
 			}
-		case 5, 9: // FNC1
-			continue
-		case 8: // 汉字（Shift JIS）：跳过字符数
-			cnt, ok := br.read(kanjiBits[rangeIdx])
-			if !ok {
+		case 5: // FNC1（第一位置）：无附加位
+		case 9: // FNC1（第二位置）：后跟 8 位应用指示符，必须消费掉
+			if _, ok := br.read(8); !ok {
 				return "", i18n.E("err.qr.decode_damaged")
 			}
-			for i := 0; i < cnt; i++ {
-				if _, ok := br.read(13); !ok {
-					return "", i18n.E("err.qr.decode_damaged")
-				}
-			}
+		case 8: // 汉字（Shift JIS）模式：暂不支持解码
+			// 不静默跳过 13 位/字符的码点（那会返回截断 / 空内容并假装成功）。
+			return "", i18n.E("err.qr.decode_unsupported", 8)
 		default:
-			return out.String(), nil
+			// 未知 / 不支持的段模式（结构化追加、ECI 之外的模式等）明确报错，
+			// 不能把已解析的前缀当作完整结果返回。
+			return "", i18n.E("err.qr.decode_unsupported", mode)
 		}
+	}
+	if out.Len() == 0 {
+		return "", i18n.E("err.qr.decode_empty_result")
 	}
 	return out.String(), nil
 }

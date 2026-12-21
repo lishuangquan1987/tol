@@ -4,28 +4,88 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 // ---------- JSON <-> XML ----------
 
+var xmlRuneProbeCache sync.Map
+
+type xmlRuneProbeKey struct {
+	r     rune
+	first bool
+}
+
+// xmlRuneAllowed 用标准库 encoding/xml 解码器判定 rune 能否作为元素名的首字符 /
+// 后续字符（结果带缓存）。XMLToJSON 用同一个解码器解析，保证 JSONToXML 生成的
+// 名称（例如 emoji、全角数字、零宽连接符等）不会产生无法回读的非法 XML。
+func xmlRuneAllowed(r rune, first bool) bool {
+	key := xmlRuneProbeKey{r: r, first: first}
+	if v, ok := xmlRuneProbeCache.Load(key); ok {
+		return v.(bool)
+	}
+	name := "a" + string(r) + "b"
+	if first {
+		name = string(r) + "ab"
+	}
+	dec := xml.NewDecoder(strings.NewReader("<" + name + "/>"))
+	tok, err := dec.Token()
+	allowed := false
+	if err == nil {
+		_, allowed = tok.(xml.StartElement)
+	}
+	xmlRuneProbeCache.Store(key, allowed)
+	return allowed
+}
+
 func xmlName(s string) string {
 	if s == "" {
 		return "_"
 	}
 	var b strings.Builder
-	for i, r := range s {
-		ok := r == '_' || r == '-' || r == '.' ||
-			(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
-			(r >= '0' && r <= '9') || r > 0x7f
-		if i == 0 && ((r >= '0' && r <= '9') || r == '-' || r == '.') {
-			b.WriteByte('_')
+	first := true
+	for _, r := range s {
+		atStart := first
+		first = false
+		if r < 0x80 {
+			isLetter := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+			if atStart {
+				if isLetter || r == '_' {
+					b.WriteRune(r)
+					continue
+				}
+				// 数字 / '-' / '.' 等可作为后续字符：前缀 '_' 保留原名信息。
+				b.WriteByte('_')
+				if r == '-' || r == '.' || (r >= '0' && r <= '9') {
+					b.WriteRune(r)
+				}
+				continue
+			}
+			if isLetter || r == '_' || r == '-' || r == '.' || (r >= '0' && r <= '9') {
+				b.WriteRune(r)
+			} else {
+				b.WriteByte('_')
+			}
+			continue
 		}
-		if ok {
+		if atStart {
+			if xmlRuneAllowed(r, true) {
+				b.WriteRune(r)
+				continue
+			}
+			b.WriteByte('_')
+			if xmlRuneAllowed(r, false) {
+				b.WriteRune(r)
+			}
+			continue
+		}
+		if xmlRuneAllowed(r, false) {
 			b.WriteRune(r)
 		} else {
 			b.WriteByte('_')
@@ -88,16 +148,22 @@ func JSONToXML(src string) (string, error) {
 	var b bytes.Buffer
 	switch x := v.(type) {
 	case map[string]any:
-		if len(x) == 1 {
-			k := orderedKeys(x)[0]
-			writeXMLElement(&b, k, x[k], "  ", 0)
-		} else {
-			b.WriteString("<root>\n")
-			for _, k := range orderedKeys(x) {
-				writeXMLElement(&b, k, x[k], "  ", 1)
+		keys := orderedKeys(x)
+		if len(keys) == 1 {
+			k := keys[0]
+			// 数组值不能用单键快捷方式：writeXMLElement 会把数组展开成多个同名
+			// 元素，直接输出多个根元素（非法 XML 且无法回读）。改为 <root> 包裹，
+			// 与多键对象的数组处理保持一致。
+			if _, isArr := x[k].([]any); !isArr {
+				writeXMLElement(&b, k, x[k], "  ", 0)
+				break
 			}
-			b.WriteString("</root>\n")
 		}
+		b.WriteString("<root>\n")
+		for _, k := range keys {
+			writeXMLElement(&b, k, x[k], "  ", 1)
+		}
+		b.WriteString("</root>\n")
 	case []any:
 		b.WriteString("<root>\n")
 		for _, item := range x {
@@ -133,18 +199,56 @@ func inferScalar(s string) any {
 	if t == "null" {
 		return nil
 	}
-	if len(t) > 1 && (t[0] == '0' || t[0] == '+' || (t[0] == '-' && len(t) > 2 && t[1] == '0')) {
-		return t
-	}
-	if i, err := strconv.ParseInt(t, 10, 64); err == nil {
-		return i
-	}
-	if strings.ContainsAny(t, ".eE") {
-		if f, err := strconv.ParseFloat(t, 64); err == nil {
-			return f
-		}
+	// 合法 JSON 数字保留原始十进制文本（json.Number），大整数 / 高精度小数
+	// 在 XML / INI 往返时不会被 float64 舍入；前导 0、+1 等非 JSON 写法仍按字符串。
+	if isJSONNumberText(t) {
+		return json.Number(t)
 	}
 	return s
+}
+
+// isJSONNumberText 判断文本是否符合 JSON number 语法（不接受前导 0、+ 前缀）。
+func isJSONNumberText(s string) bool {
+	i := 0
+	if i < len(s) && s[i] == '-' {
+		i++
+	}
+	if i >= len(s) {
+		return false
+	}
+	if s[i] == '0' {
+		i++
+	} else if s[i] >= '1' && s[i] <= '9' {
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	} else {
+		return false
+	}
+	if i < len(s) && s[i] == '.' {
+		i++
+		start := i
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		if i == start {
+			return false
+		}
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		start := i
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		if i == start {
+			return false
+		}
+	}
+	return i == len(s)
 }
 
 func xmlNodeValue(n *xmlNode) any {
@@ -223,7 +327,7 @@ func XMLToJSON(src string) (string, error) {
 		}
 	}
 	if root == nil {
-		return "", i18n.E("err.convert.xml")
+		return "", i18n.E("err.convert.xml_no_root")
 	}
 	out := map[string]any{root.name: xmlNodeValue(root)}
 	b, err := json.MarshalIndent(out, "", "  ")
@@ -239,14 +343,24 @@ func iniQuote(s string) string {
 	if s == "" {
 		return `""`
 	}
-	needQuote := strings.ContainsAny(s, " \t\n\r#;\"") || strings.TrimSpace(s) != s || s[0] == '"'
+	// 含空白 / 注释符 / 引号 / 分隔符 / 方括号或花括号的字符串必须加引号：
+	// 方括号 / 花括号开头会被 INIToJSON 当作数组 / 对象的 JSON 字面量，注释符
+	// 与分隔符会破坏行解析，引号或空白会破坏值边界。
+	needQuote := strings.ContainsAny(s, " \t\n\r#;\"'=:[]{}") || strings.TrimSpace(s) != s
+	needQuote = needQuote || s[0] == '"' || s[0] == '\'' || s[0] == '[' || s[0] == '{' || s[0] == '#'
 	if !needQuote {
 		// 形如数字 / 布尔 / null 的字符串要加引号，否则回读会被推断成其它类型。
 		if _, isStr := inferScalar(s).(string); !isStr {
-			return `"` + s + `"`
+			return iniQuoteAlways(s)
 		}
 		return s
 	}
+	return iniQuoteAlways(s)
+}
+
+// iniQuoteAlways 强制把字符串输出为带双引号的转义形式（键 / section 段需要
+// 无条件加引号时使用，避免 iniQuote 的「纯文本可省略引号」判断破坏分隔符）。
+func iniQuoteAlways(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, r := range s {
@@ -262,27 +376,79 @@ func iniQuote(s string) string {
 		case '\t':
 			b.WriteString(`\t`)
 		default:
-			b.WriteRune(r)
+			if r < 0x20 || r == 0x7f {
+				fmt.Fprintf(&b, `\u%04x`, r)
+			} else {
+				b.WriteRune(r)
+			}
 		}
 	}
 	b.WriteByte('"')
 	return b.String()
 }
 
+// iniKeyPlain 报告键名能否不加引号直接写出（不含分隔符 / 注释符 / 方括号 / 引号 /
+// 首尾空白 / 控制字符）。
+func iniKeyPlain(s string) bool {
+	if s == "" || strings.TrimSpace(s) != s {
+		return false
+	}
+	for _, r := range s {
+		switch r {
+		case '=', ':', ';', '#', '[', ']', '"', '\'', '\t', '\n', '\r':
+			return false
+		}
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// iniKey 编码一个普通键（标量键允许包含 '.'，不会被误当 section 路径）。
+func iniKey(s string) string {
+	if iniKeyPlain(s) {
+		return s
+	}
+	return iniQuote(s)
+}
+
+// iniPathSegment 编码 section 路径中的一段：含 '.' 或方括号时加引号，避免被
+// 当成分隔符 / section 边界。
+func iniPathSegment(s string) string {
+	if iniKeyPlain(s) && !strings.Contains(s, ".") {
+		return s
+	}
+	return iniQuoteAlways(s)
+}
+
+// iniFormatPath 把 section 路径编码成 [a.b] 形式；含特殊字符的段使用引号。
+func iniFormatPath(path []string) string {
+	parts := make([]string, len(path))
+	for i, p := range path {
+		parts[i] = iniPathSegment(p)
+	}
+	return strings.Join(parts, ".")
+}
+
 func iniValue(v any) string {
 	switch x := v.(type) {
 	case nil:
-		return ""
+		// 用显式的 null 与空字符串区分，INIToJSON 会还原为 null。
+		return "null"
 	case string:
 		return iniQuote(x)
 	case bool, int64, float64, json.Number:
 		return xmlScalar(x)
 	case []any:
-		parts := make([]string, 0, len(x))
-		for _, it := range x {
-			parts = append(parts, iniValue(it))
+		// 数组写成紧凑 JSON 字面量（可含嵌套数组 / 对象 / null）；INIToJSON 对以
+		// [ 或 { 开头的未加引号值用 JSON 解析器读回。字符串值若含这些字符会被
+		// iniQuote 加引号，因此不会与数组字面量混淆。
+		b, err := json.Marshal(x)
+		if err != nil {
+			return iniQuote(fmt.Sprint(x))
 		}
-		return strings.Join(parts, ", ")
+		return string(b)
 	default:
 		b, _ := json.Marshal(x)
 		return iniQuote(string(b))
@@ -302,20 +468,20 @@ func writeINIObject(b *bytes.Buffer, obj map[string]any) {
 		}
 	}
 	for _, k := range scalars {
-		b.WriteString(k + " = " + iniValue(obj[k]) + "\n")
+		b.WriteString(iniKey(k) + " = " + iniValue(obj[k]) + "\n")
 	}
 	for _, k := range sections {
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString("[" + k + "]\n")
-		writeINISection(b, sub[k], k)
+		b.WriteString("[" + iniFormatPath([]string{k}) + "]\n")
+		writeINISection(b, sub[k], []string{k})
 	}
 }
 
 // writeINISection 写出一个 section 的内容：标量写成 key = value，
 // 更深层的对象展开成子 section（用点号连接）。
-func writeINISection(b *bytes.Buffer, obj map[string]any, section string) {
+func writeINISection(b *bytes.Buffer, obj map[string]any, path []string) {
 	var scalars []string
 	var childSections []string
 	var childObjs []map[string]any
@@ -328,16 +494,18 @@ func writeINISection(b *bytes.Buffer, obj map[string]any, section string) {
 		scalars = append(scalars, k)
 	}
 	for _, k := range scalars {
-		b.WriteString(k + " = " + iniValue(obj[k]) + "\n")
+		b.WriteString(iniKey(k) + " = " + iniValue(obj[k]) + "\n")
 	}
 	for i, k := range childSections {
-		b.WriteString("\n[" + section + "." + k + "]\n")
-		writeINISection(b, childObjs[i], section+"."+k)
+		childPath := append(append([]string{}, path...), k)
+		b.WriteString("\n[" + iniFormatPath(childPath) + "]\n")
+		writeINISection(b, childObjs[i], childPath)
 	}
 }
 
 // JSONToINI 把 JSON 对象转成 INI：顶层标量写在文件开头，嵌套对象成为 [section]，
-// 更深层的对象用 a.b 形式的子 section。
+// 更深层的对象用 a.b 形式的子 section。含 = : ; # [ ] 等特殊字符的键 / section
+// 名用双引号包裹并转义；数组写成紧凑 JSON 字面量，null 写成 null。
 func JSONToINI(src string) (string, error) {
 	v, err := decodeJSON(src)
 	if err != nil {
@@ -354,13 +522,14 @@ func JSONToINI(src string) (string, error) {
 
 func unquoteINI(raw string) (string, bool) {
 	s := strings.TrimSpace(raw)
-	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		body := s[1 : len(s)-1]
+	if len(s) >= 1 && s[0] == '"' {
+		// 双引号值：解析到未转义的闭合引号为止，其后的空白 / 行内注释忽略；
+		// 转义规则与 iniQuote 对称（\\ \" \n \r \t \uXXXX）。
 		var b strings.Builder
-		for i := 0; i < len(body); i++ {
-			if body[i] == '\\' && i+1 < len(body) {
+		for i := 1; i < len(s); i++ {
+			if s[i] == '\\' && i+1 < len(s) {
 				i++
-				switch body[i] {
+				switch s[i] {
 				case 'n':
 					b.WriteByte('\n')
 				case 'r':
@@ -371,67 +540,285 @@ func unquoteINI(raw string) (string, bool) {
 					b.WriteByte('"')
 				case '\\':
 					b.WriteByte('\\')
+				case 'u':
+					if i+4 < len(s) {
+						if v, err := strconv.ParseUint(s[i+1:i+5], 16, 32); err == nil {
+							b.WriteRune(rune(v))
+							i += 4
+							continue
+						}
+					}
+					b.WriteByte('\\')
+					b.WriteByte('u')
 				default:
 					b.WriteByte('\\')
-					b.WriteByte(body[i])
+					b.WriteByte(s[i])
 				}
 				continue
 			}
-			b.WriteByte(body[i])
+			if s[i] == '"' {
+				return b.String(), true
+			}
+			b.WriteByte(s[i])
 		}
-		return b.String(), true
+		// 未闭合的双引号：按未加引号文本处理，保留原文。
+		return s, false
 	}
-	if len(s) >= 2 && s[0] == '\'' && s[len(s)-1] == '\'' {
-		return s[1 : len(s)-1], true
+	if len(s) >= 1 && s[0] == '\'' {
+		if j := strings.IndexByte(s[1:], '\''); j >= 0 {
+			return s[1 : 1+j], true
+		}
+		return s, false
 	}
 	return s, false
 }
 
-func setNested(root map[string]any, section, key string, val any) {
-	m := root
-	if section != "" {
-		for _, part := range strings.Split(section, ".") {
-			next, ok := m[part].(map[string]any)
-			if !ok {
-				next = map[string]any{}
-				m[part] = next
-			}
-			m = next
+// stripINIInlineComment 去掉未加引号值里的行内注释：'#' / ';' 位于值开头或
+// 前面是空白时视为注释开始（与常见 INI 习惯一致；值内含的 # 不加空白不受影响）。
+func stripINIInlineComment(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '#' && s[i] != ';' {
+			continue
 		}
+		if i == 0 || s[i-1] == ' ' || s[i-1] == '\t' {
+			return strings.TrimSpace(s[:i])
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+// parseINIJSONLiteral 把以 [ / { 开头的未加引号值按 JSON 解析（数组 / 对象），
+// 数字用 json.Number 保留原始写法；解析失败返回 false，继续按普通字符串处理。
+func parseINIJSONLiteral(s string) (any, bool) {
+	if s == "" || (s[0] != '[' && s[0] != '{') {
+		return nil, false
+	}
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, false
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return nil, false
+	}
+	return v, true
+}
+
+// parseINIValue 解析一个 INI 值：双引号 / 单引号字符串 → 引号内容；未加引号的
+// JSON 数组 / 对象字面量 → 结构值；其余去掉行内注释后推断 null / 布尔 / 数字 / 字符串。
+func parseINIValue(raw string) any {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if v, ok := unquoteINI(s); ok {
+		return v
+	}
+	if v, ok := parseINIJSONLiteral(s); ok {
+		return v
+	}
+	s = stripINIInlineComment(s)
+	if s == "" {
+		return ""
+	}
+	if v, ok := parseINIJSONLiteral(s); ok {
+		return v
+	}
+	return inferScalar(s)
+}
+
+// findINISeparator 找到第一个不在引号内的 '=' / ':'，使带这些字符的引号键可解析。
+func findINISeparator(line string) int {
+	for i := 0; i < len(line); i++ {
+		switch line[i] {
+		case '"':
+			i++
+			for i < len(line) {
+				if line[i] == '\\' && i+1 < len(line) {
+					i += 2
+					continue
+				}
+				if line[i] == '"' {
+					break
+				}
+				i++
+			}
+		case '\'':
+			i++
+			for i < len(line) && line[i] != '\'' {
+				i++
+			}
+		case '=', ':':
+			return i
+		}
+	}
+	return -1
+}
+
+// findINISectionEnd 返回以 '[' 开头的 section 头对应的 ']' 下标（跳过引号内字符）。
+func findINISectionEnd(line string) int {
+	for i := 1; i < len(line); i++ {
+		c := line[i]
+		if c == '"' {
+			i++
+			for i < len(line) {
+				if line[i] == '\\' && i+1 < len(line) {
+					i += 2
+					continue
+				}
+				if line[i] == '"' {
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if c == '\'' {
+			i++
+			for i < len(line) && line[i] != '\'' {
+				i++
+			}
+			continue
+		}
+		if c == ']' {
+			return i
+		}
+	}
+	return -1
+}
+
+// parseINISectionPath 把 section 内容按引号外的 '.' 拆段并逐段解码，
+// 例如 `server.tls` → [server tls]，`"a.b"."c.d"` → [a.b c.d]。
+func parseINISectionPath(content string) ([]string, bool) {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return nil, false
+	}
+	var parts []string
+	var cur strings.Builder
+	flush := func() bool {
+		p := strings.TrimSpace(cur.String())
+		cur.Reset()
+		if p == "" {
+			return false
+		}
+		if v, ok := unquoteINI(p); ok {
+			p = v
+		}
+		if p == "" {
+			return false
+		}
+		parts = append(parts, p)
+		return true
+	}
+	for i := 0; i < len(content); i++ {
+		c := content[i]
+		if c == '"' {
+			start := i
+			i++
+			for i < len(content) {
+				if content[i] == '\\' && i+1 < len(content) {
+					i += 2
+					continue
+				}
+				if content[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+			cur.WriteString(content[start:i])
+			i--
+			continue
+		}
+		if c == '\'' {
+			start := i
+			i++
+			for i < len(content) && content[i] != '\'' {
+				i++
+			}
+			if i < len(content) {
+				i++
+			}
+			cur.WriteString(content[start:i])
+			i--
+			continue
+		}
+		if c == '.' {
+			if !flush() {
+				return nil, false
+			}
+			continue
+		}
+		cur.WriteByte(c)
+	}
+	if !flush() {
+		return nil, false
+	}
+	return parts, true
+}
+
+func setNested(root map[string]any, section []string, key string, val any) {
+	m := root
+	for _, part := range section {
+		next, ok := m[part].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			m[part] = next
+		}
+		m = next
 	}
 	m[key] = val
 }
 
 // INIToJSON 把 INI 转成 JSON：无 section 的键放在顶层，每个 [section] 成为对象，
-// 点号分隔的 section（a.b）还原为嵌套对象；未加引号的值推断数字 / 布尔 / null。
+// 点号分隔的 section（a.b）还原为嵌套对象；未加引号的值推断数字 / 布尔 / null，
+// 未加引号的 JSON 数组 / 对象字面量还原为数组 / 对象；支持引号键、引号 section 段、
+// 行内注释与转义字符串。
 func INIToJSON(src string) (string, error) {
 	if strings.TrimSpace(src) == "" {
 		return "", i18n.E("err.convert.empty")
 	}
 	root := map[string]any{}
-	section := ""
-	for _, line := range strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n") {
+	var section []string
+	lines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
+	for idx, line := range lines {
+		lineNo := idx + 1
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue
 		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			section = strings.TrimSpace(line[1 : len(line)-1])
+		if strings.HasPrefix(line, "[") {
+			end := findINISectionEnd(line)
+			if end < 0 {
+				return "", i18n.E("err.convert.ini_line", lineNo, line)
+			}
+			if rest := strings.TrimSpace(line[end+1:]); rest != "" && !strings.HasPrefix(rest, "#") && !strings.HasPrefix(rest, ";") {
+				return "", i18n.E("err.convert.ini_line", lineNo, line)
+			}
+			segs, ok := parseINISectionPath(line[1:end])
+			if !ok {
+				return "", i18n.E("err.convert.ini_line", lineNo, line)
+			}
+			section = segs
 			continue
 		}
-		i := strings.IndexAny(line, "=:")
+		i := findINISeparator(line)
 		if i < 0 {
-			return "", i18n.E("err.convert.ini_line", line)
+			return "", i18n.E("err.convert.ini_line", lineNo, line)
 		}
-		key := strings.TrimSpace(line[:i])
-		if key == "" {
+		rawKey := strings.TrimSpace(line[:i])
+		key, quoted := unquoteINI(rawKey)
+		if !quoted {
+			key = rawKey
+		}
+		// 未加引号的空键跳过（容错）；显式引号键 "" 是合法的空字符串键，予以保留。
+		if key == "" && !quoted {
 			continue
 		}
-		raw, quoted := unquoteINI(line[i+1:])
-		var val any = raw
-		if !quoted {
-			val = inferScalar(raw)
-		}
+		val := parseINIValue(line[i+1:])
 		setNested(root, section, key, val)
 	}
 	out, err := json.MarshalIndent(root, "", "  ")
@@ -503,7 +890,7 @@ func JSONToENV(src string) (string, error) {
 		}
 		val := obj[k]
 		if _, nested := val.(map[string]any); nested {
-			return "", i18n.E("err.convert.env_nested", k)
+			return "", i18n.E("err.convert.env_nested_key", k)
 		}
 		b.WriteString(k + "=" + envQuote(xmlScalar(val)) + "\n")
 	}

@@ -39,6 +39,16 @@ type regexViewState struct {
 	Output    string
 }
 
+// regexCodeSnapshot 是生成代码时的输入 / 选项快照。生成代码依赖 pattern、input、
+// replacement 与 i/m/s；任一变化后旧代码即失效，避免继续展示与当前输入不一致的
+// 代码（PCRE 开关不影响生成结果，但为简单起见也纳入比较）。语言不参与比较。
+type regexCodeSnapshot struct {
+	pattern string
+	input   string
+	repl    string
+	opt     regexx.Options
+}
+
 func (a *App) regexPage() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -137,19 +147,20 @@ func (a *App) regexOptions() regexx.Options {
 func (a *App) scheduleRegex() {
 	a.regexAutoGen++
 	gen := a.regexAutoGen
+	// 输入 / 选项一变就立即让生成的代码失效（不等 160 ms 防抖），避免旧代码
+	// 在新输入旁继续可见 / 可复制。
+	a.invalidateStaleRegexCode()
 	// 只跳过真正为空的表达式；单个空格也是合法正则，不能按 TrimSpace 误清。
 	if a.rePattern.Peek() == "" {
 		a.reErr.Set("")
 		a.reOut.Set("")
 		a.reCode.Set("")
+		a.reCodeSnap = regexCodeSnapshot{}
 		a.reView.Set(&regexViewState{})
 		a.rePick.Set(0)
 		return
 	}
 	a.deferAuto(regexAutoDelay, gen, &a.regexAutoGen, func() {
-		if a.selected == nil || a.selected.Peek() != "regex" {
-			return
-		}
 		mode := a.lastRegex
 		if mode == "" {
 			mode = "find"
@@ -174,6 +185,9 @@ func (a *App) runRegexNow(mode string) {
 		mode = "find"
 	}
 	a.lastRegex = mode
+	// 防御性失效：即使输入通过非控件路径变化、没走 scheduleRegex，重算时也不会
+	// 让旧代码与新结果并存。快照仍匹配时（同一输入再次点「匹配」）保留代码。
+	a.invalidateStaleRegexCode()
 	a.reErr.Set("")
 	pattern := a.rePattern.Peek()
 	input := a.reInput.Peek()
@@ -232,9 +246,31 @@ func (a *App) clearRegex() {
 	a.reOut.Set("")
 	a.reErr.Set("")
 	a.reCode.Set("")
+	a.reCodeSnap = regexCodeSnapshot{}
 	a.reView.Set(&regexViewState{})
 	a.rePick.Set(0)
 	a.lastRegex = ""
+}
+
+// regexCodeCurrentSnapshot 返回当前与代码生成相关的输入 / 选项快照。
+func (a *App) regexCodeCurrentSnapshot() regexCodeSnapshot {
+	return regexCodeSnapshot{
+		pattern: a.rePattern.Peek(),
+		input:   a.reInput.Peek(),
+		repl:    a.reRepl.Peek(),
+		opt:     a.regexOptions(),
+	}
+}
+
+// invalidateStaleRegexCode 在当前输入 / 选项与生成代码时的快照不一致时清掉旧代码。
+func (a *App) invalidateStaleRegexCode() {
+	if a.reCode.Peek() == "" {
+		return
+	}
+	if a.reCodeSnap != a.regexCodeCurrentSnapshot() {
+		a.reCode.Set("")
+		a.reCodeSnap = regexCodeSnapshot{}
+	}
 }
 
 // regexFeedback 渲染结构化结果：替换输出、匹配高亮、逐条导航和捕获组表格。
@@ -555,11 +591,14 @@ func regexHasZeroWidth(matches []regexx.Match) bool {
 
 func (a *App) genRegexCode(lang string) {
 	a.reErr.Set("")
-	code, err := regexx.CodeWithOptions(lang, a.rePattern.Peek(), a.reInput.Peek(), a.reRepl.Peek(), a.regexOptions())
+	snap := a.regexCodeCurrentSnapshot()
+	code, err := regexx.CodeWithOptions(lang, snap.pattern, snap.input, snap.repl, snap.opt)
 	if err != nil {
 		a.reErr.Set(a.errText(err))
 		a.reCode.Set("")
+		a.reCodeSnap = regexCodeSnapshot{}
 		return
 	}
+	a.reCodeSnap = snap
 	a.reCode.Set(code)
 }

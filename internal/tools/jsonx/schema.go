@@ -3,7 +3,6 @@ package jsonx
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"math/big"
 	"regexp"
 	"sort"
@@ -33,16 +32,43 @@ var SchemaIssueKeys = []string{
 	"schema.multiple_of", "schema.min_length", "schema.max_length", "schema.pattern",
 	"schema.min_items", "schema.max_items", "schema.unique_items",
 	"schema.additional_properties", "schema.min_properties", "schema.max_properties",
-	"schema.one_of", "schema.any_of", "schema.not", "schema.ref",
+	"schema.additional_items", "schema.one_of", "schema.any_of", "schema.not", "schema.ref",
 }
 
+const (
+	// schemaMaxDepth 是文档 / 组合 schema 的最大嵌套深度。
+	schemaMaxDepth = 64
+	// schemaMaxSteps 是单次校验允许访问的 schema 节点 / 组合分支总步数，
+	// 用于兜住共享 $ref 造成的指数级分支（即使没有形成环）。
+	schemaMaxSteps = 200_000
+)
+
 type schemaValidator struct {
-	root   map[string]any
-	issues []SchemaIssue
+	root      map[string]any
+	issues    []SchemaIssue
+	activeRef map[string]bool
+	steps     int
+	fatal     error
 }
 
 func (v *schemaValidator) add(path, key string, args ...any) {
+	if v.fatal != nil {
+		return
+	}
 	v.issues = append(v.issues, SchemaIssue{Path: path, Key: key, Args: args})
+}
+
+// step 计入一次节点 / 分支访问；超出预算时记录本地化错误并返回 false。
+func (v *schemaValidator) step() bool {
+	if v.fatal != nil {
+		return false
+	}
+	v.steps++
+	if v.steps > schemaMaxSteps {
+		v.fatal = i18n.E("err.schema.too_complex", schemaMaxSteps)
+		return false
+	}
+	return true
 }
 
 // ValidateSchema 用 JSON Schema 子集校验文档：
@@ -72,9 +98,19 @@ func ValidateSchema(src, schemaSrc string) ([]SchemaIssue, error) {
 	default:
 		return nil, i18n.E("err.schema.root")
 	}
-	v := &schemaValidator{root: sch}
+	v := &schemaValidator{root: sch, activeRef: map[string]bool{}}
 	v.validate(doc, sch, "$", 0)
+	if v.fatal != nil {
+		return nil, v.fatal
+	}
 	return v.issues, nil
+}
+
+// isIntegerNumber 用精确有理数判断 JSON 数字是否为整数（分母为 1），
+// 避免 9007199254740993.5 被 float64 舍入成整数。
+func isIntegerNumber(n json.Number) bool {
+	r, ok := asRat(n)
+	return ok && r.IsInt()
 }
 
 func typeName(v any) string {
@@ -86,10 +122,7 @@ func typeName(v any) string {
 	case string:
 		return "string"
 	case json.Number:
-		if _, err := x.Int64(); err == nil {
-			return "integer"
-		}
-		if f, err := x.Float64(); err == nil && math.Trunc(f) == f {
+		if isIntegerNumber(x) {
 			return "integer"
 		}
 		return "number"
@@ -122,28 +155,30 @@ func matchesType(v any, t string) bool {
 		return ok
 	case "integer":
 		n, ok := v.(json.Number)
-		if !ok {
-			return false
-		}
-		if _, err := n.Int64(); err == nil {
-			return true
-		}
-		f, err := n.Float64()
-		return err == nil && math.Trunc(f) == f
+		return ok && isIntegerNumber(n)
 	}
 	return false
 }
 
-func asFloat(v any) (float64, bool) {
+// asRat 把 schema / 文档中的 json.Number 转成精确有理数。
+func asRat(v any) (*big.Rat, bool) {
 	n, ok := v.(json.Number)
 	if !ok {
-		return 0, false
+		return nil, false
 	}
-	f, err := n.Float64()
-	if err != nil {
-		return 0, false
+	r, ok := new(big.Rat).SetString(n.String())
+	if !ok {
+		return nil, false
 	}
-	return f, true
+	return r, true
+}
+
+// numberText 保留 schema 中数字的原始十进制文本（如 9007199254740993、1.50）。
+func numberText(v any) string {
+	if n, ok := v.(json.Number); ok {
+		return n.String()
+	}
+	return fmt.Sprint(v)
 }
 
 // jsonEqual 按 JSON Schema 语义比较两个值：数字用精确有理数比较（9007199254740992
@@ -225,7 +260,7 @@ func canonicalKey(v any) string {
 
 // validateAny 校验任意 JSON Schema（兼容 true / false 布尔 schema）。
 func (v *schemaValidator) validateAny(doc any, sch any, path string, depth int) {
-	if depth > 64 {
+	if !v.step() || depth > schemaMaxDepth {
 		return
 	}
 	switch s := sch.(type) {
@@ -239,9 +274,15 @@ func (v *schemaValidator) validateAny(doc any, sch any, path string, depth int) 
 }
 
 func (v *schemaValidator) subValidateAny(doc any, sch any, path string, depth int) []SchemaIssue {
-	tmp := &schemaValidator{root: v.root}
-	tmp.validateAny(doc, sch, path, depth)
-	return tmp.issues
+	saved := v.issues
+	v.issues = nil
+	v.validateAny(doc, sch, path, depth)
+	got := v.issues
+	v.issues = saved
+	if v.fatal != nil {
+		return nil
+	}
+	return got
 }
 
 func flag(s map[string]any, key string) (bool, bool) {
@@ -250,15 +291,25 @@ func flag(s map[string]any, key string) (bool, bool) {
 }
 
 func (v *schemaValidator) validate(doc any, sch map[string]any, path string, depth int) {
-	if depth > 64 {
+	if !v.step() || depth > schemaMaxDepth {
 		return
 	}
 	if ref, ok := sch["$ref"].(string); ok {
+		key := canonicalRef(ref)
+		if v.activeRef[key] {
+			v.fatal = i18n.E("err.schema.ref_cycle", ref)
+			return
+		}
 		target, err := v.resolveRef(ref)
 		if err != nil {
 			v.add(path, "schema.ref", err.Error())
 		} else {
+			v.activeRef[key] = true
 			v.validateAny(doc, target, path, depth+1)
+			delete(v.activeRef, key)
+			if v.fatal != nil {
+				return
+			}
 		}
 	}
 
@@ -310,11 +361,12 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 	switch x := doc.(type) {
 	case string:
 		n := len([]rune(x))
-		if f, ok := asFloat(sch["minLength"]); ok && float64(n) < f {
-			v.add(path, "schema.min_length", strconv.FormatFloat(f, 'f', -1, 64))
+		nr := big.NewRat(int64(n), 1)
+		if m, ok := asRat(sch["minLength"]); ok && nr.Cmp(m) < 0 {
+			v.add(path, "schema.min_length", numberText(sch["minLength"]))
 		}
-		if f, ok := asFloat(sch["maxLength"]); ok && float64(n) > f {
-			v.add(path, "schema.max_length", strconv.FormatFloat(f, 'f', -1, 64))
+		if m, ok := asRat(sch["maxLength"]); ok && nr.Cmp(m) > 0 {
+			v.add(path, "schema.max_length", numberText(sch["maxLength"]))
 		}
 		if p, ok := sch["pattern"].(string); ok {
 			if re, err := regexp.Compile(p); err == nil && !re.MatchString(x) {
@@ -322,37 +374,35 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 			}
 		}
 	case json.Number:
-		f, _ := x.Float64()
-		fmtNum := func(v any) string {
-			if n, ok := asFloat(v); ok {
-				return strconv.FormatFloat(n, 'f', -1, 64)
-			}
-			return fmt.Sprint(v)
+		xr, ok := asRat(x)
+		if !ok {
+			break
 		}
-		if m, ok := asFloat(sch["minimum"]); ok && f < m {
-			v.add(path, "schema.minimum", fmtNum(sch["minimum"]))
+		if m, ok := asRat(sch["minimum"]); ok && xr.Cmp(m) < 0 {
+			v.add(path, "schema.minimum", numberText(sch["minimum"]))
 		}
-		if m, ok := asFloat(sch["maximum"]); ok && f > m {
-			v.add(path, "schema.maximum", fmtNum(sch["maximum"]))
+		if m, ok := asRat(sch["maximum"]); ok && xr.Cmp(m) > 0 {
+			v.add(path, "schema.maximum", numberText(sch["maximum"]))
 		}
-		if m, ok := asFloat(sch["exclusiveMinimum"]); ok && f <= m {
-			v.add(path, "schema.exclusive_minimum", fmtNum(sch["exclusiveMinimum"]))
+		if m, ok := asRat(sch["exclusiveMinimum"]); ok && xr.Cmp(m) <= 0 {
+			v.add(path, "schema.exclusive_minimum", numberText(sch["exclusiveMinimum"]))
 		}
-		if m, ok := asFloat(sch["exclusiveMaximum"]); ok && f >= m {
-			v.add(path, "schema.exclusive_maximum", fmtNum(sch["exclusiveMaximum"]))
+		if m, ok := asRat(sch["exclusiveMaximum"]); ok && xr.Cmp(m) >= 0 {
+			v.add(path, "schema.exclusive_maximum", numberText(sch["exclusiveMaximum"]))
 		}
-		if m, ok := asFloat(sch["multipleOf"]); ok && m > 0 {
-			q := f / m
-			if math.Abs(q-math.Round(q)) > 1e-9 {
-				v.add(path, "schema.multiple_of", fmtNum(sch["multipleOf"]))
+		if m, ok := asRat(sch["multipleOf"]); ok && m.Sign() > 0 {
+			q := new(big.Rat).Quo(xr, m)
+			if !q.IsInt() {
+				v.add(path, "schema.multiple_of", numberText(sch["multipleOf"]))
 			}
 		}
 	case []any:
-		if f, ok := asFloat(sch["minItems"]); ok && float64(len(x)) < f {
-			v.add(path, "schema.min_items", strconv.FormatFloat(f, 'f', -1, 64))
+		nr := big.NewRat(int64(len(x)), 1)
+		if m, ok := asRat(sch["minItems"]); ok && nr.Cmp(m) < 0 {
+			v.add(path, "schema.min_items", numberText(sch["minItems"]))
 		}
-		if f, ok := asFloat(sch["maxItems"]); ok && float64(len(x)) > f {
-			v.add(path, "schema.max_items", strconv.FormatFloat(f, 'f', -1, 64))
+		if m, ok := asRat(sch["maxItems"]); ok && nr.Cmp(m) > 0 {
+			v.add(path, "schema.max_items", numberText(sch["maxItems"]))
 		}
 		if uniq, _ := flag(sch, "uniqueItems"); uniq {
 			seen := map[string]bool{}
@@ -384,7 +434,7 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 					switch extra := extra.(type) {
 					case bool:
 						if !extra {
-							v.add(pathIndex(path, i), "schema.additional_properties", strconv.Itoa(i))
+							v.add(pathIndex(path, i), "schema.additional_items", strconv.Itoa(i))
 						}
 					default:
 						v.validateAny(item, extra, pathIndex(path, i), depth+1)
@@ -393,11 +443,12 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 			}
 		}
 	case map[string]any:
-		if f, ok := asFloat(sch["minProperties"]); ok && float64(len(x)) < f {
-			v.add(path, "schema.min_properties", strconv.FormatFloat(f, 'f', -1, 64))
+		nr := big.NewRat(int64(len(x)), 1)
+		if m, ok := asRat(sch["minProperties"]); ok && nr.Cmp(m) < 0 {
+			v.add(path, "schema.min_properties", numberText(sch["minProperties"]))
 		}
-		if f, ok := asFloat(sch["maxProperties"]); ok && float64(len(x)) > f {
-			v.add(path, "schema.max_properties", strconv.FormatFloat(f, 'f', -1, 64))
+		if m, ok := asRat(sch["maxProperties"]); ok && nr.Cmp(m) > 0 {
+			v.add(path, "schema.max_properties", numberText(sch["maxProperties"]))
 		}
 		props, _ := sch["properties"].(map[string]any)
 		if req, ok := sch["required"].([]any); ok {
@@ -437,12 +488,19 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 	if all, ok := sch["allOf"].([]any); ok {
 		for _, s := range all {
 			v.validateAny(doc, s, path, depth+1)
+			if v.fatal != nil {
+				return
+			}
 		}
 	}
 	if anyList, ok := sch["anyOf"].([]any); ok {
 		passed := false
 		for _, s := range anyList {
-			if len(v.subValidateAny(doc, s, path, depth+1)) == 0 {
+			got := v.subValidateAny(doc, s, path, depth+1)
+			if v.fatal != nil {
+				return
+			}
+			if len(got) == 0 {
 				passed = true
 				break
 			}
@@ -454,7 +512,11 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 	if oneList, ok := sch["oneOf"].([]any); ok {
 		count := 0
 		for _, s := range oneList {
-			if len(v.subValidateAny(doc, s, path, depth+1)) == 0 {
+			got := v.subValidateAny(doc, s, path, depth+1)
+			if v.fatal != nil {
+				return
+			}
+			if len(got) == 0 {
 				count++
 			}
 		}
@@ -463,16 +525,22 @@ func (v *schemaValidator) validate(doc any, sch map[string]any, path string, dep
 		}
 	}
 	if notSch, ok := sch["not"]; ok {
-		if len(v.subValidateAny(doc, notSch, path, depth+1)) == 0 {
+		got := v.subValidateAny(doc, notSch, path, depth+1)
+		if v.fatal != nil {
+			return
+		}
+		if len(got) == 0 {
 			v.add(path, "schema.not")
 		}
 	}
 }
 
-func (v *schemaValidator) subValidate(doc any, sch map[string]any, path string, depth int) []SchemaIssue {
-	tmp := &schemaValidator{root: v.root}
-	tmp.validate(doc, sch, path, depth)
-	return tmp.issues
+// canonicalRef 把等价的根引用写法归一化，便于环检测。
+func canonicalRef(ref string) string {
+	if ref == "#" || ref == "#/" {
+		return "#"
+	}
+	return ref
 }
 
 func (v *schemaValidator) resolveRef(ref string) (any, error) {

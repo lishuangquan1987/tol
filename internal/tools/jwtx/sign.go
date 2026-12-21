@@ -97,7 +97,8 @@ type algSpec struct {
 }
 
 func lookupAlg(alg string) (algSpec, bool) {
-	switch strings.ToUpper(strings.TrimSpace(alg)) {
+	// JWT 的 alg 是大小写敏感的 ASCII 字符串（RFC 7515）；lookupAlg 按精确值匹配。
+	switch alg {
 	case AlgHS256:
 		return algSpec{family: "HS", hash: crypto.SHA256, newH: sha256.New}, true
 	case AlgHS384:
@@ -150,7 +151,7 @@ func Verify(token, key, expectedAlg string) (bool, error) {
 	if len(parts) != 3 {
 		return false, i18n.E("err.jwt.parts", len(parts))
 	}
-	expected := strings.ToUpper(strings.TrimSpace(expectedAlg))
+	expected := strings.TrimSpace(expectedAlg)
 	if expected == "" {
 		return false, i18n.E("err.jwt.verify_alg_required")
 	}
@@ -162,7 +163,9 @@ func Verify(token, key, expectedAlg string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if strings.ToUpper(strings.TrimSpace(tok.Algorithm)) != expected {
+	// 与 header 中的 alg 精确比较（区分大小写、不做 trim）：`hs256` / `HS256 `
+	// 等非规范写法一律拒绝，不能当作 HS256 接受。
+	if tok.Algorithm != expected {
 		return false, i18n.E("err.jwt.alg_mismatch", tok.Algorithm, expected)
 	}
 	if spec.family == "HS" {
@@ -233,8 +236,9 @@ func Sign(claims, alg, key string) (string, error) {
 	if raw == "" {
 		return "", i18n.E("err.jwt.claims_empty")
 	}
-	var obj map[string]any
-	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+	// claims 必须是 JSON 对象：null / 数组 / 标量都拒绝（json.Unmarshal 到 map 时
+	// null 会静默成功，因此用 decodeObject 显式检查顶层为 '{'）。
+	if _, err := decodeObject([]byte(raw)); err != nil {
 		return "", i18n.E("err.jwt.claims_invalid", err)
 	}
 	var compact bytes.Buffer

@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"runtime"
 
 	mygo "github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -158,6 +159,10 @@ func (a *App) refreshDesktopUI() {
 	} else {
 		a.wakeKeyErr.Set("")
 	}
+	// Linux 的托盘菜单是常驻 SetMenu 的（见 wireTrayMenu），切换语言后需要重建。
+	if a.tray != nil {
+		refreshTrayMenu(a.tray, runtime.GOOS, a.buildTrayMenu)
+	}
 }
 
 // onHotkeyRecording 在快捷键录制期间暂停全局快捷键，避免系统先截获按键。
@@ -258,12 +263,47 @@ func (a *App) createTray() {
 	}
 	a.tray = tr
 	tr.OnClick(func() { a.showMainWindow() })
+	wireTrayMenu(tr, runtime.GOOS, a.buildTrayMenu)
+}
+
+// trayMenuTarget 是 createTray 用到的最小托盘接口（*mygo.Tray 实现），
+// 方便单测验证 Linux 持久菜单 / 其他平台一次性弹出菜单的接线。
+type trayMenuTarget interface {
+	OnRightClick(func()) func()
+	SetMenu(*mygo.Menu)
+	PopUpMenu()
+}
+
+// trayMenuPersistent 报告该平台是否必须常驻 SetMenu：Linux 的 StatusNotifierItem
+// 面板直接从托盘属性读取菜单，MyGo 的 Linux PopUpMenu 是 no-op；右键只会让
+// 面板打开已挂载的菜单。Windows / macOS 仍是一次性 PopUpMenu。
+func trayMenuPersistent(goos string) bool { return goos == "linux" }
+
+// wireTrayMenu 按平台挂载托盘菜单：Linux 立即挂上持久菜单（语言切换时由
+// refreshTrayMenu 重建）；Windows / macOS 在右键回调里临时 SetMenu → PopUpMenu
+// → defer 清空，同时保留左键 OnClick 显示主窗口。
+func wireTrayMenu(tr trayMenuTarget, goos string, build func() *mygo.Menu) {
+	if tr == nil || build == nil {
+		return
+	}
+	if trayMenuPersistent(goos) {
+		tr.SetMenu(build())
+		return
+	}
 	tr.OnRightClick(func() {
-		// 临时挂上菜单以支持右键菜单，同时保留左键的 OnClick 行为。
-		tr.SetMenu(a.buildTrayMenu())
+		tr.SetMenu(build())
 		defer tr.SetMenu(nil)
 		tr.PopUpMenu()
 	})
+}
+
+// refreshTrayMenu 在语言切换后重建 Linux 的持久托盘菜单（其他平台的菜单在
+// 右键时按当前语言即时构建，无需刷新）。
+func refreshTrayMenu(tr trayMenuTarget, goos string, build func() *mygo.Menu) {
+	if tr == nil || build == nil || !trayMenuPersistent(goos) {
+		return
+	}
+	tr.SetMenu(build())
 }
 
 // buildTrayMenu 按当前界面语言构建托盘右键菜单。

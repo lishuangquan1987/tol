@@ -159,13 +159,14 @@ func TestLinesGuard(t *testing.T) {
 	if s.Removed != 2000 || s.Added != 2000 {
 		t.Fatalf("fallback must keep all content: %+v", s)
 	}
-	// 短暂超时也会停下
-	lines3, limited3 := CharsGuard(bigA.String(), bigB.String(), Limit{MaxCells: 1 << 60, Timeout: time.Millisecond})
+	// 极短时间预算（1ns，不依赖 sleep / 机器速度）：deadline 在进入 Myers 循环前
+	// 必然已过期，必须确定性地走超时保底分支并保留两侧全部内容。
+	lines3, limited3 := LinesGuard(bigA.String(), bigB.String(), Limit{MaxCells: 1 << 60, MaxBytes: 1 << 20, Timeout: time.Nanosecond})
 	if !limited3 {
-		// 机器很快时可能已完成；只验证结果完整即可
-		if Count(lines3).Removed+Count(lines3).Added == 0 {
-			t.Fatal("unexpected empty result")
-		}
+		t.Fatal("1ns timeout budget should deterministically trigger fallback")
+	}
+	if s := Count(lines3); s.Removed != 2000 || s.Added != 2000 {
+		t.Fatalf("timeout fallback must keep all content: %+v", s)
 	}
 }
 

@@ -82,9 +82,6 @@ func TestMosaicStrengthAndChineseText(t *testing.T) {
 	if white < 40 {
 		t.Fatalf("text annotation drew too few bright pixels: %d", white)
 	}
-	if systemFont() != nil && white < 120 {
-		t.Fatalf("chinese text with system font drew too few pixels: %d", white)
-	}
 	// 马赛克强度：不同块大小导致输出不同
 	base := image.NewRGBA(image.Rect(0, 0, 64, 64))
 	for y := 0; y < 64; y++ {

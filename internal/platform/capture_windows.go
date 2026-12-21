@@ -64,55 +64,22 @@ const (
 	dibRGBColors            = 0
 )
 
-// CaptureScreen 抓取主屏并返回 PNG 字节（Windows 实现为光标所在显示器的物理像素画面）。
+// CaptureScreen 抓取主屏并返回 PNG 字节。零值目标保持旧语义：光标所在显示器。
 func CaptureScreen() ([]byte, error) { return CaptureScreenAt(DisplayTarget{}) }
 
-// CaptureScreenRGBAAt 抓取光标所在显示器并直接返回图像：跳过 PNG 编码 / 解码往返
+// CaptureScreenRGBAAt 抓取 t 指定的显示器并直接返回图像：跳过 PNG 编码 / 解码往返
 // （1920×1080 下编解码合计约 60–100ms），微信级毫秒唤起的关键路径。
+// t 非空时必须精确抓取该显示器，不再在隐藏主窗口的等待之后重新按光标选屏。
 func CaptureScreenRGBAAt(t DisplayTarget) (*image.RGBA, error) {
-	var pt winPoint
-	if r, _, err := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); r == 0 {
-		return nil, fmt.Errorf("GetCursorPos failed: %v", err)
-	}
-	rc := winRect{Left: pt.X, Top: pt.Y, Right: pt.X + 1, Bottom: pt.Y + 1}
-	hmon, _, err := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&rc)), monitorDefaultToNearest)
-	if hmon == 0 {
-		return nil, fmt.Errorf("MonitorFromRect failed: %v", err)
-	}
-	var mi monitorInfoEx
-	mi.Size = uint32(unsafe.Sizeof(mi))
-	if r, _, err := procGetMonitorInfoW.Call(hmon, uintptr(unsafe.Pointer(&mi))); r == 0 {
-		return nil, fmt.Errorf("GetMonitorInfoW failed: %v", err)
-	}
-	return grabRect(int(mi.Monitor.Left), int(mi.Monitor.Top),
-		int(mi.Monitor.Right-mi.Monitor.Left), int(mi.Monitor.Bottom-mi.Monitor.Top))
+	return captureRGBAAt(t)
 }
 
-// CaptureScreenAt 抓取光标所在显示器。Windows 下用 GDI BitBlt 直接读屏幕 DC：
+// CaptureScreenAt 抓取 t 指定的显示器并编码为 PNG（零值目标为光标所在显示器）。
+// Windows 下用 GDI BitBlt 直接读屏幕 DC：
 // 进程已由 MyGo 设为 Per-Monitor DPI Aware，显示器矩形与位图均为物理像素，
 // 无需启动外部进程，也没有 PowerShell 窗口闪烁与启动延迟。
 func CaptureScreenAt(t DisplayTarget) ([]byte, error) {
-	var pt winPoint
-	if r, _, err := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); r == 0 {
-		return nil, fmt.Errorf("GetCursorPos failed: %v", err)
-	}
-	// 用光标所在点构造 1×1 矩形找显示器；避免按值传 POINT 带来的 ABI 问题。
-	rc := winRect{Left: pt.X, Top: pt.Y, Right: pt.X + 1, Bottom: pt.Y + 1}
-	hmon, _, err := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&rc)), monitorDefaultToNearest)
-	if hmon == 0 {
-		return nil, fmt.Errorf("MonitorFromRect failed: %v", err)
-	}
-	var mi monitorInfoEx
-	mi.Size = uint32(unsafe.Sizeof(mi))
-	if r, _, err := procGetMonitorInfoW.Call(hmon, uintptr(unsafe.Pointer(&mi))); r == 0 {
-		return nil, fmt.Errorf("GetMonitorInfoW failed: %v", err)
-	}
-	left, top := int(mi.Monitor.Left), int(mi.Monitor.Top)
-	w, h := int(mi.Monitor.Right-mi.Monitor.Left), int(mi.Monitor.Bottom-mi.Monitor.Top)
-	if w <= 0 || h <= 0 {
-		return nil, fmt.Errorf("invalid display size %dx%d", w, h)
-	}
-	img, err := grabRect(left, top, w, h)
+	img, err := captureRGBAAt(t)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +88,21 @@ func CaptureScreenAt(t DisplayTarget) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// captureRGBAAt 解析目标显示器矩形并用 GDI 抓取物理像素。
+// resolveDisplayTarget 对非空目标只做显示器匹配（不读光标）；只有零值目标
+// 才沿用"光标所在显示器"的兼容行为。
+func captureRGBAAt(t DisplayTarget) (*image.RGBA, error) {
+	rc, err := resolveDisplayTarget(t)
+	if err != nil {
+		return nil, err
+	}
+	w, h := int(rc.Right-rc.Left), int(rc.Bottom-rc.Top)
+	if w <= 0 || h <= 0 {
+		return nil, fmt.Errorf("invalid display size %dx%d", w, h)
+	}
+	return grabRect(int(rc.Left), int(rc.Top), w, h)
 }
 
 // grabRect 用 GDI 从屏幕 DC 复制 (left, top) 起 w×h 的物理像素区域。

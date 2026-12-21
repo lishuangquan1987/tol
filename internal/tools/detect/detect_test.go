@@ -56,3 +56,40 @@ func TestDetectPlainTextActionsIncludeText(t *testing.T) {
 		t.Fatalf("plain text actions should include text tool: %+v", res.Actions)
 	}
 }
+
+func TestDetectGitHubShorthandDoesNotMislabelPlainText(t *testing.T) {
+	hasGitHub := func(res Result) bool {
+		for _, act := range res.Actions {
+			if act.ToolID == "github" {
+				return true
+			}
+		}
+		return false
+	}
+	// 路径 / 日期 / 常见文本：不能标为 GitHub 链接，也不提供 GitHub 候选。
+	for _, in := range []string{"src/main.go", "2026/12", "git@github.com:hello world", "git@github.com:owner"} {
+		res := Detect(in)
+		if res.Kind != KindText || hasGitHub(res) {
+			t.Errorf("ambiguous input %q: kind=%s label=%s githubAction=%v, want plain text without github", in, res.Kind, res.LabelKey, hasGitHub(res))
+		}
+	}
+	// 裸 owner/repo 有歧义：仍按纯文本识别，但保留可选 GitHub 动作。
+	for _, in := range []string{"and/or", "a/b", "golang/go", "owner/repo"} {
+		res := Detect(in)
+		if res.Kind != KindText || res.LabelKey != "detect.text.label" || !hasGitHub(res) {
+			t.Errorf("bare shorthand %q: kind=%s label=%s githubAction=%v, want text + github candidate", in, res.Kind, res.LabelKey, hasGitHub(res))
+		}
+	}
+	// 无歧义形态（.git 后缀 / SSH）仍作为 GitHub 链接主结论。
+	for _, in := range []string{"owner/repo.git", "git@github.com:owner/repo", "git@github.com:owner/repo.git", "ssh://git@github.com/owner/repo"} {
+		res := Detect(in)
+		if res.Kind != KindURL || res.LabelKey != "detect.github.label" || !hasGitHub(res) {
+			t.Errorf("unambiguous GitHub ref %q: kind=%s label=%s githubAction=%v", in, res.Kind, res.LabelKey, hasGitHub(res))
+		}
+	}
+	// 正常 https GitHub 链接保持 URL 主结论 + GitHub 动作。
+	res := Detect("https://github.com/owner/repo")
+	if res.Kind != KindURL || res.LabelKey != "detect.url.label" || !hasGitHub(res) {
+		t.Errorf("https github URL: kind=%s label=%s githubAction=%v", res.Kind, res.LabelKey, hasGitHub(res))
+	}
+}

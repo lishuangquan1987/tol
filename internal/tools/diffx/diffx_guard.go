@@ -1,6 +1,7 @@
 package diffx
 
 import (
+	"strings"
 	"time"
 )
 
@@ -8,21 +9,34 @@ import (
 type Limit struct {
 	// MaxCells 是 Myers 算法允许访问的编辑图格子数（约等于最大编辑距离的平方）。
 	MaxCells int
-	// MaxBytes 是回溯带快照允许占用的内存字节数（默认 32 MiB），防止大编辑距离下
-	// O(D²) 的 trace 快照把内存撑爆。
+	// MaxBytes 是本次对比可用的总内存预算（默认 32 MiB）：同时计入行索引切分、
+	// Equal / 增删输出行与回溯带快照，防止大输入在切分 / 输出阶段绕过预算。
 	MaxBytes int
+	// MaxLines 是单侧允许参与拆分的最大行数（默认 200_000）；超过时不做整段
+	// 拆分与 diff，直接返回 limited=true 且 lines 为空的安全结果。
+	MaxLines int
 	// Timeout 是本次对比的时间预算；超时或超限后返回「全部删除 + 全部新增」的保底结果。
 	Timeout time.Duration
 }
 
-// DefaultLimit 返回默认上限：8000 万格、32 MiB trace 内存、800ms。
+// DefaultLimit 返回默认上限：8000 万格、32 MiB 总内存、单侧 20 万行、800ms。
 func DefaultLimit() Limit {
-	return Limit{MaxCells: 80_000_000, MaxBytes: 32 << 20, Timeout: 800 * time.Millisecond}
+	return Limit{MaxCells: 80_000_000, MaxBytes: 32 << 20, MaxLines: defaultMaxLines, Timeout: 800 * time.Millisecond}
 }
 
 // maxDiffItems 是单侧参与 Myers 搜索的行 / 字符数预检上限：超过后直接走保底结果，
 // 避免超大输入在构造 trace / 输出保底序列时占用无界内存。
 const maxDiffItems = 1_000_000
+
+const (
+	// defaultMaxLines 是默认单侧行数上限：超过后不切分也不比较（4 MiB 空行输入
+	// 约 400 万行，旧实现会在切分与输出 Equal 行时分配数百 MiB）。
+	defaultMaxLines = 200_000
+	// lineCostBytes 保守估算一条 Line（Kind + 两个 string 头，64 位约 40 字节）。
+	lineCostBytes = 40
+	// lineIndexCostBytes 是 []string 行索引每个元素的 string 头开销（64 位 16 字节）。
+	lineIndexCostBytes = 16
+)
 
 type limiter struct {
 	deadline time.Time
@@ -30,6 +44,7 @@ type limiter struct {
 	maxCells int
 	bytes    int
 	maxBytes int
+	maxLines int
 	limited  bool
 }
 
@@ -44,7 +59,30 @@ func newLimiter(lim Limit) *limiter {
 	if lim.Timeout <= 0 {
 		lim.Timeout = def.Timeout
 	}
-	return &limiter{deadline: time.Now().Add(lim.Timeout), maxCells: lim.MaxCells, maxBytes: lim.MaxBytes}
+	if lim.MaxLines <= 0 {
+		lim.MaxLines = def.MaxLines
+	}
+	return &limiter{deadline: time.Now().Add(lim.Timeout), maxCells: lim.MaxCells, maxBytes: lim.MaxBytes, maxLines: lim.MaxLines}
+}
+
+// reserveBytes 为行索引 / 输出 / trace 预留内存预算；超出时标记 limited。
+func (l *limiter) reserveBytes(n int) bool {
+	if n < 0 {
+		n = 0
+	}
+	if l.bytes+n > l.maxBytes {
+		l.limited = true
+		return false
+	}
+	l.bytes += n
+	return true
+}
+
+func (l *limiter) reserveLines(n int) bool {
+	if n < 0 {
+		n = 0
+	}
+	return l.reserveBytes(n * lineCostBytes)
 }
 
 func (l *limiter) over() bool {
@@ -57,12 +95,51 @@ func (l *limiter) over() bool {
 	return l.limited
 }
 
-// LinesGuard 是带资源上限的行级对比：超过 MaxCells 或 Timeout 时提前停下，
-// 返回保底差异（剩余部分全部标为删除 + 新增）并把 limited 置 true。
+// LinesGuard 是带资源上限的行级对比：先按 MaxLines 与内存预算检查行数 / 最坏
+// 输出规模，超限时不切分直接返回 (nil, true)；进入比较后超过 MaxCells 或
+// Timeout 时提前停下，返回保底差异（剩余部分全部标为删除 + 新增）并置 limited。
 func LinesGuard(a, b string, lim Limit) (lines []Line, limited bool) {
+	l := newLimiter(lim)
+	al, bl, ok := splitLinesGuarded(a, b, l)
+	if !ok {
+		return nil, true
+	}
+	return diffSlicesGuardLim(al, bl, l)
+}
+
+func countLines(s string) int {
+	if s == "" {
+		return 0
+	}
+	return strings.Count(s, "\n") + 1
+}
+
+// splitLinesGuarded 在真正切分（strings.ReplaceAll / strings.Split）与预分配前
+// 检查行数上限与「行索引 + 最坏输出行」的字节预算，避免大输入在切分阶段就
+// 分配数百 MiB；通过后把行索引开销计入 limiter。
+func splitLinesGuarded(a, b string, l *limiter) ([]string, []string, bool) {
+	na, nb := countLines(a), countLines(b)
+	if na > l.maxLines || nb > l.maxLines {
+		l.limited = true
+		return nil, nil, false
+	}
+	indexCost := (na + nb) * lineIndexCostBytes
+	worstOutput := (na + nb) * lineCostBytes
+	if l.bytes+indexCost+worstOutput > l.maxBytes {
+		l.limited = true
+		return nil, nil, false
+	}
+	if !l.reserveBytes(indexCost) {
+		return nil, nil, false
+	}
 	al := splitLines(a)
 	bl := splitLines(b)
-	return diffSlicesGuard(al, bl, lim)
+	if actual := (len(al) + len(bl)) * lineIndexCostBytes; actual > indexCost {
+		if !l.reserveBytes(actual - indexCost) {
+			return nil, nil, false
+		}
+	}
+	return al, bl, true
 }
 
 // CharsGuard 是带资源上限的字符级对比。
@@ -79,7 +156,23 @@ func CharsGuard(a, b string, lim Limit) (lines []Line, limited bool) {
 }
 
 func diffSlicesGuard(a, b []string, lim Limit) ([]Line, bool) {
+	l := newLimiter(lim)
+	if !l.reserveBytes((len(a) + len(b)) * lineIndexCostBytes) {
+		return nil, true
+	}
+	return diffSlicesGuardLim(a, b, l)
+}
+
+// diffSlicesGuardLim 使用已初始化且计入了行索引开销的 limiter；输出行（含
+// Equal 行）在分配前按最坏数量从预算中预留，超限时安全返回 nil, true。
+func diffSlicesGuardLim(a, b []string, l *limiter) ([]Line, bool) {
 	n, m := len(a), len(b)
+	if n+m > maxDiffItems {
+		if !l.reserveLines(n + m) {
+			return nil, true
+		}
+		return fallbackLines(a, b), true
+	}
 	pre := 0
 	for pre < n && pre < m && a[pre] == b[pre] {
 		pre++
@@ -88,17 +181,31 @@ func diffSlicesGuard(a, b []string, lim Limit) ([]Line, bool) {
 	for suf < n-pre && suf < m-pre && a[n-1-suf] == b[m-1-suf] {
 		suf++
 	}
-	out := make([]Line, 0, n+m)
+	outCap := n + m - pre - suf
+	if !l.reserveLines(outCap) {
+		return nil, true
+	}
+	out := make([]Line, 0, outCap)
 	for i := 0; i < pre; i++ {
 		out = append(out, Line{Equal, a[i], ""})
 	}
-	l := newLimiter(lim)
 	mid, limited := myersLimited(a[pre:n-suf], b[pre:m-suf], l)
 	out = append(out, mid...)
 	for i := n - suf; i < n; i++ {
 		out = append(out, Line{Equal, a[i], ""})
 	}
 	return out, limited
+}
+
+func fallbackLines(a, b []string) []Line {
+	out := make([]Line, 0, len(a)+len(b))
+	for _, s := range a {
+		out = append(out, Line{Del, s, ""})
+	}
+	for _, s := range b {
+		out = append(out, Line{Add, s, ""})
+	}
+	return out
 }
 
 // traceBand 只保存第 d 轮开始前有效带 [start, start+len(xs)-1] 内的 v 值，
@@ -145,6 +252,9 @@ func myersLimited(a, b []string, l *limiter) ([]Line, bool) {
 	}
 	// 先把 N+M 纳入预算预检：输入极大时直接保底，避免拆分与输出本身失控。
 	if n+m > maxDiffItems {
+		if !l.reserveLines(n + m) {
+			return nil, true
+		}
 		return fallback()
 	}
 	max := n + m
@@ -246,16 +356,24 @@ func LinesGuardOpt(a, b string, opt Options, lim Limit) ([]Line, bool) {
 	if !opt.IgnoreCase && !opt.IgnoreSpace {
 		return LinesGuard(a, b, lim)
 	}
-	al, bl := splitLines(a), splitLines(b)
+	l := newLimiter(lim)
+	al, bl, ok := splitLinesGuarded(a, b, l)
+	if !ok {
+		return nil, true
+	}
+	// 预留给映射后的输出（与 ops 等长的 Line）以及归一化键（大小不超过原文）。
+	if !l.reserveBytes((len(al)+len(bl))*lineCostBytes) || !l.reserveBytes(len(a)+len(b)) {
+		return nil, true
+	}
 	ka := make([]string, len(al))
-	for i, l := range al {
-		ka[i] = normalizeLine(l, opt)
+	for i, line := range al {
+		ka[i] = normalizeLine(line, opt)
 	}
 	kb := make([]string, len(bl))
-	for i, l := range bl {
-		kb[i] = normalizeLine(l, opt)
+	for i, line := range bl {
+		kb[i] = normalizeLine(line, opt)
 	}
-	ops, limited := diffSlicesGuard(ka, kb, lim)
+	ops, limited := diffSlicesGuardLim(ka, kb, l)
 	ia, ib := 0, 0
 	out := make([]Line, 0, len(ops))
 	for _, op := range ops {

@@ -10,8 +10,10 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -39,7 +41,8 @@ type CertInfo struct {
 	SHA256      string
 }
 
-// Parse 解析 PEM 中的全部证书；私钥等非证书块会被忽略。也接受单张 DER 证书。
+// Parse 解析 PEM 中的全部证书（CERTIFICATE / X509 CERTIFICATE / TRUSTED CERTIFICATE）；
+// CSR、私钥、公钥等非证书块会被忽略。也接受单张 DER 证书。
 func Parse(data []byte) ([]CertInfo, error) {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 {
@@ -53,14 +56,15 @@ func Parse(data []byte) ([]CertInfo, error) {
 			break
 		}
 		rest = next
-		if !strings.Contains(block.Type, "CERTIFICATE") {
+		der, isCert := certBlockDER(block)
+		if !isCert {
 			continue
 		}
-		cert, err := x509.ParseCertificate(block.Bytes)
+		cert, err := x509.ParseCertificate(der)
 		if err != nil {
 			return nil, i18n.E("err.cert.invalid", len(out)+1, err)
 		}
-		out = append(out, toInfo(len(out)+1, cert, block.Bytes))
+		out = append(out, toInfo(len(out)+1, cert, der))
 	}
 	if len(out) == 0 {
 		// 没有 PEM 证书块时尝试按 DER 解析。
@@ -71,6 +75,43 @@ func Parse(data []byte) ([]CertInfo, error) {
 		}
 	}
 	return out, nil
+}
+
+// certBlockDER 按块类型识别证书（精确匹配，避免把 "CERTIFICATE REQUEST" 当作
+// 证书）。TRUSTED CERTIFICATE 在证书 DER 后附加信任设置，需截取第一个 ASN.1 对象。
+func certBlockDER(block *pem.Block) ([]byte, bool) {
+	switch block.Type {
+	case "CERTIFICATE", "X509 CERTIFICATE":
+		return block.Bytes, true
+	case "TRUSTED CERTIFICATE":
+		var raw asn1.RawValue
+		rest, err := asn1.Unmarshal(block.Bytes, &raw)
+		if err != nil {
+			return block.Bytes, true
+		}
+		return block.Bytes[:len(block.Bytes)-len(rest)], true
+	default:
+		return nil, false
+	}
+}
+
+// isSelfSigned 要求 Issuer 与 Subject 完全一致，并真正验证证书用自身公钥对
+// TBS 的签名：同名但换钥（rekey）的证书不会被误报为自签。
+func isSelfSigned(cert *x509.Certificate) bool {
+	if !bytes.Equal(cert.RawIssuer, cert.RawSubject) {
+		return false
+	}
+	if err := cert.CheckSignatureFrom(cert); err == nil {
+		return true
+	} else {
+		var cv x509.ConstraintViolationError
+		if errors.As(err, &cv) {
+			// 非 CA 的自签叶子证书会被 CheckSignatureFrom 的 CA / KeyUsage 约束拒绝；
+			// 此时直接验证自签名本身（证书公钥对 TBS 的签名）。
+			return cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature) == nil
+		}
+	}
+	return false
 }
 
 func toInfo(index int, cert *x509.Certificate, der []byte) CertInfo {
@@ -93,7 +134,7 @@ func toInfo(index int, cert *x509.Certificate, der []byte) CertInfo {
 		KeyType:     keyType(cert),
 		SigAlg:      cert.SignatureAlgorithm.String(),
 		IsCA:        cert.IsCA,
-		SelfSigned:  bytes.Equal(cert.RawIssuer, cert.RawSubject),
+		SelfSigned:  isSelfSigned(cert),
 		SHA1:        colonHex(s1[:]),
 		SHA256:      colonHex(s256[:]),
 	}

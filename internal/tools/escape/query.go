@@ -81,13 +81,21 @@ func BuildQuery(base string, pairs []QueryPair) string {
 	if base == "" {
 		return q
 	}
+	// 先拆出 #fragment；query 始终插在 fragment 之前。base 已带 query 时用 &，
+	// 避免拼出 https://x/p?a=1?b=2 这样的双 ?；base 以 ? / & 结尾时直接续接。
+	frag := ""
 	if i := strings.IndexByte(base, '#'); i >= 0 {
-		return base[:i] + "?" + q + base[i:]
+		frag = base[i:]
+		base = base[:i]
 	}
-	if strings.Contains(base, "?") {
-		return base + "&" + q
+	switch {
+	case strings.HasSuffix(base, "?") || strings.HasSuffix(base, "&"):
+		return base + q + frag
+	case strings.Contains(base, "?"):
+		return base + "&" + q + frag
+	default:
+		return base + "?" + q + frag
 	}
-	return base + "?" + q
 }
 
 // ImageDataURI 把图片字节编码为 data URI（按文件名扩展名或内容嗅探 MIME）。

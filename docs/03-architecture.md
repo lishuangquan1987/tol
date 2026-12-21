@@ -103,7 +103,7 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 | 能力 | Windows | macOS | Linux X11 | Linux Wayland | Web (WASM) |
 | --- | --- | --- | --- | --- | --- |
-| 整屏捕获 | ✅ GDI `BitBlt` + `GetDIBits`（`x/sys/windows`，纯 Go）；HDR / 独占全屏需再评估 Windows Graphics Capture | ⚠ 无 cgo 约束下用 `purego` 调 CoreGraphics / ScreenCaptureKit，或调用系统 `/usr/sbin/screencapture`；需“屏幕录制”权限（TCC） | ✅ `xgb` / Xlib `XGetImage`（纯 Go） | ⚠ 无通用抓屏协议：只能走 `xdg-desktop-portal` 的 Screenshot（用户授权、返回整屏 PNG，区域事后裁剪）或 wlroots 专用的 `wlr-screencopy` | ✗ 只有 `getDisplayMedia`（用户手势 + 浏览器共享选择器） |
+| 整屏捕获 | ✅ GDI `BitBlt` + `CreateDIBSection`（纯 `syscall`/`unsafe`）；HDR / 独占全屏需再评估 Windows Graphics Capture | ⚠ 无 cgo 约束下调用系统 `/usr/sbin/screencapture -R`，先用 `CGPreflightScreenCaptureAccess` 预检“屏幕录制”权限（TCC） | ⚠ 调系统工具 `import` / `scrot` / `maim` / `gnome-screenshot` 抓取（纯 Go 无 X11 协议依赖） | ⚠ `grim` / `grim -g`；其余协议不支持静默抓屏 | ✗ 只有 `getDisplayMedia`（用户手势 + 浏览器共享选择器） |
 | 全局热键 | ✅ MyGo `GlobalShortcut.RegisterWith` | ✅ 系统热键，无需辅助功能权限 | ✅ XGrabKey | ⚠ 仅 `xdg-desktop-portal` GlobalShortcuts（KDE Plasma 6 / GNOME 48+），需已安装桌面条目，用户确认且可改键 | ✗ |
 | 覆盖层：置顶 / 透明 / 任意定位 | ✅ MyGo `WindowOptions{Frameless, Transparent, AlwaysOnTop}` | ✅ 每屏一个覆盖窗；全屏独立 Space 与 Dock 行为需实机调 | ✅ 依赖合成器（无合成器时透明失效） | ⚠ Wayland 不允许应用设置绝对坐标或跨输出摆放，MyGo 也没有 layer-shell，最多当前输出全屏 | ✗ |
 | 图片剪贴板 | ✅ MyGo `Clipboard.Write`（PNG） | ✅ | ✅ | ⚠ 依赖合成器实现 | ⚠ 需用户手势 |
@@ -114,11 +114,11 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 - **不直接引入现成截屏库**：`kbinani/screenshot` 在 Windows / Linux（X11 与 portal）是纯 Go，但 `darwin.go` 使用 cgo（`#cgo ... -framework ScreenCaptureKit`），违反 2.2.3；因此自写 `internal/platform/capture_*.go`（build tag 隔离），只允许这一层用系统调用 / `purego` / `os/exec` 兜底，`internal/tools` 仍保持纯函数可单测（裁剪、缩放、马赛克、合成、PNG 编码）。
 - **macOS 权限与分发**：截屏需“屏幕录制”权限（TCC），可用 MyGo 自带的 `plugins/permissionflow`（`ScreenRecording`）检测并引导到系统设置；未签名 / 临时签名包每次更新二进制都可能需重新授权，正式分发前要评估稳定签名。
-- **多屏与 HiDPI**：要分清物理像素、逻辑像素与虚拟桌面坐标（Windows 允许负坐标、macOS 主屏左下原点、Retina 2x）；MyGo `Screen.Displays()` 提供逻辑坐标与 `ScaleFactor`，截图按物理像素抓取、选区按逻辑坐标换算，验收以 1:1 像素对齐为准。当前实现按光标所在显示器的 `Bounds` 抓取并用无边框 `WindowOptions.Position` 窗口（非 `FullScreen`）定位覆盖层，由抓取图像尺寸 / 显示器 DIP 尺寸反推实际缩放比（覆盖 125% / 150% 等非整数缩放）；Windows 在进程 Per-Monitor DPI Aware 前提下用纯 Go GDI `BitBlt` + `GetDIBits` 读取光标所在显示器的物理像素矩形（不经 PowerShell，无启动延迟与窗口闪烁），macOS 先预检屏幕录制权限再 `screencapture -R`，Wayland 用 `grim -g` 区域几何，X11 整屏后按物理像素裁剪。
+- **多屏与 HiDPI**：要分清物理像素、逻辑像素与虚拟桌面坐标（Windows 允许负坐标、macOS Retina 2x）；MyGo `Screen.Displays()` 提供逻辑坐标与 `ScaleFactor`。**启动截图时**按光标选定目标显示器（`DisplayTarget`，含物理原点 / DIP / 缩放），抓取严格按该目标执行，不在 220 ms 隐藏等待后重读光标；覆盖层用无边框 `WindowOptions.Position`（非 `FullScreen`）。Windows 在 Per-Monitor DPI Aware 前提下用纯 Go GDI `BitBlt` + `CreateDIBSection` 抓目标显示器物理像素；macOS 先预检屏幕录制权限再 `screencapture -R`；Wayland 用 `grim -g`，X11 整屏后裁剪。**窗口探测坐标统一**：选区 / 标注 / 返回矩形都以“图像局部物理像素”为准；`internal/platform/coords.go` 负责与平台探测坐标互转（Windows 虚拟桌面全局物理像素含负原点与混合 DPI；macOS 全局 DIP 按显示器原点 + 2x 换算；X11 root 物理像素按显示器 origin + scale），返回后夹取到图像范围，空选区 / 过小选区回退整屏选区而不是伪造 0px 已选区域。纯函数测试覆盖负原点副屏 @150%、Retina 2x、X11 150%；真实混合 DPI 多屏硬件仍需实机复验。
 - **Wayland 的现实边界**：全局坐标、任意定位、静默抓屏都被协议禁止。当前实现优先用 `grim -g` / `grim` 抓取，不可用时提示安装 grim 并说明限制；不承诺与 Windows / macOS 同等体验。全局快捷键经 `GlobalShortcut.RegisterWith` 走门户注册。
-- **性能与内存**：4K 屏单帧 RGBA 约 33 MB；冻结原图只保留一份（标注画在显示层，确认时一次合成），PNG 编码放后台协程。
+- **性能与内存**：4K 屏单帧 RGBA 约 33 MB；冻结原图只保留一份（标注画在显示层，确认时一次合成并同步编码 PNG；当前未放后台协程，大图确认时会有短暂 UI 停顿）。
 
-**建议节奏**：Windows MVP（热键 → 冻结 → 框选 → 矩形/椭圆/箭头/画笔/马赛克/序号/文字 → 复制/保存）→ macOS → Linux X11 → 放大镜取色 / 工具栏跟随选区 / 钉图浮窗（独立置顶无边框小窗，`ui/shot_pin.go`，可拖动并通过覆盖层快捷键复制 / 保存 / 关闭）已完成；**吸图（窗口自动识别吸附）与就地文字输入 / 标注拖动已完成**：Windows 用纯 Go COM 调用 UI Automation（`uiautomationcore.dll` vtable 直调，无 cgo）实现窗口 → 面板两级吸附 + `WindowFromPoint` 自进程排除 + Win32 `SetCursor` 光标随悬停变缩放 / 移动形状；macOS / Linux 暂回退窗口级探测（`detect_other.go` 空实现），macOS 后续可接 Accessibility API（需辅助功能权限），Wayland 无全局坐标不可行；跨屏框选后续再做；Wayland 仅做门户降级，OCR 与长截图单独立项。
+**建议节奏**：Windows MVP（热键 → 冻结 → 框选 → 矩形/椭圆/箭头/画笔/马赛克/序号/文字 → 复制/保存）→ macOS → Linux X11 → 放大镜取色 / 工具栏跟随选区 / 钉图浮窗（独立置顶无边框小窗，`ui/shot_pin.go`，可拖动并通过覆盖层快捷键复制 / 保存 / 关闭）已完成；**吸图（窗口自动识别吸附）与就地文字输入 / 标注拖动已完成**：Windows 用纯 Go COM 调 UI Automation（`uiautomationcore.dll` vtable 直调，无 cgo；IID `30cbe57d-d9d0-452a-ab13-7ac5ac4825ee` 与槽位按系统类型库核对，实测可从窗口下钻到控件级，深度上限 32、最小控件 12px，返回 `RECT` 而非 `UiaRect`）实现控件级吸附，回退用 `ChildWindowFromPoint`（先 `ScreenToClient`）+ `DWM` 可见边框矩形 + `WindowFromPoint` 自进程排除 + Win32 `SetCursor` 光标随悬停变缩放 / 移动形状；macOS 经 `osascript` / System Events 探测窗口，Linux X11 经 `xdotool` 做窗口级探测（`detect_desktop.go`，非空实现），Wayland 无全局坐标不可行；跨屏框选后续再做；Wayland 仅做门户降级，OCR 与长截图单独立项。COM 生命周期、UIA 控制器与空选区回退均有单测 / 独立子进程原生测试覆盖；macOS / Linux 真机窗口探测与 Retina / 多屏硬件仍未在本机实机复验。
 
 ## 3.4 构建、打包与发布
 
