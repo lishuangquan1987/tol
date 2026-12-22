@@ -81,6 +81,8 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 > Round 8 平台能力补充（可配置开机启动）：仅桌面 `!js` 构建提供，Web 不显示入口；`internal/platform/autostart*.go` 负责系统登录项，`ui` 只经 `platform.SetAutostart` 写入 / 删除并保存 `autostart.enabled` 偏好。Windows 使用当前用户 `HKCU\...\Run` 的 `TOL` 值（`golang.org/x/sys/windows/registry`，不申请管理员权限），macOS 写当前用户 `LaunchAgents/com.tol.app.plist`（`.app` bundle 用 `/usr/bin/open -a` 启动并保持正常窗口行为，启用时不 bootstrap 以免重复启动），Linux 写 `$XDG_CONFIG_HOME/autostart/tol.desktop`；文件用原子写入，失败返回错误由 UI 回滚开关并本地化显示。桌面启动 `initDesktop` 按偏好幂等同步当前可执行文件路径；平台路径 / 注册表根 / 可执行文件在测试中可替换，不触碰真实登录项（见 `docs/04` §4.53）。
 
+> Round 9 平台边界补充（截图流畅度与工具栏）：`internal/platform/window_capture_windows.go` 提供 `SetWindowCloaked`（DWM `DWMWA_CLOAK`）与 `FlushWindowComposition`（`DwmFlush`）；`ui/startShot` 在 Windows 上先 cloak 再隐藏主窗口，覆盖层关闭或抓屏失败前用 `App.cloakedMain` 句柄 uncloak，其他桌面 / Web 保持原等待或空操作。`detect_fast_*.go` 的 `FastWindowProbe()` 仅 Windows 为 true：`shotEditor.move` 每次无选区移动同步 GDI `previewWindowAt`（实测 53–381µs），停顿 85ms 后才用原 UIA 异步调度细化控件；`detectGen` / `controlGen` 丢弃迟到结果，macOS / Linux 因探测走外部命令保持原异步路径。截图工具栏仍属 `ui` 视图层，仅用主题 token 与既有 `shot.*` i18n key，无新增依赖或 cgo（见 `docs/04` §4.54）。
+
 ## 3.3 平台能力差异（前端要提前处理的降级）
 
 | 能力 | 桌面端 | Web 端 |

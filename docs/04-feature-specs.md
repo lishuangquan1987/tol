@@ -1670,3 +1670,29 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - UI：`ui/autostart_settings_test.go` 覆盖默认关闭、开启写偏好、禁用失败回滚并保留偏好和重译错误、启动同步成功与失败写回 false、重置关闭及失败不报成功；并用 `mgo.Tester` 实点设置页复选框验证真实 `OnChange` 会调用 `applyAutostart`；设置页渲染测试确认「开机启动」卡片出现。
 - 全量：`gofmt -l .`、`git diff --check`、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过；Web `mygo build -platform web` 与 `tools/pages` 通过，最终 wasm gzip **6,965,351 字节（约 6.64 MB）**。
 - **边界 / 未实机复验**：Windows 注册表后端用临时键测试而非真实重登录；Linux XDG 文件后端在 WSL 实测，但未实机重启图形登录；macOS LaunchAgent 的真实登录加载、路径迁移后重新登录与 `launchctl bootout` 行为仅经纯函数 / 交叉编译验证，需在 macOS 实机确认。系统策略禁止写 HKCU Run / 用户配置目录时通过设置页错误提示反馈，不强行提权。其他小节记录的 `-race` 与多屏环境限制不变。
+
+## 4.54 截图流畅度、窗口吸附跟手与工具栏专业化（2026-12-22）
+
+**用户反馈**：「截图有点卡，没有微信截图流畅。应用程序吸附也没有微信截图流畅。截图下方的工具栏优化一下，专业点。」
+
+**复现与根因（真实 Windows 桌面）**
+
+- **唤起固定等待 220 ms**：`startShot` 隐藏主窗口后固定 `time.Sleep(220ms)` 等 DWM 淡出。用真实热键 `Ctrl+Shift+A` + `EnumWindows` 轮询 `TOL Screenshot` 可见窗口测量，优化前连续三次 **356 / 309 / 312 ms**，不满足 §4.9 的「触发到覆盖层可交互 < 150 ms」；其中 220ms 是纯等待。
+- **帧渲染不是主要瓶颈**：用 `MYGO_FRAME_STATS=0.001` 记录真实覆盖层悬停 + 框选拖动，GPU 帧 0.5–1.6 ms（覆盖层首帧 6.6 ms、关闭后主窗口恢复帧约 50 ms）；因此没有改截图位图 / 放大镜的绘制管线，也没有用 `Tester.Image` 的软件栅格基准（35–48 ms）误判真实硬件路径。
+- **吸图高亮滞后于指针**：每次无选区移动都触发一次 UIA 跨进程探测（20–150ms），结果回来后才改变高亮；在两次探测之间移动只保留 pending，指针跨窗口时高亮明显慢一拍。实测同机 GDI 窗口级 `WindowRectAtPoint` 每次仅 **53–381µs**，完全可同步用于即时预览。
+- **工具栏过密、层级弱**：旧工具栏宽 760 DIP、按钮 28×28、14px 方形色块，复制只是小号强调按钮，保存 / 贴图 / 钉图 / 关闭全为无标签小图标；整体像一条密集图标带，缺少分组与主次动作层级。
+
+**实现**
+
+- **即时遮蔽主窗口（Windows）**：新增 `internal/platform/window_capture_windows.go` 的 `SetWindowCloaked`（`DwmSetWindowAttribute(DWMWA_CLOAK)`）与 `FlushWindowComposition`（`DwmFlush`；等待合成帧，确保抓屏不含主窗口）；`window_capture_other.go` / `window_capture_js.go` 提供 `ErrUnsupported` / 空操作。`App.cloakedMain` 保存句柄：`startShot` 在主窗口可见时先 cloak → `Hide()` → `DwmFlush()`，不再等待 220ms；覆盖层关闭或抓屏失败恢复主窗口前先 uncloak（`uncloakMainAfterCapture`），成功打开覆盖层期间主窗口保持 hidden + cloaked。cloak 失败或非 Windows 仍退回原来的 220ms 淡出等待，行为安全。
+- **GDI 即时预览 + 停顿后 UIA 控件级细化**：`detect_fast_*.go` 提供 `FastWindowProbe()`（Windows true，其他桌面 / Web false）。Windows 上 `shotEditor.move` 每次无选区移动同步 `previewWindowAt` 做 GDI 窗口级预览并立即刷新高亮；停顿 `shotControlDetectDelay = 85ms` 后 `scheduleControlDetect` 才发起原来的后台 UIA 控件级探测。`detectGen` 标记指针代次，迟到的旧 UIA 结果不再覆盖新窗口预览；指针仍在上一 UIA 控件矩形内时保留控件级高亮，离开后立即退回窗口级预览，停顿后细化新控件。点击在 `release` 复用与按下点匹配的即时预览矩形（不必等待 UIA）；`beginSelect` / `afterWindowClosed` 取消计时器并使在途结果失效。macOS / Linux 不走同步预览（其探测走外部命令），保持原异步调度不变。
+- **工具栏视觉升级**：`shotBarWidth` 760 → **880**、高度估计 44 → 48；白 / 暗均使用主题 token（`Surface` / `SurfaceHover` / `SurfacePressed` / `Border` / `Accent` / `AccentHover` / `AccentText` / `Text`）。外框改为圆角 10、柔和投影卡片；内部为分段胶囊：左侧 32×32 工具按钮（椭圆 / 矩形 / 箭头 / 画笔 / 马赛克 / 文字 / 序号 + 细分隔线 + 撤销 / 重做），选中态 accent 实心 + `AccentText` 图标，非选中悬停用 `SurfacePressed`；中部 6 个圆形色板（22px 外环 + 内圆，选中 accent 描边）与三档线宽分段；右侧为带文字的主次操作——**复制**（accent 实心 + 图标 + Semibold 文案）、**保存**（细边框次级按钮 + 图标 + 文案）、贴图 / 钉图 / 关闭 32×32 图标按钮。文案全部复用既有 `shot.copy` / `shot.save` / `shot.attach` / `shot.pin` / `shot.cancel` i18n key，无硬编码自然语言、无新依赖。
+
+**测试与验证**
+
+- `ui/shot_detect_fast_test.go`：`TestShotDetectFastPreviewAndControlRefinement` 验证连续移动即时更新 GDI 预览、停顿后只对最后位置发起 UIA、在途旧 UIA 结果被代次丢弃、最新位置仍补发 UIA 并细化控件、控件内移动保留 / 移出退回窗口级；`TestShotFastPreviewClickSelectsWithoutWaitingForUIA` 验证点击复用即时预览直接选中窗口。既有 `TestShotDetectSchedulerAlwaysSettlesOnLatestPointer`、`TestShotDetectDuringWarmupQueuesLatestPointer`、`TestShotClick*` 全部保持通过。
+- `ui/shot_toolbar_ui_test.go`：`mgo.Tester` 渲染 1920×1080 选区态工具栏，断言 `barW == shotBarWidth` 且「复制」「保存」文字按钮实际出现。
+- `internal/platform/window_capture_windows_test.go`：Windows `FastWindowProbe()` 为 true、零句柄 cloak 被拒绝；既有覆盖层 / cloaked 窗口原生回归继续通过。
+- **实机 Windows（本机 1920×1080）**：进程就绪后热键到覆盖层窗口可见 **104 / 106 / 93 ms**（另一次 123 ms），均 <150ms；抓取 `tol-after-open.png` 确认没有 TOL 残影、下方窗口（终端）高亮边框与放大镜立即显示；`tol-new-toolbar.png` 人工检查新版工具栏排版、分组、色环、主次按钮与阴影；Esc 后 `tol-final-closed.png` 确认主窗口正常恢复可见（非 cloaked），随后再次热键仍可用。热键驱动脚本与截图产物仅保存在 `%TEMP%`，未入仓库。
+- **全量验证**：`gofmt -l .`、`git diff --check`、`go vet ./...`、`mygo vet .`、`go test -count=1 ./...` 全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过；Web `mygo build -platform web` 与 `tools/pages` 通过，最终 wasm gzip **6,964,661 字节（约 6.64 MB）**。
+- **边界**：DWM cloak 与同步 GDI 预览仅 Windows；macOS / Linux 保留原异步探测和 220ms 等待，本轮未在真实 macOS / Linux 桌面复验。工具栏按 ≥900 DIP 桌面宽度设计（最窄 880 DIP）；更窄显示器的自适应压缩未覆盖。浅色主题实机截图验证，暗色由同一组主题 token 驱动未单独截图。`-race` 仍因本机无可用 cgo/gcc 未运行。

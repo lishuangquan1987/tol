@@ -22,6 +22,8 @@
 
 **Round 8 可配置开机启动（2026-12-22）**：桌面设置页新增「开机启动」卡片（默认关闭，启动后正常显示主窗口，无需管理员权限）：Windows 写当前用户 `HKCU\...\Run` 的带引号可执行路径，macOS 写用户 `LaunchAgents/com.tol.app.plist`（`.app` 用 `open -a`），Linux 写 `$XDG_CONFIG_HOME/autostart/tol.desktop`；切换失败回滚并显示可重译错误，启动时按偏好幂等修复路径，恢复默认设置会一并关闭。新增平台路径 / 转义 / 临时注册表 / 临时 XDG 文件与 UI 开关点击 / 启动同步 / 重置回归，WSL 实跑 Linux 测试通过；详见 [docs/04 §4.53](docs/04-feature-specs.md)。
 
+**Round 9 截图流畅度与工具栏专业化（2026-12-22）**：截图唤起由隐藏主窗口后固定等待 220ms 淡出，改为 Windows DWM cloak + `DwmFlush` 即时遮蔽并在关闭 / 失败前恢复；实测热键到覆盖层从 309–356ms 降至 **93–123ms**。窗口吸附改为每次移动同步 GDI 窗口级预览（53–381µs），停顿 85ms 后才发 UIA 控件级细化，代次丢弃迟到结果且点击复用即时窗口高亮。工具栏改为 880 DIP 分段圆角阴影卡片：32px 工具按钮、主题 token 选中 / 悬停态、圆形色板环、三档线宽分组，以及带图标与文字的「复制」主操作和「保存」次级按钮；新增 `shot_detect_fast_test.go` / `shot_toolbar_ui_test.go` 与平台钩子测试，实机截图确认无残影、主窗口恢复与工具栏排版；详见 [docs/04 §4.54](docs/04-feature-specs.md)。
+
 ## 文档索引
 
 | 文档 | 内容 |
