@@ -4,7 +4,7 @@ package i18n
 var extraV16Zh = map[string]string{
 	"convert.live_paused_title": "已暂停自动转换",
 	"convert.live_paused_desc":  "当前输入超过 %d KiB，为保持界面流畅未自动转换；点击方向按钮仍可立即处理。",
-	"convert.apply_input":       "应用到输入",
+	"convert.apply_input":       "用作输入",
 }
 
 var extraV16En = map[string]string{

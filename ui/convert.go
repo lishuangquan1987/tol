@@ -306,7 +306,7 @@ func (a *App) openWithConvert(text string) {
 	}
 }
 
-// convertResultCard 是结果卡：在原有复制之外提供「应用到输入」，结果区上移到
+// convertResultCard 是结果卡：在原有复制之外提供「用作输入」，结果区上移到
 // 方向按钮之前，移动端不必先滚过两排按钮才能看到输出。
 func (a *App) convertResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {

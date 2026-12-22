@@ -4,7 +4,7 @@ package i18n
 var extraV10Zh = map[string]string{
 	"json.live_paused_title": "已暂停自动更新",
 	"json.live_paused_desc":  "当前输入超过 %d KiB，为保持界面流畅未自动处理；点击上方操作按钮可运行。",
-	"json.use_result":        "应用到输入",
+	"json.use_result":        "用作输入",
 	"json.err_context_at":    "出错位置：第 %d 行，第 %d 列（下方 ^ 指向出错字符）",
 }
 
