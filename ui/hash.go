@@ -72,7 +72,7 @@ func (a *App) hashPage() {
 								ant.Paragraph(item.Value)
 							})
 							ant.Tooltip(tr("common.copy"), func() {
-								ant.Button("", ant.ButtonIcon(ant.Copy), ant.OnClick(func() { a.copyText(item.Value) }))
+								a.copyFieldButton(ant.AriaLabel(tr("common.copy")+" "+item.Name), ant.OnClick(func() { a.copyText(item.Value) }))
 							})
 						})
 					}
@@ -131,7 +131,7 @@ func (a *App) passwordBody(t *mgo.Theme, tr func(string, ...any) string) {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					a.passwordStrengthMeter(t, level)
 					ant.Tag(tr("hash.strength", score))
-					ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.pwOut.Peek()) }))
+					a.copyFieldButton(ant.OnClick(func() { a.copyText(a.pwOut.Peek()) }))
 				})
 			}
 			if a.isMobile() {

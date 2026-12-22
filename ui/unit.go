@@ -130,7 +130,7 @@ func (a *App) unitResultRow(t *mgo.Theme, tr func(string, ...any) string, nameKe
 
 func (a *App) unitCopyButton(value, label string, tr func(string, ...any) string) {
 	ant.Tooltip(tr("common.copy"), func() {
-		ant.Button("", ant.ButtonIcon(ant.Copy),
+		a.copyFieldButton(
 			ant.AriaLabel(tr("unit.copy_field_aria", label)),
 			ant.OnClick(func() { a.copyText(value) }))
 	})

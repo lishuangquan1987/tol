@@ -1860,3 +1860,9 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - `TestToolPanesSideBySideWhenWideStackedWhenNarrow` 改为 1900 并排、1600 堆叠、390 手机堆叠；`TestAutostartRegisteredAndBlocked`（临时注册表键，不碰真实 Run / StartupApproved）、`TestAutostartLooksTemporary`。
 - Tester 渲染核对（临时脚本，不入库）：JSON 1912 两栏所有块共用列左边缘，「运行」与示例 / 清空右对齐；转义 1440 堆叠后工具条不换行；时间页所有小节落在 264 / 1416 两条网格线上。
 - 全量 `gofmt -l .`、`go vet ./...`、`mygo vet .`、`go test ./...`、六端交叉编译通过。
+
+### 4.60.4 收尾：复制按钮统一、顶栏收藏改矢量图标
+
+- 复制动作此前三种样式并存：结构化结果行纯图标（base / cert / color / id / naming / net / unit / hash）、结果卡纯文字、首页 / 时间 / 转义候选小号文字。统一为 `a.copyFieldButton(opts…)`：`ant.Copy` 图标 + 「复制」文字 + 调用方 aria-label（§4.37 为密码箱选的「图标 + 文字」口径，图标单独出现不直观、小号文字与正文一样重）。
+- 顶栏「收藏当前工具」由 ★ / ☆ 字符改为 `ant.Star` 矢量图标按钮：已收藏主色实心、未收藏文字按钮。字符在真实渲染器的字体回退下不可靠（用户实机截图里那个位置显示成了应用图标）。
+- `TestSidebarCollapsibleGroupsNoRecentNoRowStars` 的星标计数改为按 aria-label 计数。

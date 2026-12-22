@@ -107,7 +107,7 @@ func (a *App) homePage() {
 					v := v
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 						ant.Paragraph(v.Name, ant.TextStrong())
-						ant.Button(tr("common.copy"), ant.Size(ant.Small), ant.ButtonText(),
+						a.copyFieldButton(
 							ant.AriaLabel(tr("common.copy")+" "+v.Name),
 							ant.OnClick(func() { a.copyText(v.Body) }))
 					})
@@ -340,7 +340,7 @@ func (a *App) historyCard(lang i18n.Lang) {
 					}
 				}
 				actions := func() {
-					ant.Button(tr("common.copy"), ant.Size(ant.Small), ant.ButtonText(),
+					a.copyFieldButton(
 						ant.AriaLabel(tr("common.copy")+" "+hr.Label),
 						ant.OnClick(func() { a.copyText(text) }))
 					ant.Button(tr("home.history_open"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(func() {

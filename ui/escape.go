@@ -369,7 +369,7 @@ func (a *App) escapeSmartCard(t *mgo.Theme, tr func(string, ...any) string) {
 						ant.Button(tr("escape.smart_adopt"), ant.Size(ant.Small), ant.Primary(),
 							ant.AriaLabel(tr("escape.smart_adopt_aria", label)),
 							ant.OnClick(func() { a.runEscape(cand.Operation) }))
-						ant.Button(tr("common.copy"), ant.Size(ant.Small), ant.ButtonText(),
+						a.copyFieldButton(
 							ant.AriaLabel(tr("escape.smart_copy_aria", label)),
 							ant.OnClick(func() { a.copyText(cand.Output) }))
 					})

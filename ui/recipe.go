@@ -176,7 +176,7 @@ func (a *App) recipePage() {
 				ant.Button(tr("recipe.import"), ant.OnClick(func() {
 					a.importRecipeShare(a.recipeShare.Peek())
 				}))
-				ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.recipeShare.Peek()) }))
+				a.copyFieldButton(ant.OnClick(func() { a.copyText(a.recipeShare.Peek()) }))
 				ant.Button(tr("recipe.copy_link"), ant.OnClick(func() {
 					link := recipe.Encode(a.recipeStepsNow())
 					if base := platform.PageURL(); base != "" {

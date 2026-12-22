@@ -78,6 +78,13 @@ func (a *App) linkButton(label string, fn func()) mgo.Element {
 	return ant.Button(label, ant.ButtonText(), ant.OnClick(fn)).Style(s.Padding(0, 0))
 }
 
+// copyFieldButton 是全应用统一的「复制」动作：图标 + 「复制」文字 + 调用方给的 aria-label。
+// 此前结构化结果行用纯图标、结果卡用纯文字、首页 / 时间用小号文字三种样式，现在只此一种。
+func (a *App) copyFieldButton(opts ...ant.ControlOption) mgo.Element {
+	base := []ant.ControlOption{ant.ButtonText(), ant.ButtonIcon(ant.Copy)}
+	return ant.Button(a.t("common.copy"), append(base, opts...)...)
+}
+
 // pageColumn 是页面内容列：移动端收紧内边距与间距，把宽度留给内容。
 func (a *App) pageColumn(t *mgo.Theme) mgo.Element {
 	if a.isMobile() {
@@ -360,9 +367,10 @@ func (a *App) navGroupHeader(group, label string, open bool) {
 		Style(s.Justify(s.Start), s.Width(s.Fill), s.Padding(0, t.Space(3)))
 }
 
-// favoriteToggle 在顶栏渲染「收藏当前工具」的 ★ / ☆（浏览器地址栏星标同款）：
-// 侧栏行内星标已移除，这里是收藏的界面入口（另一处是命令面板的「收藏当前工具」）。
-// 首页 / 设置页不是工具，不显示。
+// favoriteToggle 在顶栏渲染「收藏当前工具」的星形图标按钮（浏览器地址栏星标同款）：
+// 用 ant.Star 矢量图标而不是 ★ / ☆ 字符——字符在不同字体回退下不可靠（实机曾显示成
+// 应用图标）；已收藏为主色实心，未收藏为文字按钮。侧栏行内星标已移除，这里是收藏的
+// 界面入口（另一处是命令面板的「收藏当前工具」）。首页 / 设置页不是工具，不显示。
 func (a *App) favoriteToggle() {
 	mgo.Dynamic(func() {
 		sel := a.selected.Get()
@@ -371,18 +379,22 @@ func (a *App) favoriteToggle() {
 		if !ok {
 			return
 		}
-		star, tipKey := "☆", "common.fav_add_tip"
+		tipKey := "common.fav_add_tip"
+		opts := []ant.ControlOption{ant.ButtonIcon(ant.Star), ant.OnClick(func() { a.toggleFavorite(e.ID) })}
 		if a.isFavorite(e.ID) {
-			star, tipKey = "★", "common.fav_remove_tip"
+			tipKey = "common.fav_remove_tip"
+			opts = append(opts, ant.Primary())
+		} else {
+			opts = append(opts, ant.ButtonText())
 		}
 		tip := a.t(tipKey) + " " + a.t(e.NameKey)
-		opts := []ant.ControlOption{ant.ButtonText(), ant.AriaLabel(tip), ant.OnClick(func() { a.toggleFavorite(e.ID) })}
+		opts = append(opts, ant.AriaLabel(tip))
 		if a.isMobile() {
 			opts = append(opts, ant.Size(ant.Large))
-			ant.Button(star, opts...)
+			ant.Button("", opts...)
 			return
 		}
-		ant.Tooltip(tip, func() { ant.Button(star, opts...) })
+		ant.Tooltip(tip, func() { ant.Button("", opts...) })
 	})
 }
 

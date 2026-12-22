@@ -87,7 +87,7 @@ func (a *App) namingRow(t *mgo.Theme, tr func(string, ...any) string, labelKey, 
 				ant.Paragraph(label, ant.TextStrong())
 				mgo.Box().Style(s.Grow(1))
 				ant.Tooltip(tr("common.copy"), func() {
-					ant.Button("", ant.ButtonIcon(ant.Copy),
+					a.copyFieldButton(
 						ant.AriaLabel(tr("naming.copy_field_aria", label)),
 						ant.OnClick(func() { a.copyText(value) }))
 				})
@@ -104,7 +104,7 @@ func (a *App) namingRow(t *mgo.Theme, tr func(string, ...any) string, labelKey, 
 			ant.Paragraph(value)
 		})
 		ant.Tooltip(tr("common.copy"), func() {
-			ant.Button("", ant.ButtonIcon(ant.Copy),
+			a.copyFieldButton(
 				ant.AriaLabel(tr("naming.copy_field_aria", label)),
 				ant.OnClick(func() { a.copyText(value) }))
 		})

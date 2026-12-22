@@ -221,7 +221,7 @@ func (a *App) runCIDRNow() {
 // netCopyButton 是结果行尾的统一复制图标（主题色、tooltip 与 aria 标签）。
 func (a *App) netCopyButton(value, label string, tr func(string, ...any) string) {
 	ant.Tooltip(tr("common.copy"), func() {
-		ant.Button("", ant.ButtonIcon(ant.Copy),
+		a.copyFieldButton(
 			ant.AriaLabel(tr("net.copy_field_aria", label)),
 			ant.OnClick(func() { a.copyText(value) }))
 	})

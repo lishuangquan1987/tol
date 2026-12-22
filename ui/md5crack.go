@@ -55,7 +55,7 @@ func (a *App) md5CrackPage() {
 			if out := a.crackOut.Get(); out != "" {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					a.codeBlock(out)
-					ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.crackOut.Peek()) }))
+					a.copyFieldButton(ant.OnClick(func() { a.copyText(a.crackOut.Peek()) }))
 				})
 			}
 		})

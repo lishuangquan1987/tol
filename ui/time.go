@@ -194,7 +194,7 @@ func (a *App) timeQuickCopyCard(theme *mgo.Theme, tr func(string, ...any) string
 						ant.Paragraph(tr(field.LabelKey), ant.TextSecondary())
 						ant.Paragraph(field.Value, ant.TextStrong())
 					})
-					ant.Button(tr("common.copy"), ant.Size(ant.Small), ant.ButtonText(),
+					a.copyFieldButton(
 						ant.AriaLabel(tr("time.quick_copy_aria", tr(field.LabelKey))),
 						ant.OnClick(func() { a.copyText(field.Value) }))
 				})

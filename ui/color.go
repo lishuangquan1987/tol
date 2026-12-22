@@ -109,7 +109,7 @@ func (a *App) colorPage() {
 
 func (a *App) colorCopyButton(value, label string, tr func(string, ...any) string) {
 	ant.Tooltip(tr("common.copy"), func() {
-		ant.Button("", ant.ButtonIcon(ant.Copy),
+		a.copyFieldButton(
 			ant.AriaLabel(tr("color.copy_field_aria", label)),
 			ant.OnClick(func() { a.copyText(value) }))
 	})

@@ -39,15 +39,16 @@ func TestSidebarCollapsibleGroupsNoRecentNoRowStars(t *testing.T) {
 	if tt.HasExactText(tr("common.group_favorites")) {
 		t.Fatalf("no favorites yet, no favorites header expected: %s", texts)
 	}
-	// 行内星标全部移除：侧栏 26 行各一颗 ☆ 已不存在，顶栏只有当前工具那一颗。
+	// 行内星标全部移除：侧栏 26 行各一颗 ☆ 已不存在，顶栏只有当前工具那一颗收藏按钮（图标按钮，
+	// 用 aria-label 计数）。
 	stars := 0
 	for _, s := range tt.Texts() {
-		if s == "☆" || s == "★" {
+		if s == "☆" || s == "★" || strings.HasPrefix(s, tr("common.fav_add_tip")+" ") {
 			stars++
 		}
 	}
 	if stars != 1 {
-		t.Fatalf("expected exactly one star (topbar toggle), got %d: %s", stars, texts)
+		t.Fatalf("expected exactly one favorite toggle (topbar), got %d: %s", stars, texts)
 	}
 
 	// 点分组标题展开并持久化；再点收起。

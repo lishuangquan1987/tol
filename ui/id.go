@@ -94,7 +94,7 @@ func (a *App) idPage() {
 
 func (a *App) idCopyButton(value string, index int, tr func(string, ...any) string) {
 	ant.Tooltip(tr("common.copy"), func() {
-		ant.Button("", ant.ButtonIcon(ant.Copy),
+		a.copyFieldButton(
 			ant.AriaLabel(tr("id.copy_n_aria", index)),
 			ant.OnClick(func() { a.copyText(value) }))
 	})

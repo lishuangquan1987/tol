@@ -140,7 +140,7 @@ func (a *App) openWithCert(text string) {
 // certCopyButton 是一行尾部的复制图标（tooltip + aria）。
 func (a *App) certCopyButton(value, label string, tr func(string, ...any) string) {
 	ant.Tooltip(tr("common.copy"), func() {
-		ant.Button("", ant.ButtonIcon(ant.Copy),
+		a.copyFieldButton(
 			ant.AriaLabel(tr("cert.copy_field_aria", label)),
 			ant.OnClick(func() { a.copyText(value) }))
 	})
