@@ -39,7 +39,6 @@ func (a *App) hashPage() {
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 			ant.Button(tr("hash.calc"), ant.Primary(), ant.OnClick(a.runHash))
-			ant.Button(tr("hash.uuid"), ant.OnClick(a.runUUID))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
 				a.hashIn.Set(tr("hash.sample"))
 				a.runHash()
@@ -81,59 +80,13 @@ func (a *App) hashPage() {
 				ant.Button(tr("hash.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.hashOut.Peek()) }))
 			})
 		})
-		a.resultCard(tr("hash.uuid_result"), a.uuidOut)
-		// 密码生成器比 MD5 反查更常用：提到并排位置，避免首屏先被反查卡片占满。
-		a.passwordCard(t, tr)
-
-		// MD5 反查卡片
-		ant.Card(tr("hash.crack_title"), func() {
-			ant.Paragraph(tr("hash.crack_desc"), ant.TextSecondary())
-			textArea(a.crackIn,
-				2,
-				ant.Placeholder(tr("hash.crack_ph")),
-				ant.AriaLabel(tr("hash.crack_aria")),
-				ant.OnChange(a.onCrackInputChanged))
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Checkbox(a.crackDict, tr("hash.crack_dict"))
-				ant.Checkbox(a.crackDigits, tr("hash.crack_digits"))
-				ant.Checkbox(a.crackLower, tr("hash.crack_lower"))
-				ant.Checkbox(a.crackAlnum, tr("hash.crack_alnum"))
-			})
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-				ant.Button(tr("hash.crack_local_run"), ant.Primary(), ant.OnClick(a.runCrack))
-				if platform.IsDesktop() {
-					ant.Button(tr("hash.crack_online_run"), ant.OnClick(a.runCrackOnline))
-				}
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCrack))
-			})
-			if !platform.IsDesktop() {
-				ant.Paragraph(tr("hash.crack_online_desktop_only"), ant.TextSecondary())
-			}
-			mgo.Dynamic(func() {
-				if a.crackRunning.Get() {
-					ant.Paragraph(tr("hash.crack_running"), ant.TextSecondary())
-					return
-				}
-				if e := a.crackErr.Get(); e != "" {
-					ant.Paragraph(e, ant.TextSecondary())
-					return
-				}
-				if out := a.crackOut.Get(); out != "" {
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-						a.codeBlock(out)
-						ant.Button(tr("common.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.crackOut.Peek()) }))
-					})
-				}
-			})
-		})
-
 	})
 }
 
-// passwordCard 渲染密码生成器：长度 / 字符集改动 180 ms 后自动重生成，并显示
-// 4 段强度条与文字强度。首屏位置放在哈希结果与 MD5 反查之间。
-func (a *App) passwordCard(t *mgo.Theme, tr func(string, ...any) string) {
-	ant.Card(tr("hash.pw_card"), func() {
+// passwordBody 渲染密码生成器（「密码生成」页的页面主体）：长度 / 字符集改动 180 ms 后
+// 自动重生成，并显示 4 段强度条与文字强度。
+func (a *App) passwordBody(t *mgo.Theme, tr func(string, ...any) string) {
+	mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(4))).Children(func() {
 		// 长度输入框占满“生成”按钮之外的全部宽度；移动端上下堆叠。
 		pwField := func() {
 			mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
@@ -249,15 +202,6 @@ func (a *App) runHashNow() {
 	a.hashOut.Set(strings.TrimRight(b.String(), "\n"))
 	a.hashRev.Set(a.hashRev.Peek() + 1)
 	a.pushHistory("hash", text)
-}
-
-func (a *App) runUUID() {
-	u, err := hashx.UUIDv4()
-	if err != nil {
-		a.uuidOut.Set(a.t("hash.gen_failed", a.errText(err)))
-		return
-	}
-	a.uuidOut.Set(u)
 }
 
 // schedulePassword 在长度 / 字符集选项变化后自动重新生成密码，避免用户调整

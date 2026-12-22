@@ -19,8 +19,7 @@ var extraZh = map[string]string{
 	"common.theme_short_dark":  "暗色",
 	"common.theme_short_light": "亮色",
 
-	"group.dev":   "开发与运维",
-	"group.media": "图片与桌面",
+	"group.dev": "开发与运维",
 
 	"tool.mock.name":       "Mock 假数据",
 	"tool.mock.summary":    "生成姓名、手机号、身份证、邮箱、地址等可复现测试数据",
@@ -321,7 +320,6 @@ var extraZh = map[string]string{
 	"recipe.link_hint":        "Web 端可把配方编码进链接，打开链接即自动恢复步骤。",
 
 	"time.snow_gen":         "生成雪花 ID",
-	"time.date_card":        "日期计算",
 	"time.date_start":       "起始日期",
 	"time.date_end":         "结束日期（可选）",
 	"time.date_offset":      "加减天数（可选）",
@@ -460,7 +458,6 @@ var extraZh = map[string]string{
 	"err.convert.root_object": "根节点必须是 JSON 对象",
 	"err.convert.query":       "没有可解析的 query 参数",
 
-	"escape.query_card":        "URL 参数表",
 	"escape.query_placeholder": "粘贴完整 URL 或 query 字符串，如 https://example.com/a?x=1&y=2",
 	"escape.query_aria":        "URL 或 query 字符串",
 	"escape.query_parse":       "解析参数",
@@ -541,8 +538,7 @@ var extraEn = map[string]string{
 	"common.theme_short_dark":  "Dark",
 	"common.theme_short_light": "Light",
 
-	"group.dev":   "Dev & Ops",
-	"group.media": "Image & Desktop",
+	"group.dev": "Dev & Ops",
 
 	"tool.mock.name":       "Mock data",
 	"tool.mock.summary":    "Generate reproducible users: names, phones, ID cards, emails, addresses",
@@ -843,7 +839,6 @@ var extraEn = map[string]string{
 	"recipe.link_hint":        "On the Web, the recipe can be encoded in a link and restored on open.",
 
 	"time.snow_gen":         "Generate snowflake ID",
-	"time.date_card":        "Date calculator",
 	"time.date_start":       "Start date",
 	"time.date_end":         "End date (optional)",
 	"time.date_offset":      "Add / subtract days (optional)",
@@ -982,7 +977,6 @@ var extraEn = map[string]string{
 	"err.convert.root_object": "Root must be a JSON object",
 	"err.convert.query":       "No query parameters found",
 
-	"escape.query_card":        "URL query parameters",
 	"escape.query_placeholder": "Paste a full URL or query string, e.g. https://example.com/a?x=1&y=2",
 	"escape.query_aria":        "URL or query string",
 	"escape.query_parse":       "Parse params",

@@ -93,7 +93,6 @@ var extraV07Zh = map[string]string{
 	"gh.kind_archive": "打包下载（archive）",
 	"gh.kind_release": "Release 附件",
 
-	"hash.crack_title":               "MD5 反查",
 	"hash.crack_desc":                "MD5 不可逆，无法直接还原任意原文。可以：① 用内置字典与有限枚举本地尝试弱口令：单次共享 1500 万候选或 2 秒预算，默认枚举空间为纯数字 ≤6 位 / 小写 ≤4 位 / 数字+小写 ≤4 位（均可完整枚举，超出则报错提示）；② 桌面端查询免费在线反查库（命中后本地复核）。在线查询会把 MD5 哈希发送给第三方服务。",
 	"hash.crack_ph":                  "粘贴 32 位 MD5 哈希",
 	"hash.crack_aria":                "MD5 哈希输入",
@@ -240,7 +239,6 @@ var extraV07En = map[string]string{
 	"gh.kind_archive": "Archive download",
 	"gh.kind_release": "Release asset",
 
-	"hash.crack_title":               "MD5 reverse lookup",
 	"hash.crack_desc":                "MD5 is irreversible — arbitrary preimages cannot be recovered. You can: (1) try weak passwords locally with the built-in dictionary and bounded enumeration: 15M candidates or 2s shared per run; default spaces are digits ≤6 / lowercase ≤4 / digits+lowercase ≤4 (each fits the budget; longer requests are rejected); (2) on desktop, query free online reverse-lookup databases (results are re-verified locally). Online lookup sends the MD5 hash to third-party services.",
 	"hash.crack_ph":                  "Paste a 32-character MD5 hash",
 	"hash.crack_aria":                "MD5 hash input",

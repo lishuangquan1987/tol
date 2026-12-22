@@ -28,51 +28,26 @@ func (a *App) netPage() {
 		ant.Title(tr("net.title"), ant.H3)
 		ant.Paragraph(tr("net.desc"))
 
-		ant.Card(tr("net.url_card"), func() {
-			a.inlineFieldRow(t, func() {
-				ant.TextInput(a.urlIn,
-					ant.Placeholder(tr("net.url_placeholder")),
-					ant.AriaLabel(tr("net.url_aria")),
-					ant.OnChange(a.scheduleURL))
-			}, func() {
-				ant.Button(tr("net.url_run"), ant.Primary(), ant.OnClick(a.runURL))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-					a.urlIn.Set(tr("net.url_sample"))
-					a.runURL()
-				}))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearURL))
-			})
-			mgo.Dynamic(func() {
-				if a.urlAutoPaused.Get() {
-					ant.Alert(tr("net.pause_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("net.pause_desc", netAutoMaxBytes/1024)))
-				}
-			})
-			a.errorAlert(a.urlErr)
-			a.urlParsedCard(t, tr)
+		a.inlineFieldRow(t, func() {
+			ant.TextInput(a.urlIn,
+				ant.Placeholder(tr("net.url_placeholder")),
+				ant.AriaLabel(tr("net.url_aria")),
+				ant.OnChange(a.scheduleURL)).Style(s.Width(s.Fill))
+		}, func() {
+			ant.Button(tr("net.url_run"), ant.Primary(), ant.OnClick(a.runURL))
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+				a.urlIn.Set(tr("net.url_sample"))
+				a.runURL()
+			}))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearURL))
 		})
-
-		ant.Card(tr("net.cidr_card"), func() {
-			a.inlineFieldRow(t, func() {
-				ant.TextInput(a.cidrIn,
-					ant.Placeholder(tr("net.cidr_placeholder")),
-					ant.AriaLabel(tr("net.cidr_aria")),
-					ant.OnChange(a.scheduleCIDR))
-			}, func() {
-				ant.Button(tr("net.cidr_run"), ant.Primary(), ant.OnClick(a.runCIDR))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-					a.cidrIn.Set(tr("net.cidr_sample"))
-					a.runCIDR()
-				}))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCIDR))
-			})
-			mgo.Dynamic(func() {
-				if a.cidrAutoPaused.Get() {
-					ant.Alert(tr("net.pause_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("net.pause_desc", netAutoMaxBytes/1024)))
-				}
-			})
-			a.errorAlert(a.cidrErr)
-			a.cidrInfoCard(t, tr)
+		mgo.Dynamic(func() {
+			if a.urlAutoPaused.Get() {
+				ant.Alert(tr("net.pause_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("net.pause_desc", netAutoMaxBytes/1024)))
+			}
 		})
+		a.errorAlert(a.urlErr)
+		a.urlParsedCard(t, tr)
 	})
 }
 

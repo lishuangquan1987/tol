@@ -1760,3 +1760,41 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - 设置页（桌面与 Web 共用）新增「外观」卡片：`ant.Switch` 切换界面密度（标准 / 紧凑），页面底部一行「TOL 版本 x.y.z」；`App.setCompact(v)` 供已自行改信号的控件直接应用并持久化（`toggleDensity` 改为它的翻转封装），命令面板仍走 `toggleDensity`。
 - 删除 `common.slogan` key（zh / en）；新增 `common.expand_all / collapse / result_region`、`settings.appearance_card / density_label / version`（`catalog_v39.go`）。
 - `TestTopbarTrimmedSettingsCarryDensityAndVersion`：顶栏文本不含标语 / 密度 / 版本，仍含命令面板 / 语言 / 主题；设置页含外观卡与版本，点密度 Switch 后 `compact` 为真且偏好写入 `density=compact`；390×844 整屏菜单无版本 Tag / 密度按钮、仍有命令面板。
+
+## 4.57 做减法第二轮：分组合并与「一页多工具」拆页（2026-12-22）
+
+### 4.57.1 9 个分组合并为 5 个（`internal/registry`）
+
+| 分组 key | 工具 |
+| --- | --- |
+| `group.format` 格式与编码 | json、escape、convert、base、urlparams |
+| `group.text` 文本与正则 | text、diff、regex、naming |
+| `group.dev` 网络与开发 | net、cidr、jwt、github、compose、cert、crypto、recipe |
+| `group.generate` 时间与生成 | time、snowflake、cron、datecalc、hash、password、md5crack、id、mock |
+| `group.daily` 日常与媒体 | vault、unit、color、qr、barcode、image、shot |
+
+删除 `group.net / time / flow / media` 四个 key；`nav_groups.v1` 读入时按新 key 过滤，旧偏好自动失效。`internal/registry/registry_test.go` 校验 5 个分组顺序、33 个工具全部落在合法分组、名称 / 简介两种语言齐全、无空组。
+
+### 4.57.2 拆出 7 个「一页一件事」的工具页
+
+| 新 ID | 页面 | 从哪一页拆出 | 带入 / 清空 |
+| --- | --- | --- | --- |
+| `password` 密码生成 | `ui/password.go`（页面主体 `passwordBody`） | 哈希页密码卡片 | 长度 / 字符集改动 180 ms 自动重生成 |
+| `md5crack` MD5 反查 | `ui/md5crack.go` | 哈希页反查卡片 | `openWith` 填入哈希并立即本地反查；`clearCrack` |
+| `snowflake` 雪花 ID | `ui/snowflake.go` | 时间页雪花卡片 | `openWith` 填入并立即反解；`clearSnow` |
+| `cron` Cron 表达式 | `ui/cron.go` | 时间页 cron 卡片 | `openWith` 填入并立即解析；示例 `*/15 9-18 * * 1-5`；`clearCron` |
+| `datecalc` 日期计算 | `ui/datecalc.go` | 时间页日期卡片 | `clearDateCalc` |
+| `urlparams` URL 参数表 | `ui/urlparams.go` | 转义页参数表卡片 | `openWith` 填入 URL 并解析成参数行；`clearURLParams` |
+| `cidr` CIDR 计算 | `ui/cidr.go` | 「URL 解析与 CIDR」的 CIDR 卡片 | `openWith` 填入并立即计算；`clearCIDR`（原有） |
+
+- 原页瘦身：哈希页只剩摘要计算（「生成 UUID」按钮移除，`uuidOut / runUUID` 删除；密码生成与 MD5 反查卡片迁出）；时间页只剩时间戳 ↔ 日期 + 多时区 + 逐格式复制；转义页只剩编解码模式行；URL 解析与 CIDR 分成两页。页面标题直接用工具名，简介按新职责重写（`hash.desc / time.desc / net.desc` 覆盖，`hash.title / net.title` 覆盖）。
+- ID 生成新增 `UUIDv4`（`internal/tools/idgen`，`Kinds` 第一项，版本位 4 / 变体位 10xx），替代哈希页原来的「生成 UUID」。
+- 首页识别新增两种：`detect.KindCIDR`（`net.ParseCIDR`）与 `detect.KindCron`（5 / 6 段或 @宏，以 `timex.ParseCron` 为准），动作分别指向 `cidr` / `cron`；雪花 ID 与 19 位纳秒时间戳无法无歧义区分、32 位十六进制与普通哈希 / 无连字符 UUID 难以区分，故不做这两类识别（输入后在对应页仍可用）。
+- 命令面板：`toolKeywords` 补 `urlparams / cidr / snowflake / cron / datecalc / password / md5crack`（中文名 / 英文名 / 拼音 / 任务词），`hasPrimaryAction` / `runPrimary` 覆盖 7 个新页；`?tool=<id>` 深链接与历史「打开」自动随 registry 生效。
+- 删除不再使用的文案 key：`hash.uuid / uuid_result / pw_card / gen_failed / crack_title`、`escape.query_card`、`net.url_card / cidr_card`、`time.snow_card / cron_card / date_card`；新增 `catalog_v40.go`（分组名、新工具名 / 简介 / 页面说明、`id.kind_uuid4`、`detect.cidr.* / cron.*`），`catalog_test` 的 key 前缀扫描补 7 个新前缀。
+
+### 4.57.3 验证
+
+- `ui/split_pages_test.go`：首页只显示 5 个分组标题、旧分组 key 已删；10 个页面（7 个新页 + 哈希 / 时间 / URL）都能渲染；哈希页不再含「生成密码 / 本地反查 / 长度」，密码页与反查页各自渲染；转义页不再含参数表、参数表页渲染；时间页不再含 cron；`Detect` 对 CIDR / Cron 指向新页；`openWith` 对 cidr / cron / snowflake / urlparams / md5crack / password 路由正确；7 个新页支持主操作；`idgen` UUID v4 生成格式正确且 ID 页按新类型出结果。
+- `internal/tools/detect/split_test.go`：CIDR（v4 / v6 / 32 位掩码）、Cron（5 段 / 6 段 / @宏）识别，时间戳 / URL / 普通文本 / 越界掩码不误判。
+- 全量 `gofmt -l .`、`go vet ./...`、`go test ./...`、`mygo vet .`、交叉编译通过（见 §4.58 末尾的统一记录）。

@@ -4,11 +4,13 @@ package detect
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/url"
 	"strings"
 
 	"github.com/lishuangquan1987/tol/internal/tools/ghx"
 	"github.com/lishuangquan1987/tol/internal/tools/jsonx"
+	"github.com/lishuangquan1987/tol/internal/tools/timex"
 )
 
 // Kind 是识别出的内容类型。
@@ -21,6 +23,8 @@ const (
 	KindTimestamp Kind = "timestamp"
 	KindBase64    Kind = "base64"
 	KindEscaped   Kind = "escaped"
+	KindCIDR      Kind = "cidr"
+	KindCron      Kind = "cron"
 	KindText      Kind = "text"
 )
 
@@ -39,7 +43,8 @@ type Result struct {
 	Actions  []Action
 }
 
-// Detect 识别粘贴的文本。识别顺序：JSON → JWT → URL → 时间戳 → Base64 → 转义字符串 → 纯文本。
+// Detect 识别粘贴的文本。识别顺序：JSON → JWT → URL → 时间戳 → Base64 → 转义字符串
+// → CIDR 网段 → Cron 表达式 → 纯文本。
 func Detect(s string) Result {
 	t := strings.TrimSpace(s)
 	if t == "" {
@@ -121,6 +126,24 @@ func Detect(s string) Result {
 		}
 	}
 
+	if isCIDR(t) {
+		return Result{
+			Kind:     KindCIDR,
+			LabelKey: "detect.cidr.label",
+			HintKey:  "detect.cidr.hint",
+			Actions:  []Action{{LabelKey: "detect.cidr.action", ToolID: "cidr"}},
+		}
+	}
+
+	if isCron(t) {
+		return Result{
+			Kind:     KindCron,
+			LabelKey: "detect.cron.label",
+			HintKey:  "detect.cron.hint",
+			Actions:  []Action{{LabelKey: "detect.cron.action", ToolID: "cron"}},
+		}
+	}
+
 	actions := []Action{
 		{LabelKey: "detect.text.action_text", ToolID: "text"},
 		{LabelKey: "detect.text.action_regex", ToolID: "regex"},
@@ -166,6 +189,28 @@ func isURL(s string) bool {
 	}
 	u, err := url.Parse(s)
 	return err == nil && u.Host != ""
+}
+
+// isCIDR 报告是否是单个 IPv4 / IPv6 CIDR 网段（如 10.0.0.0/24、2001:db8::/32）。
+func isCIDR(s string) bool {
+	if strings.ContainsAny(s, " \n\t") {
+		return false
+	}
+	_, _, err := net.ParseCIDR(s)
+	return err == nil
+}
+
+// isCron 报告是否是单个 cron 表达式（5 / 6 段或 @宏），以工具层解析器为准。
+func isCron(s string) bool {
+	if strings.ContainsAny(s, "\n\t") {
+		return false
+	}
+	fields := strings.Fields(s)
+	if !((len(fields) == 5 || len(fields) == 6) || strings.HasPrefix(s, "@")) {
+		return false
+	}
+	_, err := timex.ParseCron(s)
+	return err == nil
 }
 
 // isGitHubURL 报告链接是否指向 GitHub 系站点（域名表复用 ghx，避免双份清单）。

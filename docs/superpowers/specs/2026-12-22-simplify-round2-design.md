@@ -44,7 +44,7 @@
 
 - `idgen` 新增 `UUIDv4` 类型，「ID 生成」页选单多一项（替代哈希页的 UUID 按钮）。
 - 每个新页：registry 一行、`page()` 分发、`openWith` / 首页识别动作 / 历史打开 / `?tool=` 深链接 / `hasPrimaryAction` / `runPrimary` / 命令面板关键词（含「密码生成、cron、雪花、子网、query 参数」等任务词）。
-- 首页识别动作指向新 ID：cron → `cron`，雪花 / ObjectId → `snowflake`，CIDR → `cidr`，URL → `net`，MD5 反查不变指向 `hash` 的反查入口改为 `md5crack`（识别到 32 位十六进制时）。
+- 首页识别动作指向新 ID：CIDR → `cidr`、Cron → `cron`（新增这两类识别，以 `net.ParseCIDR` / `timex.ParseCron` 为准）；雪花 ID 与 19 位纳秒时间戳无法无歧义区分、32 位十六进制与普通哈希难以区分，不做这两类识别。
 
 ## ③ 结果区滚动（`ui/responsive.go` 的 `codeBlock` 助手）
 

@@ -97,11 +97,11 @@ func TestNavGroupOpenFollowsSelectionUnlessExplicit(t *testing.T) {
 		t.Fatal("home / settings have no group: every group collapses")
 	}
 	a.navGroups["group.format"] = false
-	a.navGroups["group.net"] = true
+	a.navGroups["group.dev"] = true
 	if a.navGroupOpen("group.format", "json") {
 		t.Fatal("explicitly collapsed group must stay collapsed even for the current tool")
 	}
-	if !a.navGroupOpen("group.net", "json") {
+	if !a.navGroupOpen("group.dev", "json") {
 		t.Fatal("explicitly expanded group must stay expanded")
 	}
 	a.toggleNavGroup("group.format") // 以视觉状态取反：收起 → 展开
@@ -116,9 +116,9 @@ func TestNavGroupOpenFollowsSelectionUnlessExplicit(t *testing.T) {
 		t.Fatal("unknown group must be ignored")
 	}
 	// 持久化只保留仍在注册表中的分组，坏数据不进入导航。
-	_ = platform.StoreSet("nav_groups.v1", "group.text=1,group.nope=1,group.net=0")
+	_ = platform.StoreSet("nav_groups.v1", "group.text=1,group.nope=1,group.dev=0")
 	loaded := loadNavGroups()
-	if loaded["group.text"] != true || loaded["group.net"] != false || len(loaded) != 2 {
+	if loaded["group.text"] != true || loaded["group.dev"] != false || len(loaded) != 2 {
 		t.Fatalf("loadNavGroups should keep only known groups: %+v", loaded)
 	}
 }

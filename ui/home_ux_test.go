@@ -174,7 +174,7 @@ func TestHomeHistoryFilterDeleteAndConfirm(t *testing.T) {
 
 	// 筛选：空查询全部；按中文工具名、工具 ID、预览 / 原文大小写不敏感匹配并保留原下标。
 	all := a.historyRows(i18n.ZhHans, "")
-	if len(all) != 3 || all[0].Index != 0 || all[2].Index != 2 || all[1].Label != "哈希与生成" {
+	if len(all) != 3 || all[0].Index != 0 || all[2].Index != 2 || all[1].Label != "哈希" {
 		t.Fatalf("historyRows all = %+v", all)
 	}
 	hashRows := a.historyRows(i18n.ZhHans, "哈希")

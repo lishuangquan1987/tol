@@ -18,7 +18,6 @@ func newHashTestApp() *App {
 		hashOut:        mgo.NewSignal(""),
 		hashRev:        mgo.NewSignal(0),
 		hashAutoPaused: mgo.NewSignal(false),
-		uuidOut:        mgo.NewSignal(""),
 		pwLen:          mgo.NewSignal(float64(16)),
 		pwUpper:        mgo.NewSignal(true),
 		pwLower:        mgo.NewSignal(true),

@@ -1,4 +1,4 @@
-// Package idgen 生成常用的分布式 / 随机标识：UUID v7（时间有序）、
+// Package idgen 生成常用的分布式 / 随机标识：UUID v4（纯随机）、UUID v7（时间有序）、
 // ULID（Crockford Base32 时间有序）与 NanoID（可配置长度的 URL 安全随机串）。
 package idgen
 
@@ -19,6 +19,8 @@ import (
 type Kind string
 
 const (
+	// UUIDv4 是 RFC 9562 随机 UUID（原「哈希与生成」页的「生成 UUID」入口，拆页后归到这里）。
+	UUIDv4 Kind = "uuid4"
 	// UUIDv7 是 RFC 9562 时间有序 UUID（毫秒时间戳 + 随机位）。
 	UUIDv7 Kind = "uuid7"
 	// ULID 是 26 位 Crockford Base32 标识（48 位毫秒时间戳 + 80 位随机数）。
@@ -28,7 +30,7 @@ const (
 )
 
 // Kinds 返回全部类型（界面下拉顺序）。
-var Kinds = []Kind{UUIDv7, ULID, NanoID}
+var Kinds = []Kind{UUIDv4, UUIDv7, ULID, NanoID}
 
 // IsKind 报告字符串是否是支持的类型。
 func IsKind(s string) bool {
@@ -101,6 +103,8 @@ func GenerateAt(opt Options, now time.Time, r io.Reader) ([]string, error) {
 		var id string
 		var err error
 		switch opt.Kind {
+		case UUIDv4:
+			id, err = uuidV4(r)
 		case UUIDv7:
 			id, err = uuidV7(ms, r)
 		case ULID:
@@ -119,6 +123,21 @@ func GenerateAt(opt Options, now time.Time, r io.Reader) ([]string, error) {
 	return out, nil
 }
 
+func formatUUID(h string) string {
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}
+
+// uuidV4 生成随机 UUID：16 个随机字节，版本位 0100、变体位 10xx。
+func uuidV4(r io.Reader) (string, error) {
+	var b [16]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return "", i18n.E("err.id.random", err)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return formatUUID(hex.EncodeToString(b[:])), nil
+}
+
 func uuidV7(ms int64, r io.Reader) (string, error) {
 	var b [16]byte
 	u := uint64(ms)
@@ -134,8 +153,7 @@ func uuidV7(ms int64, r io.Reader) (string, error) {
 	// 版本 7（0111）与 RFC 4122 变体（10xx）。
 	b[6] = (b[6] & 0x0f) | 0x70
 	b[8] = (b[8] & 0x3f) | 0x80
-	h := hex.EncodeToString(b[:])
-	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32], nil
+	return formatUUID(hex.EncodeToString(b[:])), nil
 }
 
 func ulid(ms int64, r io.Reader) (string, error) {
@@ -199,6 +217,8 @@ func Format(ids []string) string { return strings.Join(ids, "\n") }
 // KindLabelKey 返回类型对应的文案 key。
 func KindLabelKey(k Kind) string {
 	switch k {
+	case UUIDv4:
+		return "id.kind_uuid4"
 	case UUIDv7:
 		return "id.kind_uuid7"
 	case ULID:

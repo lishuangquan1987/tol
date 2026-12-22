@@ -81,60 +81,6 @@ func (a *App) timePage() {
 			a.resultCard(tr("time.zone_result"), a.timeZoneOut)
 		})
 
-		ant.Card(tr("time.snow_card"), func() {
-			a.inlineFieldRow(t, func() {
-				ant.TextInput(a.snowIn,
-					ant.Placeholder(tr("time.snow_placeholder")),
-					ant.AriaLabel(tr("time.snow_aria")),
-					ant.OnChange(a.scheduleSnow))
-			}, func() {
-				ant.Button(tr("time.snow_btn"), ant.OnClick(a.runSnow))
-				ant.Button(tr("time.snow_gen"), ant.OnClick(a.genSnow))
-			})
-			a.resultCard(tr("time.snow_result_title"), a.snowOut)
-		})
-
-		ant.Card(tr("time.cron_card"), func() {
-			a.inlineFieldRow(t, func() {
-				ant.TextInput(a.cronIn,
-					ant.Placeholder(tr("time.cron_placeholder")),
-					ant.AriaLabel(tr("time.cron_aria")),
-					ant.OnChange(a.scheduleCron))
-			}, func() {
-				ant.Button(tr("time.cron_btn"), ant.OnClick(a.runCron))
-			})
-			a.errorAlert(a.cronErr)
-			a.resultCard(tr("time.cron_result"), a.cronOut)
-		})
-
-		ant.Card(tr("time.date_card"), func() {
-			fieldStyle := s.Grow(1)
-			if a.isMobile() {
-				fieldStyle = s.Width(s.Fill)
-			}
-			field := func(labelKey string, sig *mgo.Signal[string], ph string) {
-				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
-					ant.Paragraph(tr(labelKey), ant.TextStrong())
-					ant.TextInput(sig, ant.Placeholder(ph), ant.AriaLabel(tr(labelKey)), ant.OnChange(a.scheduleDate))
-				})
-			}
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
-				field("time.date_start", a.dateA, "2024-01-01")
-				field("time.date_end", a.dateB, "2024-12-31")
-				field("time.date_offset", a.dateOffset, "30")
-			})
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("time.date_btn"), ant.Primary(), ant.OnClick(a.runDate))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-					a.dateA.Set("2024-01-01")
-					a.dateB.Set("2024-12-31")
-					a.dateOffset.Set("30")
-					a.runDate()
-				}))
-			})
-			a.errorAlert(a.dateErr)
-			a.resultCard(tr("time.date_result"), a.dateOut)
-		})
 	})
 }
 

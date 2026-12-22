@@ -255,7 +255,6 @@ type App struct {
 	hashItems      []hashx.Item // 结构化哈希结果（每算法一行，单独复制）
 	hashRev        *mgo.Signal[int]
 	hashAutoPaused *mgo.Signal[bool]
-	uuidOut        *mgo.Signal[string]
 	pwLen          *mgo.Signal[float64]
 	pwUpper        *mgo.Signal[bool]
 	pwLower        *mgo.Signal[bool]
@@ -797,7 +796,6 @@ func NewApp(version string) *App {
 		hashOut:        mgo.NewSignal(""),
 		hashRev:        mgo.NewSignal(0),
 		hashAutoPaused: mgo.NewSignal(false),
-		uuidOut:        mgo.NewSignal(""),
 		pwLen:          mgo.NewSignal(float64(16)),
 		pwUpper:        mgo.NewSignal(true),
 		pwLower:        mgo.NewSignal(true),
@@ -1273,33 +1271,40 @@ func (a *App) root() {
 
 // toolKeywords 是命令面板的跨语言检索关键词（中文名、英文名、拼音、别名）。
 var toolKeywords = map[string]string{
-	"home":    "home 首页 总览 粘贴 识别 历史 记录 搜索 清理 history search recent paste detect zonglan shibie lishi jilu",
-	"json":    "json 格式化 压缩 校验 jq 结构体 接口 format minify validate struct typescript geshihua",
-	"escape":  "escape unescape 转义 去转义 编码 解码 base64 url html zhuan yi bian ma",
-	"convert": "convert 转换 格式 yaml csv sql 互转 zhuanhuan geshi",
-	"base":    "base radix 进制 二进制 八进制 十进制 十六进制 三十六 大数 转换 jinzhi erjinzhi shiliujinzhi",
-	"text":    "text word count 文本 字数 统计 去重 排序 大小写 全半角 替换 清理 换行 段落 wenben zishu tongji quchong paixu daxie quanbanjiao",
-	"diff":    "diff 对比 文本 compare 差异 duibi wenben",
-	"regex":   "regex 正则 匹配 替换 match replace zhengze",
-	"naming":  "naming case 命名 风格 下划线 驼峰 snake camel pascal kebab mingming",
-	"net":     "url cidr 解析 子网 掩码 ip 网段 链接 query lianjie ziwang",
-	"github":  "github 加速 镜像 ghproxy clone release 下载 hosts 搜索 仓库 分页 api token gitclone jiasu jingxiang mirror sousuo cangku",
-	"qr":      "qr qrcode 二维码 扫码 erweima",
-	"jwt":     "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
-	"time":    "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
-	"hash":    "hash md5 sha 哈希 uuid password 密码 随机 强度 反查 crack reverse lookup haxi mima fancha",
-	"vault":   "vault password box 密码箱 密码管理 保险箱 凭据 账号 mima xiang mimaguanli mibao",
-	"crypto":  "crypto hmac aes gcm encrypt decrypt cipher 加密 解密 签名 对称 密钥 口令 jiami jiemi qianming",
-	"id":      "id uuid ulid nanoid 标识 唯一 随机 生成 uuidv7 biaozhi shengcheng",
-	"barcode": "barcode 条形码 条码 code128 ean13 ean-13 商品码 扫码 tiaoxingma tiaoma",
-	"cert":    "cert certificate x509 pem 证书 指纹 有效期 到期 san 域名 tls ssl zhengshu",
-	"recipe":  "recipe pipeline 流水线 配方 串联 链 chain workflow liushuixian peifang",
-	"mock":    "mock fake data 假数据 测试数据 姓名 手机号 身份证 邮箱 random faker jiashuju ceshi",
-	"compose": "docker compose dockerfile docker run 容器 container yaml rongqi",
-	"unit":    "unit converter 单位 换算 长度 重量 温度 面积 存储 danwei huansuan",
-	"color":   "color hex rgb hsl hsv 颜色 色值 调色 取色 yanse sezhi",
-	"image":   "image 图片 压缩 缩放 favicon ico jpeg png resize compress tupian yasuo",
-	"shot":    "screenshot 截图 截屏 标注 抓屏 微信式 快捷键 热键 hotkey jietu jieping kuaijiejian",
+	"home":      "home 首页 总览 粘贴 识别 历史 记录 搜索 清理 history search recent paste detect zonglan shibie lishi jilu",
+	"json":      "json 格式化 压缩 校验 jq 结构体 接口 format minify validate struct typescript geshihua",
+	"escape":    "escape unescape 转义 去转义 编码 解码 base64 url html zhuan yi bian ma",
+	"convert":   "convert 转换 格式 yaml csv sql 互转 zhuanhuan geshi",
+	"urlparams": "urlparams query url 参数表 query 参数 拆解 拼回 编辑 canshu cishu",
+	"base":      "base radix 进制 二进制 八进制 十进制 十六进制 三十六 大数 转换 jinzhi erjinzhi shiliujinzhi",
+	"text":      "text word count 文本 字数 统计 去重 排序 大小写 全半角 替换 清理 换行 段落 wenben zishu tongji quchong paixu daxie quanbanjiao",
+	"diff":      "diff 对比 文本 compare 差异 duibi wenben",
+	"regex":     "regex 正则 匹配 替换 match replace zhengze",
+	"naming":    "naming case 命名 风格 下划线 驼峰 snake camel pascal kebab mingming",
+	"net":       "url cidr 解析 子网 掩码 ip 网段 链接 query lianjie ziwang",
+	"cidr":      "cidr 子网 掩码 网段 ip 范围 网络 subnet mask zi wangduan",
+	"github":    "github 加速 镜像 ghproxy clone release 下载 hosts 搜索 仓库 分页 api token gitclone jiasu jingxiang mirror sousuo cangku",
+	"qr":        "qr qrcode 二维码 扫码 erweima",
+	"jwt":       "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
+	"time":      "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
+	"snowflake": "snowflake 雪花 id objectid 反解 时间 生成 xuehua",
+	"cron":      "cron crontab 定时 任务 表达式 执行时间 下次 next runs",
+	"datecalc":  "date 日期 计算 天数 相差 加减 offset duration riqi tianshu",
+	"hash":      "hash md5 sha 哈希 uuid password 密码 随机 强度 反查 crack reverse lookup haxi mima fancha",
+	"password":  "password 密码 生成 随机 强度 口令 generator mima shengcheng suiji",
+	"md5crack":  "md5 crack reverse lookup 反查 解密 破解 弱口令 fancha",
+	"vault":     "vault password box 密码箱 密码管理 保险箱 凭据 账号 mima xiang mimaguanli mibao",
+	"crypto":    "crypto hmac aes gcm encrypt decrypt cipher 加密 解密 签名 对称 密钥 口令 jiami jiemi qianming",
+	"id":        "id uuid ulid nanoid 标识 唯一 随机 生成 uuidv7 biaozhi shengcheng",
+	"barcode":   "barcode 条形码 条码 code128 ean13 ean-13 商品码 扫码 tiaoxingma tiaoma",
+	"cert":      "cert certificate x509 pem 证书 指纹 有效期 到期 san 域名 tls ssl zhengshu",
+	"recipe":    "recipe pipeline 流水线 配方 串联 链 chain workflow liushuixian peifang",
+	"mock":      "mock fake data 假数据 测试数据 姓名 手机号 身份证 邮箱 random faker jiashuju ceshi",
+	"compose":   "docker compose dockerfile docker run 容器 container yaml rongqi",
+	"unit":      "unit converter 单位 换算 长度 重量 温度 面积 存储 danwei huansuan",
+	"color":     "color hex rgb hsl hsv 颜色 色值 调色 取色 yanse sezhi",
+	"image":     "image 图片 压缩 缩放 favicon ico jpeg png resize compress tupian yasuo",
+	"shot":      "screenshot 截图 截屏 标注 抓屏 微信式 快捷键 热键 hotkey jietu jieping kuaijiejian",
 }
 
 // commandPalette 挂载 Ctrl/Cmd+K 命令面板：工具跳转、当前工具主操作（Ctrl/Cmd+Enter）、
@@ -1422,6 +1427,8 @@ func (a *App) page(id string) {
 		a.convertPage()
 	case "base":
 		a.basePage()
+	case "urlparams":
+		a.urlParamsPage()
 	case "text":
 		a.textPage()
 	case "naming":
@@ -1430,6 +1437,8 @@ func (a *App) page(id string) {
 		a.recipePage()
 	case "net":
 		a.netPage()
+	case "cidr":
+		a.cidrPage()
 	case "github":
 		a.ghPageView()
 	case "qr":
@@ -1438,8 +1447,18 @@ func (a *App) page(id string) {
 		a.jwtPage()
 	case "time":
 		a.timePage()
+	case "snowflake":
+		a.snowflakePage()
+	case "cron":
+		a.cronPage()
+	case "datecalc":
+		a.dateCalcPage()
 	case "hash":
 		a.hashPage()
+	case "password":
+		a.passwordPage()
+	case "md5crack":
+		a.md5CrackPage()
 	case "vault":
 		a.vaultPage()
 	case "crypto":
@@ -1490,6 +1509,10 @@ func (a *App) openWith(toolID, text string) {
 		a.openWithEscape(text)
 	case "convert":
 		a.openWithConvert(text)
+	case "urlparams":
+		a.queryAutoGen++
+		a.escQueryIn.Set(text)
+		a.parseQueryNow()
 	case "base":
 		a.openWithBase(text)
 	case "text":
@@ -1503,6 +1526,9 @@ func (a *App) openWith(toolID, text string) {
 	case "net":
 		a.urlIn.Set(text)
 		a.runURL()
+	case "cidr":
+		a.cidrIn.Set(text)
+		a.runCIDR()
 	case "github":
 		a.ghIn.Set(strings.TrimSpace(text))
 		a.runGh()
@@ -1512,10 +1538,23 @@ func (a *App) openWith(toolID, text string) {
 		a.openWithJWT(text)
 	case "time":
 		a.openWithTime(text)
+	case "snowflake":
+		a.snowIn.Set(text)
+		a.runSnow()
+	case "cron":
+		a.cronIn.Set(text)
+		a.runCron()
+	case "datecalc":
+		// 日期计算没有可直接带入的单一文本，切换到该页即可。
 	case "hash":
 		a.hashAutoGen++
 		a.hashIn.Set(text)
 		a.runHash()
+	case "password":
+		// 生成器不接受任意文本作为输入，切换到该页即可。
+	case "md5crack":
+		a.crackIn.Set(strings.TrimSpace(text))
+		a.runCrack()
 	case "barcode":
 		a.openWithBarcode(text)
 	case "cert":

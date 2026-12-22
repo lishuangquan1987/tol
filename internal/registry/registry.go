@@ -14,36 +14,49 @@ type Entry struct {
 	DesktopOnly bool
 }
 
-// groupOrder 是分组 key 的侧栏展示顺序。
-var groupOrder = []string{"group.format", "group.text", "group.flow", "group.net", "group.dev", "group.time", "group.generate", "group.daily", "group.media"}
+// groupOrder 是分组 key 的侧栏展示顺序（做减法第二轮：9 组合并为 5 组，每页一件事的
+// 拆页工具与原页同组）。
+var groupOrder = []string{"group.format", "group.text", "group.dev", "group.generate", "group.daily"}
 
 var entries = []Entry{
+	// 格式与编码
 	{ID: "json", NameKey: "tool.json.name", Group: "group.format", SummaryKey: "tool.json.summary"},
 	{ID: "escape", NameKey: "tool.escape.name", Group: "group.format", SummaryKey: "tool.escape.summary"},
 	{ID: "convert", NameKey: "tool.convert.name", Group: "group.format", SummaryKey: "tool.convert.summary"},
 	{ID: "base", NameKey: "tool.base.name", Group: "group.format", SummaryKey: "tool.base.summary"},
+	{ID: "urlparams", NameKey: "tool.urlparams.name", Group: "group.format", SummaryKey: "tool.urlparams.summary"},
+	// 文本与正则
 	{ID: "text", NameKey: "tool.text.name", Group: "group.text", SummaryKey: "tool.text.summary"},
 	{ID: "diff", NameKey: "tool.diff.name", Group: "group.text", SummaryKey: "tool.diff.summary"},
 	{ID: "regex", NameKey: "tool.regex.name", Group: "group.text", SummaryKey: "tool.regex.summary"},
 	{ID: "naming", NameKey: "tool.naming.name", Group: "group.text", SummaryKey: "tool.naming.summary"},
-	{ID: "recipe", NameKey: "tool.recipe.name", Group: "group.flow", SummaryKey: "tool.recipe.summary"},
-	{ID: "net", NameKey: "tool.net.name", Group: "group.net", SummaryKey: "tool.net.summary"},
-	{ID: "qr", NameKey: "tool.qr.name", Group: "group.net", SummaryKey: "tool.qr.summary"},
-	{ID: "jwt", NameKey: "tool.jwt.name", Group: "group.net", SummaryKey: "tool.jwt.summary"},
-	{ID: "github", NameKey: "tool.github.name", Group: "group.net", SummaryKey: "tool.github.summary"},
-	{ID: "time", NameKey: "tool.time.name", Group: "group.time", SummaryKey: "tool.time.summary"},
-	{ID: "hash", NameKey: "tool.hash.name", Group: "group.generate", SummaryKey: "tool.hash.summary"},
-	{ID: "crypto", NameKey: "tool.crypto.name", Group: "group.generate", SummaryKey: "tool.crypto.summary"},
-	{ID: "id", NameKey: "tool.id.name", Group: "group.generate", SummaryKey: "tool.id.summary"},
-	{ID: "barcode", NameKey: "tool.barcode.name", Group: "group.generate", SummaryKey: "tool.barcode.summary"},
-	{ID: "mock", NameKey: "tool.mock.name", Group: "group.generate", SummaryKey: "tool.mock.summary"},
-	{ID: "vault", NameKey: "tool.vault.name", Group: "group.generate", SummaryKey: "tool.vault.summary", DesktopOnly: true},
+	// 网络与开发
+	{ID: "net", NameKey: "tool.net.name", Group: "group.dev", SummaryKey: "tool.net.summary"},
+	{ID: "cidr", NameKey: "tool.cidr.name", Group: "group.dev", SummaryKey: "tool.cidr.summary"},
+	{ID: "jwt", NameKey: "tool.jwt.name", Group: "group.dev", SummaryKey: "tool.jwt.summary"},
+	{ID: "github", NameKey: "tool.github.name", Group: "group.dev", SummaryKey: "tool.github.summary"},
 	{ID: "compose", NameKey: "tool.compose.name", Group: "group.dev", SummaryKey: "tool.compose.summary"},
 	{ID: "cert", NameKey: "tool.cert.name", Group: "group.dev", SummaryKey: "tool.cert.summary"},
+	{ID: "crypto", NameKey: "tool.crypto.name", Group: "group.dev", SummaryKey: "tool.crypto.summary"},
+	{ID: "recipe", NameKey: "tool.recipe.name", Group: "group.dev", SummaryKey: "tool.recipe.summary"},
+	// 时间与生成
+	{ID: "time", NameKey: "tool.time.name", Group: "group.generate", SummaryKey: "tool.time.summary"},
+	{ID: "snowflake", NameKey: "tool.snowflake.name", Group: "group.generate", SummaryKey: "tool.snowflake.summary"},
+	{ID: "cron", NameKey: "tool.cron.name", Group: "group.generate", SummaryKey: "tool.cron.summary"},
+	{ID: "datecalc", NameKey: "tool.datecalc.name", Group: "group.generate", SummaryKey: "tool.datecalc.summary"},
+	{ID: "hash", NameKey: "tool.hash.name", Group: "group.generate", SummaryKey: "tool.hash.summary"},
+	{ID: "password", NameKey: "tool.password.name", Group: "group.generate", SummaryKey: "tool.password.summary"},
+	{ID: "md5crack", NameKey: "tool.md5crack.name", Group: "group.generate", SummaryKey: "tool.md5crack.summary"},
+	{ID: "id", NameKey: "tool.id.name", Group: "group.generate", SummaryKey: "tool.id.summary"},
+	{ID: "mock", NameKey: "tool.mock.name", Group: "group.generate", SummaryKey: "tool.mock.summary"},
+	// 日常与媒体
+	{ID: "vault", NameKey: "tool.vault.name", Group: "group.daily", SummaryKey: "tool.vault.summary", DesktopOnly: true},
 	{ID: "unit", NameKey: "tool.unit.name", Group: "group.daily", SummaryKey: "tool.unit.summary"},
 	{ID: "color", NameKey: "tool.color.name", Group: "group.daily", SummaryKey: "tool.color.summary"},
-	{ID: "image", NameKey: "tool.image.name", Group: "group.media", SummaryKey: "tool.image.summary"},
-	{ID: "shot", NameKey: "tool.shot.name", Group: "group.media", SummaryKey: "tool.shot.summary", DesktopOnly: true},
+	{ID: "qr", NameKey: "tool.qr.name", Group: "group.daily", SummaryKey: "tool.qr.summary"},
+	{ID: "barcode", NameKey: "tool.barcode.name", Group: "group.daily", SummaryKey: "tool.barcode.summary"},
+	{ID: "image", NameKey: "tool.image.name", Group: "group.daily", SummaryKey: "tool.image.summary"},
+	{ID: "shot", NameKey: "tool.shot.name", Group: "group.daily", SummaryKey: "tool.shot.summary", DesktopOnly: true},
 }
 
 // All 返回全部工具元信息（副本）。

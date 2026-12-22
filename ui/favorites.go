@@ -266,7 +266,8 @@ func hasPrimaryAction(id string) bool {
 	switch id {
 	case "json", "escape", "convert", "naming", "recipe", "net", "github", "qr", "jwt",
 		"time", "hash", "crypto", "id", "barcode", "cert", "regex", "diff", "mock",
-		"compose", "unit", "color", "base", "image":
+		"compose", "unit", "color", "base", "image",
+		"urlparams", "cidr", "snowflake", "cron", "datecalc", "password", "md5crack":
 		return true
 	}
 	return false
@@ -331,6 +332,30 @@ func (a *App) runPrimary() {
 	case "time":
 		if strings.TrimSpace(a.timeIn.Peek()) != "" {
 			a.runTimeAll()
+		}
+	case "urlparams":
+		if strings.TrimSpace(a.escQueryIn.Peek()) != "" {
+			a.parseQuery()
+		}
+	case "cidr":
+		if strings.TrimSpace(a.cidrIn.Peek()) != "" {
+			a.runCIDR()
+		}
+	case "snowflake":
+		if strings.TrimSpace(a.snowIn.Peek()) != "" {
+			a.runSnow()
+		}
+	case "cron":
+		if strings.TrimSpace(a.cronIn.Peek()) != "" {
+			a.runCron()
+		}
+	case "datecalc":
+		a.runDate()
+	case "password":
+		a.runPassword()
+	case "md5crack":
+		if strings.TrimSpace(a.crackIn.Peek()) != "" {
+			a.runCrack()
 		}
 	case "hash":
 		if strings.TrimSpace(a.hashIn.Peek()) != "" {
