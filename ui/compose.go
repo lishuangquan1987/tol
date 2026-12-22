@@ -27,49 +27,52 @@ func (a *App) composePage() {
 		ant.Title(tr("compose.title"), ant.H3)
 		ant.Paragraph(tr("compose.desc"))
 
-		textArea(a.compIn,
-			12,
-			ant.Placeholder(tr("compose.placeholder")),
-			ant.AriaLabel(tr("compose.input_aria")),
-			ant.OnChange(a.scheduleCompose))
+		// 宽窗左输入 + 方向、右结果；窄窗 / 手机上下堆叠。
+		a.toolPanes(t, func() {
+			textArea(a.compIn,
+				12,
+				ant.Placeholder(tr("compose.placeholder")),
+				ant.AriaLabel(tr("compose.input_aria")),
+				ant.OnChange(a.scheduleCompose))
 
-		mgo.Dynamic(func() {
-			if a.compAutoPaused.Get() {
-				ant.Alert(tr("compose.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("compose.live_paused_desc", composeAutoMaxBytes/1024)))
-			}
-		})
+			// 方向按钮：当前生效方向用主色高亮；无方向时 Compose → docker run 为默认主按钮。
+			mgo.Dynamic(func() {
+				active := a.compDir.Get()
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					if active == "to_run" || active == "" {
+						ant.Button(tr("compose.to_run"), ant.Primary(), ant.OnClick(func() { a.runCompose("to_run") }))
+					} else {
+						ant.Button(tr("compose.to_run"), ant.OnClick(func() { a.runCompose("to_run") }))
+					}
+					if active == "from_run" {
+						ant.Button(tr("compose.from_run"), ant.Primary(), ant.OnClick(func() { a.runCompose("from_run") }))
+					} else {
+						ant.Button(tr("compose.from_run"), ant.OnClick(func() { a.runCompose("from_run") }))
+					}
+				})
+			})
 
-		a.errorAlert(a.compErr)
-		a.composeResultCard(t, tr)
-
-		// 方向按钮：当前生效方向用主色高亮；无方向时 Compose → docker run 为默认主按钮。
-		mgo.Dynamic(func() {
-			active := a.compDir.Get()
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				if active == "to_run" || active == "" {
-					ant.Button(tr("compose.to_run"), ant.Primary(), ant.OnClick(func() { a.runCompose("to_run") }))
-				} else {
-					ant.Button(tr("compose.to_run"), ant.OnClick(func() { a.runCompose("to_run") }))
-				}
-				if active == "from_run" {
-					ant.Button(tr("compose.from_run"), ant.Primary(), ant.OnClick(func() { a.runCompose("from_run") }))
-				} else {
-					ant.Button(tr("compose.from_run"), ant.OnClick(func() { a.runCompose("from_run") }))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					if a.lastCompOp == "from_run" {
+						a.compIn.Set(tr("compose.sample_run"))
+						a.runCompose("from_run")
+					} else {
+						a.compIn.Set(tr("compose.sample_compose"))
+						a.runCompose("to_run")
+					}
+				}))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCompose))
+			})
+		}, func() {
+			mgo.Dynamic(func() {
+				if a.compAutoPaused.Get() {
+					ant.Alert(tr("compose.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("compose.live_paused_desc", composeAutoMaxBytes/1024)))
 				}
 			})
-		})
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				if a.lastCompOp == "from_run" {
-					a.compIn.Set(tr("compose.sample_run"))
-					a.runCompose("from_run")
-				} else {
-					a.compIn.Set(tr("compose.sample_compose"))
-					a.runCompose("to_run")
-				}
-			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCompose))
+			a.errorAlert(a.compErr)
+			a.composeResultCard(t, tr)
 		})
 	})
 }

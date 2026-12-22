@@ -8,6 +8,7 @@ import (
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
+	"github.com/lishuangquan1987/tol/internal/registry"
 )
 
 // 结果区超过 24 行时限高内部滚动并提供「展开全部 / 收起」，结果变化后复位。
@@ -115,5 +116,81 @@ func TestTopbarTrimmedSettingsCarryDensityAndVersion(t *testing.T) {
 	}
 	if !strings.Contains(texts, tr("common.cmd_button")) {
 		t.Fatalf("mobile menu should still offer the command palette: %s", texts)
+	}
+}
+
+// 宽窗（≥1100 DIP）输入与结果左右分栏：结果卡在输入框右侧；窄窗回落上下堆叠；
+// 8 个分栏页面在两种宽度与手机视口下都能渲染。
+func TestToolPanesSideBySideWhenWideStackedWhenNarrow(t *testing.T) {
+	a := NewApp("ux-test")
+	a.lang.Set(i18n.ZhHans)
+	a.dark.Set(false)
+	a.suppressHis = true
+	a.selected.Set("json")
+	a.jsonIn.Set(`{"b":2,"a":1}`)
+	a.runJSON("format")
+	tt := mgo.NewTester(a.View, 1440, 1000)
+	defer tt.Close()
+	tr := func(key string, args ...any) string { return i18n.T(i18n.ZhHans, key, args...) }
+	tt.Frame()
+	in, ok := tt.Find(tr("json.aria"))
+	if !ok {
+		t.Fatal("json input not found")
+	}
+	res, ok := tt.Find(tr("common.result_op", tr("json.format")))
+	if !ok {
+		t.Fatalf("result card not found: %s", testerTexts(tt))
+	}
+	if res.X <= in.X+in.W/2 || res.Y > in.Y+in.H {
+		t.Fatalf("wide window should place the result beside the input: input=%v result=%v", in, res)
+	}
+	// 回落到上下堆叠：结果卡回到输入框下方。
+	tt.Resize(1000, 900)
+	tt.Frame()
+	res2, _ := tt.Find(tr("common.result_op", tr("json.format")))
+	if res2.X >= res.X-100 || res2.Y <= in.Y+in.H/2 {
+		t.Fatalf("narrow window should stack the result below the input: input=%v narrow=%v wide=%v", in, res2, res)
+	}
+	// 8 个分栏页在两种宽度与手机视口下都能渲染出标题。
+	for _, size := range [][2]float32{{1440, 1000}, {1000, 900}, {390, 844}} {
+		tt.Resize(size[0], size[1])
+		for _, id := range []string{"json", "escape", "convert", "text", "cert", "compose", "jwt", "regex"} {
+			a.selected.Set(id)
+			tt.Frame()
+			e, _ := registry.Get(id)
+			if !tt.HasText(tr(e.NameKey)) && !tt.HasText(tr(pageTitleKey(id))) {
+				t.Fatalf("page %s should render at %vx%v: %s", id, size[0], size[1], testerTexts(tt))
+			}
+		}
+	}
+	// 手机视口同样是上下堆叠。
+	a.selected.Set("json")
+	tt.Frame()
+	inM, _ := tt.Find(tr("json.aria"))
+	resM, _ := tt.Find(tr("common.result_op", tr("json.format")))
+	if resM.Y <= inM.Y || resM.X > inM.X+inM.W/2 {
+		t.Fatalf("mobile should stack the result below the input: input=%v result=%v", inM, resM)
+	}
+}
+
+// pageTitleKey 返回各分栏页的页面标题 key（与工具名不同时使用）。
+func pageTitleKey(id string) string {
+	switch id {
+	case "json":
+		return "json.title"
+	case "escape":
+		return "escape.title"
+	case "convert":
+		return "convert.title"
+	case "text":
+		return "text.title"
+	case "cert":
+		return "cert.title"
+	case "compose":
+		return "compose.title"
+	case "jwt":
+		return "jwt.title"
+	default:
+		return "regex.title"
 	}
 }

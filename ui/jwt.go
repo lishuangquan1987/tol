@@ -40,139 +40,147 @@ func (a *App) jwtPage() {
 		ant.Title(tr("jwt.title"), ant.H3)
 		ant.Paragraph(tr("jwt.desc"))
 
-		ant.Paragraph(tr("jwt.token_label"), ant.TextStrong())
-		textArea(a.jwtIn,
-			4,
-			ant.Placeholder(tr("jwt.placeholder")),
-			ant.AriaLabel(tr("jwt.aria")),
-			ant.OnChange(a.scheduleJWT))
+		// 宽窗左输入（令牌 / 密钥 / 模式 + 签发与 Payload 表单）、右状态与结果；窄窗 / 手机上下堆叠。
+		// 右栏内容在左栏构建时定义（两栏是兄弟闭包），先左后右构建保证它已被赋值。
+		var resultsAndStatus func()
+		a.toolPanes(t, func() {
 
-		ant.Paragraph(tr("jwt.secret_label"), ant.TextStrong())
-		textArea(a.jwtSecret,
-			3,
-			ant.Placeholder(tr("jwt.secret_placeholder")),
-			ant.AriaLabel(tr("jwt.secret_aria")),
-			ant.OnChange(a.scheduleJWT))
-
-		mgo.Dynamic(func() {
-			if a.jwtAutoPaused.Get() {
-				ant.Alert(tr("jwt.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("jwt.live_paused_desc", jwtAutoMaxBytes/1024)))
-			}
-		})
-
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Paragraph(tr("jwt.verify_alg"), ant.TextStrong())
-			mgo.Dynamic(func() {
-				items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
-				for i, alg := range jwtx.Algs {
-					items = append(items, ant.SelectItem[int]{Label: alg, Value: i})
-				}
-				ant.SelectOf[int](a.jwtVerifyAlg, items, ant.AriaLabel(tr("jwt.verify_alg_aria")), ant.OnChange(a.scheduleJWT))
-			})
-			mgo.Dynamic(func() {
-				if a.jwtMode.Get() == "verify" {
-					ant.Button(tr("jwt.decode"), ant.OnClick(func() { a.runJWT("decode") }))
-					ant.Button(tr("jwt.verify"), ant.Primary(), ant.OnClick(func() { a.runJWT("verify") }))
-				} else {
-					ant.Button(tr("jwt.decode"), ant.Primary(), ant.OnClick(func() { a.runJWT("decode") }))
-					ant.Button(tr("jwt.verify"), ant.OnClick(func() { a.runJWT("verify") }))
-				}
-			})
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				a.jwtIn.Set(tr("jwt.sample"))
-				a.runJWT("decode")
-			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearJWT))
-		})
-
-		a.errorAlert(a.jwtErr)
-		mgo.Dynamic(func() {
-			switch a.jwtStatus.Get() {
-			case "expired":
-				ant.Alert(tr("jwt.status_expired"), ant.AlertType(ant.StatusError))
-			case "valid":
-				ant.Paragraph(tr("jwt.status_valid"), ant.TextStrong())
-			case "unknown":
-				ant.Paragraph(tr("jwt.status_unknown"), ant.TextSecondary())
-			}
-		})
-		// 签名状态紧跟有效期并放在解码卡片之前：验签通过 / 失败 / 未校验必须一眼可见。
-		mgo.Dynamic(func() {
-			state := a.jwtSigState.Get()
-			alg := ""
-			if tok := a.jwtDecoded.Get(); tok != nil {
-				alg = tok.Algorithm
-			}
-			switch state {
-			case "valid":
-				ant.Alert(tr("jwt.sig_valid", alg), ant.AlertType(ant.StatusSuccess))
-			case "invalid":
-				ant.Alert(tr("jwt.sig_invalid", alg), ant.AlertType(ant.StatusError))
-			case "unverified":
-				ant.Paragraph(tr("jwt.sig_unverified"), ant.TextSecondary())
-			}
-		})
-		a.jwtResultCard(t, tr, lang)
-
-		ant.Card(tr("jwt.sign_title"), func() {
-			ant.Paragraph(tr("jwt.sign_desc"))
-			textArea(a.jwtClaims,
+			ant.Paragraph(tr("jwt.token_label"), ant.TextStrong())
+			textArea(a.jwtIn,
 				4,
-				ant.Placeholder(tr("jwt.claims_placeholder")),
-				ant.AriaLabel(tr("jwt.claims_aria")))
+				ant.Placeholder(tr("jwt.placeholder")),
+				ant.AriaLabel(tr("jwt.aria")),
+				ant.OnChange(a.scheduleJWT))
+
+			ant.Paragraph(tr("jwt.secret_label"), ant.TextStrong())
+			textArea(a.jwtSecret,
+				3,
+				ant.Placeholder(tr("jwt.secret_placeholder")),
+				ant.AriaLabel(tr("jwt.secret_aria")),
+				ant.OnChange(a.scheduleJWT))
+
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Paragraph(tr("jwt.verify_alg"), ant.TextStrong())
 				mgo.Dynamic(func() {
 					items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
 					for i, alg := range jwtx.Algs {
 						items = append(items, ant.SelectItem[int]{Label: alg, Value: i})
 					}
-					ant.SelectOf[int](a.jwtAlg, items, ant.AriaLabel(tr("jwt.alg_aria")))
+					ant.SelectOf[int](a.jwtVerifyAlg, items, ant.AriaLabel(tr("jwt.verify_alg_aria")), ant.OnChange(a.scheduleJWT))
 				})
-				ant.Button(tr("jwt.sign"), ant.Primary(), ant.OnClick(a.runJWTSign))
-				ant.Button(tr("jwt.keygen"), ant.OnClick(a.runJWTKeygen))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
+				mgo.Dynamic(func() {
+					if a.jwtMode.Get() == "verify" {
+						ant.Button(tr("jwt.decode"), ant.OnClick(func() { a.runJWT("decode") }))
+						ant.Button(tr("jwt.verify"), ant.Primary(), ant.OnClick(func() { a.runJWT("verify") }))
+					} else {
+						ant.Button(tr("jwt.decode"), ant.Primary(), ant.OnClick(func() { a.runJWT("decode") }))
+						ant.Button(tr("jwt.verify"), ant.OnClick(func() { a.runJWT("verify") }))
+					}
+				})
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.jwtIn.Set(tr("jwt.sample"))
+					a.runJWT("decode")
+				}))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearJWT))
 			})
-			textArea(a.jwtPriv,
-				6,
-				ant.Placeholder(tr("jwt.priv_placeholder")),
-				ant.AriaLabel(tr("jwt.priv_aria")))
-			a.errorAlert(a.jwtSignErr)
-			a.resultCard(tr("jwt.sign_result_title"), a.jwtSignOut)
-			ant.Paragraph(tr("jwt.keygen_note"))
-			a.resultCard(tr("jwt.keygen_result_title"), a.jwtKeyOut)
-		})
 
-		// 表单化编辑 Payload
-		ant.Card(tr("jwt.form_title"), func() {
-			ant.Paragraph(tr("jwt.form_desc"), ant.TextSecondary())
-			row := func(fn func()) {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(fn)
-			}
-			field := func(label string, sig *mgo.Signal[string]) {
-				fieldLabel := label
-				mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(1))).Children(func() {
-					ant.Paragraph(fieldLabel, ant.TextStrong())
-					ant.TextInput(sig, ant.AriaLabel(fieldLabel))
+			resultsAndStatus = func() {
+				mgo.Dynamic(func() {
+					if a.jwtAutoPaused.Get() {
+						ant.Alert(tr("jwt.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("jwt.live_paused_desc", jwtAutoMaxBytes/1024)))
+					}
 				})
+
+				a.errorAlert(a.jwtErr)
+				mgo.Dynamic(func() {
+					switch a.jwtStatus.Get() {
+					case "expired":
+						ant.Alert(tr("jwt.status_expired"), ant.AlertType(ant.StatusError))
+					case "valid":
+						ant.Paragraph(tr("jwt.status_valid"), ant.TextStrong())
+					case "unknown":
+						ant.Paragraph(tr("jwt.status_unknown"), ant.TextSecondary())
+					}
+				})
+				// 签名状态紧跟有效期并放在解码卡片之前：验签通过 / 失败 / 未校验必须一眼可见。
+				mgo.Dynamic(func() {
+					state := a.jwtSigState.Get()
+					alg := ""
+					if tok := a.jwtDecoded.Get(); tok != nil {
+						alg = tok.Algorithm
+					}
+					switch state {
+					case "valid":
+						ant.Alert(tr("jwt.sig_valid", alg), ant.AlertType(ant.StatusSuccess))
+					case "invalid":
+						ant.Alert(tr("jwt.sig_invalid", alg), ant.AlertType(ant.StatusError))
+					case "unverified":
+						ant.Paragraph(tr("jwt.sig_unverified"), ant.TextSecondary())
+					}
+				})
+				a.jwtResultCard(t, tr, lang)
 			}
-			row(func() {
-				field(tr("jwt.f_sub"), a.jwtSub)
-				field(tr("jwt.f_iss"), a.jwtIss)
-				field(tr("jwt.f_aud"), a.jwtAud)
+
+			ant.Card(tr("jwt.sign_title"), func() {
+				ant.Paragraph(tr("jwt.sign_desc"))
+				textArea(a.jwtClaims,
+					4,
+					ant.Placeholder(tr("jwt.claims_placeholder")),
+					ant.AriaLabel(tr("jwt.claims_aria")))
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					mgo.Dynamic(func() {
+						items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
+						for i, alg := range jwtx.Algs {
+							items = append(items, ant.SelectItem[int]{Label: alg, Value: i})
+						}
+						ant.SelectOf[int](a.jwtAlg, items, ant.AriaLabel(tr("jwt.alg_aria")))
+					})
+					ant.Button(tr("jwt.sign"), ant.Primary(), ant.OnClick(a.runJWTSign))
+					ant.Button(tr("jwt.keygen"), ant.OnClick(a.runJWTKeygen))
+					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
+				})
+				textArea(a.jwtPriv,
+					6,
+					ant.Placeholder(tr("jwt.priv_placeholder")),
+					ant.AriaLabel(tr("jwt.priv_aria")))
+				a.errorAlert(a.jwtSignErr)
+				a.resultCard(tr("jwt.sign_result_title"), a.jwtSignOut)
+				ant.Paragraph(tr("jwt.keygen_note"))
+				a.resultCard(tr("jwt.keygen_result_title"), a.jwtKeyOut)
 			})
-			row(func() {
-				field(tr("jwt.f_jti"), a.jwtJti)
-				field(tr("jwt.f_ttl"), a.jwtTTL)
+
+			// 表单化编辑 Payload
+			ant.Card(tr("jwt.form_title"), func() {
+				ant.Paragraph(tr("jwt.form_desc"), ant.TextSecondary())
+				row := func(fn func()) {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(fn)
+				}
+				field := func(label string, sig *mgo.Signal[string]) {
+					fieldLabel := label
+					mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(1))).Children(func() {
+						ant.Paragraph(fieldLabel, ant.TextStrong())
+						ant.TextInput(sig, ant.AriaLabel(fieldLabel))
+					})
+				}
+				row(func() {
+					field(tr("jwt.f_sub"), a.jwtSub)
+					field(tr("jwt.f_iss"), a.jwtIss)
+					field(tr("jwt.f_aud"), a.jwtAud)
+				})
+				row(func() {
+					field(tr("jwt.f_jti"), a.jwtJti)
+					field(tr("jwt.f_ttl"), a.jwtTTL)
+				})
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+					ant.Paragraph(tr("jwt.f_extra"), ant.TextStrong())
+					textArea(a.jwtExtra,
+						2,
+						ant.Placeholder(`{"role":"admin","scope":["read","write"]}`),
+						ant.AriaLabel(tr("jwt.f_extra")))
+				})
+				ant.Button(tr("jwt.form_apply"), ant.OnClick(a.runJWTForm))
 			})
-			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-				ant.Paragraph(tr("jwt.f_extra"), ant.TextStrong())
-				textArea(a.jwtExtra,
-					2,
-					ant.Placeholder(`{"role":"admin","scope":["read","write"]}`),
-					ant.AriaLabel(tr("jwt.f_extra")))
-			})
-			ant.Button(tr("jwt.form_apply"), ant.OnClick(a.runJWTForm))
-		})
+		}, func() { resultsAndStatus() })
 	})
 }
 

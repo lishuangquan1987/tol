@@ -70,102 +70,105 @@ func (a *App) jsonPage() {
 		ant.Title(tr("json.title"), ant.H3)
 		ant.Paragraph(tr("json.desc"))
 
-		textArea(a.jsonIn,
-			inputRows,
-			ant.Placeholder(tr("json.placeholder")),
-			ant.AriaLabel(tr("json.aria")),
-			ant.OnChange(a.scheduleJSON))
-
-		// 模式行：分段选择器承载 3 个常用操作 + 「更多」（生成 / 流式 / 对比 / Schema 收进下拉），
-		// 当前段即当前操作，一眼可见；右侧一颗主操作「运行」——自动执行已覆盖日常刷新，
-		// 它是 > 256 KiB 暂停后唯一的显式执行入口，也让页面的主按钮唯一且明显。
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ant.Segmented(a.jsonMode, []string{tr("json.format"), tr("json.minify"), tr("json.validate"), tr("common.more")},
-				ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonCurrentOp()) }))
-			mgo.Dynamic(func() {
-				if a.jsonMode.Get() != jsonModeMore {
-					return
-				}
-				items := make([]ant.SelectItem[string], 0, len(jsonMoreOps))
-				for _, op := range jsonMoreOps {
-					items = append(items, ant.SelectItem[string]{Label: tr(jsonOpLabelKey(op)), Value: op})
-				}
-				ant.SelectOf(a.jsonMore, items, ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runJSON(a.jsonMore.Peek()) }))
-			})
-			ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runJSON(a.jsonCurrentOp()) }))
-		})
-
-		// 输入选项一行：缩进风格 / 键排序 / 非 ASCII 转义，填充示例靠右。
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			mgo.Dynamic(func() {
-				ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")}, ant.OnChange(a.scheduleJSON))
-				ant.Checkbox(a.jsonSort, tr("json.sort"), ant.OnChange(a.scheduleJSON))
-			})
-			ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"), ant.OnChange(a.scheduleJSON))
-			mgo.Box().Style(s.Grow(1))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				a.jsonIn.Set(sampleJSON)
-				a.runJSON("format")
-			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearJSON))
-		})
-		mgo.Dynamic(func() {
-			if a.jsonAutoPaused.Get() {
-				ant.Alert(tr("json.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("json.live_paused_desc", jsonAutoMaxBytes/1024)))
-			}
-		})
-
-		a.inlineFieldRow(t, func() {
-			ant.TextInput(a.jsonJQ,
-				ant.Placeholder(tr("json.jq_placeholder")),
-				ant.AriaLabel(tr("json.jq_aria")),
-				ant.OnChange(a.scheduleJSONJQ))
-		}, func() {
-			ant.Button(tr("json.jq_run"), ant.OnClick(func() { a.runJSON("jq") }))
-		})
-
-		a.errorAlert(a.jsonErr)
-		a.jsonErrorContext(tr)
-
-		mgo.Dynamic(func() {
-			out := a.jsonOut.Get()
-			// 模式信号一并读取：切换操作但输出恰好相同时，标题仍随操作刷新。
-			_ = a.jsonMode.Get()
-			_ = a.jsonMore.Get()
-			if strings.TrimSpace(out) == "" {
-				return
-			}
-			// 结果卡标题点明当前操作，与模式选择器互相印证。
-			title := tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp)))
-			ant.Card(title, func() {
-				a.codeBlock(a.clip(out))
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.jsonOut.Peek()) }))
-					if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
-						ant.Button(tr("json.use_result"), ant.ButtonText(), ant.OnClick(a.applyJSONResult))
-					}
-				})
-			})
-		})
-
-		// 对比 / Schema 的 B 面板：对应操作在「更多」下拉里（次级），这里只放输入与示例，
-		// 避免同一操作出现两个入口。
-		ant.Card(tr("json.compare_label"), func() {
-			textArea(a.jsonInB,
-				otherRows,
-				ant.Placeholder(tr("json.b_placeholder")),
-				ant.AriaLabel(tr("json.b_aria")),
+		// 宽窗左输入右结果；窄窗 / 手机上下堆叠。
+		a.toolPanes(t, func() {
+			textArea(a.jsonIn,
+				inputRows,
+				ant.Placeholder(tr("json.placeholder")),
+				ant.AriaLabel(tr("json.aria")),
 				ant.OnChange(a.scheduleJSON))
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("json.schema_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonInB.Set(sampleSchema) }))
+
+			// 模式行：分段选择器承载 3 个常用操作 + 「更多」（生成 / 流式 / 对比 / Schema 收进下拉），
+			// 当前段即当前操作，一眼可见；右侧一颗主操作「运行」——自动执行已覆盖日常刷新，
+			// 它是 > 256 KiB 暂停后唯一的显式执行入口，也让页面的主按钮唯一且明显。
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				ant.Segmented(a.jsonMode, []string{tr("json.format"), tr("json.minify"), tr("json.validate"), tr("common.more")},
+					ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonCurrentOp()) }))
+				mgo.Dynamic(func() {
+					if a.jsonMode.Get() != jsonModeMore {
+						return
+					}
+					items := make([]ant.SelectItem[string], 0, len(jsonMoreOps))
+					for _, op := range jsonMoreOps {
+						items = append(items, ant.SelectItem[string]{Label: tr(jsonOpLabelKey(op)), Value: op})
+					}
+					ant.SelectOf(a.jsonMore, items, ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runJSON(a.jsonMore.Peek()) }))
+				})
+				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runJSON(a.jsonCurrentOp()) }))
+			})
+
+			// 输入选项一行：缩进风格 / 键排序 / 非 ASCII 转义，填充示例靠右。
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				mgo.Dynamic(func() {
+					ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")}, ant.OnChange(a.scheduleJSON))
+					ant.Checkbox(a.jsonSort, tr("json.sort"), ant.OnChange(a.scheduleJSON))
+				})
+				ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"), ant.OnChange(a.scheduleJSON))
+				mgo.Box().Style(s.Grow(1))
 				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
 					a.jsonIn.Set(sampleJSON)
-					a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
-					a.runJSON("struct_diff")
+					a.runJSON("format")
 				}))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearJSON))
 			})
+
+			a.inlineFieldRow(t, func() {
+				ant.TextInput(a.jsonJQ,
+					ant.Placeholder(tr("json.jq_placeholder")),
+					ant.AriaLabel(tr("json.jq_aria")),
+					ant.OnChange(a.scheduleJSONJQ))
+			}, func() {
+				ant.Button(tr("json.jq_run"), ant.OnClick(func() { a.runJSON("jq") }))
+			})
+
+			// 对比 / Schema 的 B 面板：对应操作在「更多」下拉里（次级），这里只放输入与示例，
+			// 避免同一操作出现两个入口。
+			ant.Card(tr("json.compare_label"), func() {
+				textArea(a.jsonInB,
+					otherRows,
+					ant.Placeholder(tr("json.b_placeholder")),
+					ant.AriaLabel(tr("json.b_aria")),
+					ant.OnChange(a.scheduleJSON))
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Button(tr("json.schema_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonInB.Set(sampleSchema) }))
+					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+						a.jsonIn.Set(sampleJSON)
+						a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
+						a.runJSON("struct_diff")
+					}))
+				})
+			})
+		}, func() {
+			mgo.Dynamic(func() {
+				if a.jsonAutoPaused.Get() {
+					ant.Alert(tr("json.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("json.live_paused_desc", jsonAutoMaxBytes/1024)))
+				}
+			})
+			a.errorAlert(a.jsonErr)
+			a.jsonErrorContext(tr)
+
+			mgo.Dynamic(func() {
+				out := a.jsonOut.Get()
+				// 模式信号一并读取：切换操作但输出恰好相同时，标题仍随操作刷新。
+				_ = a.jsonMode.Get()
+				_ = a.jsonMore.Get()
+				if strings.TrimSpace(out) == "" {
+					return
+				}
+				// 结果卡标题点明当前操作，与模式选择器互相印证。
+				title := tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp)))
+				ant.Card(title, func() {
+					a.codeBlock(a.clip(out))
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.jsonOut.Peek()) }))
+						if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
+							ant.Button(tr("json.use_result"), ant.ButtonText(), ant.OnClick(a.applyJSONResult))
+						}
+					})
+				})
+			})
+			ant.Paragraph(tr("json.stream_note"), ant.TextSecondary())
 		})
-		ant.Paragraph(tr("json.stream_note"), ant.TextSecondary())
 	})
 }
 

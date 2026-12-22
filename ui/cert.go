@@ -28,28 +28,32 @@ func (a *App) certPage() {
 		ant.Title(tr("cert.title"), ant.H3)
 		ant.Paragraph(tr("cert.desc"))
 
-		textArea(a.certIn,
-			9,
-			ant.Placeholder(tr("cert.placeholder")),
-			ant.AriaLabel(tr("cert.aria")),
-			ant.OnChange(a.scheduleCert))
+		// 宽窗左输入右结果；窄窗 / 手机上下堆叠。
+		a.toolPanes(t, func() {
+			textArea(a.certIn,
+				9,
+				ant.Placeholder(tr("cert.placeholder")),
+				ant.AriaLabel(tr("cert.aria")),
+				ant.OnChange(a.scheduleCert))
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("cert.parse"), ant.Primary(), ant.OnClick(func() { a.runCert(true) }))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				a.certIn.Set(certx.Sample())
-				a.runCert(true)
-			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCert))
-		})
-		mgo.Dynamic(func() {
-			if a.certAutoPaused.Get() {
-				ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
-			}
-		})
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("cert.parse"), ant.Primary(), ant.OnClick(func() { a.runCert(true) }))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.certIn.Set(certx.Sample())
+					a.runCert(true)
+				}))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCert))
+			})
+		}, func() {
+			mgo.Dynamic(func() {
+				if a.certAutoPaused.Get() {
+					ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
+				}
+			})
 
-		a.errorAlert(a.certErr)
-		a.certResultCard(t, tr)
+			a.errorAlert(a.certErr)
+			a.certResultCard(t, tr)
+		})
 	})
 }
 

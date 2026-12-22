@@ -52,72 +52,76 @@ func (a *App) escapePage() {
 		ant.Paragraph(tr("escape.desc"))
 		ant.Paragraph(tr("escape.gbk_hint"), ant.TextSecondary())
 
-		textArea(a.escIn,
-			8,
-			ant.Placeholder(tr("escape.placeholder")),
-			ant.AriaLabel(tr("escape.aria")),
-			ant.OnChange(a.scheduleEscape))
+		// 宽窗左输入右结果；窄窗 / 手机上下堆叠。
+		a.toolPanes(t, func() {
+			textArea(a.escIn,
+				8,
+				ant.Placeholder(tr("escape.placeholder")),
+				ant.AriaLabel(tr("escape.aria")),
+				ant.OnChange(a.scheduleEscape))
 
-		// 模式行：桌面端 3 个常用操作分段 + 「更多」下拉，手机端单个下拉列出全部文字操作；
-		// 右侧一颗主操作「运行」是 > 256 KiB 暂停后的显式执行入口，当前段即当前操作。
-		modePicker := func() {
-			if a.isMobile() {
-				ant.SelectOf(a.escOpAll, escapeSelectItems(tr, escapeTextOps), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escOpAll.Peek()) })).
-					Style(s.Width(s.Fill))
-				return
-			}
-			ant.Segmented(a.escMode, []string{tr("escape.unescape"), tr("escape.b64_enc"), tr("escape.b64_dec"), tr("common.more")},
-				ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escModeOp()) }))
-			mgo.Dynamic(func() {
-				if a.escMode.Get() != escModeMore {
+			// 模式行：桌面端 3 个常用操作分段 + 「更多」下拉，手机端单个下拉列出全部文字操作；
+			// 右侧一颗主操作「运行」是 > 256 KiB 暂停后的显式执行入口，当前段即当前操作。
+			modePicker := func() {
+				if a.isMobile() {
+					ant.SelectOf(a.escOpAll, escapeSelectItems(tr, escapeTextOps), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escOpAll.Peek()) })).
+						Style(s.Width(s.Fill))
 					return
 				}
-				ant.SelectOf(a.escMore, escapeSelectItems(tr, escMoreOps), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runEscape(a.escMore.Peek()) }))
-			})
-		}
-		runButton := func() {
-			ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runEscape(a.escCurrentOp()) }))
-		}
-		if a.isMobile() {
-			a.inlineFieldRow(t, modePicker, runButton)
-		} else {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				modePicker()
-				runButton()
-			})
-		}
-
-		// 选项行：URL / Base64 口径；右侧是文件型操作「图片转 Data URI」与示例 / 清空。
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Checkbox(a.escURLComp, tr("escape.url_comp"), ant.OnChange(a.scheduleEscape))
-			ant.Checkbox(a.escB64URL, tr("escape.b64_url"), ant.OnChange(a.scheduleEscape))
-			mgo.Box().Style(s.Grow(1))
-			ant.Button(tr("escape.image_uri"), ant.ButtonText(), ant.OnClick(a.pickImageDataURI))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				a.escAutoGen++
-				a.escIn.Set(sampleEscaped)
-				a.lastEscOp = ""
-				a.refreshEscapeSmartNow()
-				a.runEscape("unescape")
-			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearEscape))
-		})
-
-		mgo.Dynamic(func() {
-			if a.escAutoPaused.Get() {
-				ant.Alert(tr("escape.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("escape.live_paused_desc", escapeAutoMaxBytes/1024)))
+				ant.Segmented(a.escMode, []string{tr("escape.unescape"), tr("escape.b64_enc"), tr("escape.b64_dec"), tr("common.more")},
+					ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escModeOp()) }))
+				mgo.Dynamic(func() {
+					if a.escMode.Get() != escModeMore {
+						return
+					}
+					ant.SelectOf(a.escMore, escapeSelectItems(tr, escMoreOps), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runEscape(a.escMore.Peek()) }))
+				})
 			}
-		})
-		a.escapeSmartCard(t, tr)
-		a.errorAlert(a.escErr)
-		mgo.Dynamic(func() {
-			// 结果卡标题点明当前操作；图片 Data URI 等文件型结果没有对应操作，只显示「结果」。
-			_ = a.escRev.Get()
-			title := tr("escape.result")
-			if op := a.lastEscOp; slices.Contains(escapeTextOps, op) {
-				title = tr("common.result_op", tr(escapeOpLabelKey(op)))
+			runButton := func() {
+				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runEscape(a.escCurrentOp()) }))
 			}
-			a.resultCard(title, a.escOut)
+			if a.isMobile() {
+				a.inlineFieldRow(t, modePicker, runButton)
+			} else {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					modePicker()
+					runButton()
+				})
+			}
+
+			// 选项行：URL / Base64 口径；右侧是文件型操作「图片转 Data URI」与示例 / 清空。
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Checkbox(a.escURLComp, tr("escape.url_comp"), ant.OnChange(a.scheduleEscape))
+				ant.Checkbox(a.escB64URL, tr("escape.b64_url"), ant.OnChange(a.scheduleEscape))
+				mgo.Box().Style(s.Grow(1))
+				ant.Button(tr("escape.image_uri"), ant.ButtonText(), ant.OnClick(a.pickImageDataURI))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.escAutoGen++
+					a.escIn.Set(sampleEscaped)
+					a.lastEscOp = ""
+					a.refreshEscapeSmartNow()
+					a.runEscape("unescape")
+				}))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearEscape))
+			})
+		}, func() {
+
+			mgo.Dynamic(func() {
+				if a.escAutoPaused.Get() {
+					ant.Alert(tr("escape.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("escape.live_paused_desc", escapeAutoMaxBytes/1024)))
+				}
+			})
+			a.escapeSmartCard(t, tr)
+			a.errorAlert(a.escErr)
+			mgo.Dynamic(func() {
+				// 结果卡标题点明当前操作；图片 Data URI 等文件型结果没有对应操作，只显示「结果」。
+				_ = a.escRev.Get()
+				title := tr("escape.result")
+				if op := a.lastEscOp; slices.Contains(escapeTextOps, op) {
+					title = tr("common.result_op", tr(escapeOpLabelKey(op)))
+				}
+				a.resultCard(title, a.escOut)
+			})
 		})
 
 	})

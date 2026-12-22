@@ -67,46 +67,49 @@ func (a *App) convertPage() {
 		ant.Paragraph(tr("convert.desc"))
 		ant.Paragraph(tr("convert.sql_dialect_hint"), ant.TextSecondary())
 
-		textArea(a.convIn,
-			9,
-			ant.Placeholder(tr("convert.placeholder")),
-			ant.AriaLabel(tr("convert.aria")),
-			ant.OnChange(a.scheduleConvert))
+		// 宽窗左输入 + 方向、右结果；窄窗 / 手机上下堆叠。
+		a.toolPanes(t, func() {
+			textArea(a.convIn,
+				9,
+				ant.Placeholder(tr("convert.placeholder")),
+				ant.AriaLabel(tr("convert.aria")),
+				ant.OnChange(a.scheduleConvert))
 
-		mgo.Dynamic(func() {
-			if a.convAutoPaused.Get() {
-				ant.Alert(tr("convert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("convert.live_paused_desc", convertAutoMaxBytes/1024)))
-			}
-		})
-		a.errorAlert(a.convErr)
-		a.convertResultCard(t, tr)
-
-		for _, group := range convertGroups {
-			group := group
-			mgo.Dynamic(func() {
-				active := a.convOp.Get()
-				ant.Paragraph(tr(group.TitleKey), ant.TextStrong())
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					for _, act := range group.Ops {
-						act := act
-						primary := active == act.Op || (active == "" && act.Op == "to_yaml")
-						if primary {
-							ant.Button(tr(act.LabelKey), ant.Primary(), ant.OnClick(func() { a.runConvert(act.Op) }))
-						} else {
-							ant.Button(tr(act.LabelKey), ant.OnClick(func() { a.runConvert(act.Op) }))
+			for _, group := range convertGroups {
+				group := group
+				mgo.Dynamic(func() {
+					active := a.convOp.Get()
+					ant.Paragraph(tr(group.TitleKey), ant.TextStrong())
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						for _, act := range group.Ops {
+							act := act
+							primary := active == act.Op || (active == "" && act.Op == "to_yaml")
+							if primary {
+								ant.Button(tr(act.LabelKey), ant.Primary(), ant.OnClick(func() { a.runConvert(act.Op) }))
+							} else {
+								ant.Button(tr(act.LabelKey), ant.OnClick(func() { a.runConvert(act.Op) }))
+							}
 						}
-					}
+					})
 				})
-			})
-		}
+			}
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				a.convAutoGen++
-				a.convIn.Set(tr("convert.sample"))
-				a.runConvert("to_yaml")
-			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearConvert))
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.convAutoGen++
+					a.convIn.Set(tr("convert.sample"))
+					a.runConvert("to_yaml")
+				}))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearConvert))
+			})
+		}, func() {
+			mgo.Dynamic(func() {
+				if a.convAutoPaused.Get() {
+					ant.Alert(tr("convert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("convert.live_paused_desc", convertAutoMaxBytes/1024)))
+				}
+			})
+			a.errorAlert(a.convErr)
+			a.convertResultCard(t, tr)
 		})
 	})
 }

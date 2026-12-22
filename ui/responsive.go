@@ -16,6 +16,38 @@ import (
 // 改为顶部栏 + 整屏导航，并收紧页面内边距，保证手机浏览器可用。
 const mobileBreakpoint float32 = 900
 
+// paneBreakpoint 是「输入 / 结果左右分栏」的最小窗口宽度（DIP）：达到它的桌面窗口把
+// 单输入单结果页分成左输入、右结果两栏（对标 DevToys / CyberChef / 在线格式化站），
+// 低于它回落上下堆叠。手机单栏始终堆叠。
+const paneBreakpoint float32 = 1100
+
+// toolPanes 把页面主体分成「输入与控制」和「结果」两栏：宽窗左右并排，窄窗 / 手机
+// 先左后右上下堆叠。标题与简介由页面在调用前满宽渲染；跨过断点才重建，拖动窗口
+// 不反复销毁页面。
+func (a *App) toolPanes(t *mgo.Theme, left, right func()) {
+	if a.isMobile() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
+			left()
+			right()
+		})
+		return
+	}
+	width := mgo.Current().Size()
+	mgo.DynamicOn(func() bool { return width.Get().Width >= paneBreakpoint }, func(wide bool) {
+		if wide {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Align(s.Start)).Children(func() {
+				mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(3))).Children(left)
+				mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(3))).Children(right)
+			})
+			return
+		}
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
+			left()
+			right()
+		})
+	})
+}
+
 // isMobile 报告当前是否使用移动端单栏布局。
 func (a *App) isMobile() bool { return a.mobileNow }
 

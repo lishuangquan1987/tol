@@ -75,128 +75,136 @@ func (a *App) textPage() {
 		ant.Title(tr("text.title"), ant.H3)
 		ant.Paragraph(tr("text.desc"))
 
-		textArea(a.textIn,
-			8,
-			ant.Placeholder(tr("text.placeholder")),
-			ant.AriaLabel(tr("text.aria")),
-			ant.OnChange(a.scheduleText))
+		// 宽窗左输入 + 操作 / 查找替换、右统计 + 结果；窄窗 / 手机上下堆叠。
+		// 右栏内容在左栏构建时定义（两栏是兄弟闭包），先左后右构建保证它已被赋值。
+		var statsAndResult func()
+		a.toolPanes(t, func() {
+			textArea(a.textIn,
+				8,
+				ant.Placeholder(tr("text.placeholder")),
+				ant.AriaLabel(tr("text.aria")),
+				ant.OnChange(a.scheduleText))
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillTextSample))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearText))
-		})
-		mgo.Dynamic(func() {
-			if a.textAutoPaused.Get() {
-				ant.Alert(tr("text.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("text.live_paused_desc", textAutoMaxBytes/1024)))
-			}
-		})
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillTextSample))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearText))
+			})
 
-		// 实时文本统计：字符 / 不含空白 / 字节 / 行 / 非空行 / 单词 / 汉字 / 预计阅读时间。
-		mgo.Dynamic(func() {
-			v := a.textIn.Get()
-			if v == "" {
-				return
-			}
-			st := textx.StatsOf(v)
-			ant.Card(tr("text.stats_title"), func() {
-				metrics := []struct {
-					LabelKey string
-					Value    int
-					Suffix   string
-				}{
-					{"text.stat_chars", st.Runes, ""},
-					{"text.stat_no_space", st.RunesNoSpace, ""},
-					{"text.stat_bytes", st.Bytes, ""},
-					{"text.stat_lines", st.Lines, ""},
-					{"text.stat_nonempty", st.NonEmptyLines, ""},
-					{"text.stat_words", st.Words, ""},
-					{"text.stat_cjk", st.CJK, ""},
-					{"text.stat_reading", st.ReadingSeconds, tr("text.stat_read_unit")},
-				}
-				cols := 4
-				if a.isMobile() {
-					cols = 2
-				}
-				for start := 0; start < len(metrics); start += cols {
-					end := start + cols
-					if end > len(metrics) {
-						end = len(metrics)
+			statsAndResult = func() {
+				mgo.Dynamic(func() {
+					if a.textAutoPaused.Get() {
+						ant.Alert(tr("text.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("text.live_paused_desc", textAutoMaxBytes/1024)))
 					}
-					chunk := metrics[start:end]
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Stretch)).Children(func() {
-						for _, m := range chunk {
-							m := m
-							mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(t.Space(3)), s.Background(t.SurfacePressed), s.Radius(t.Space(1.2)), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
-								value := strconv.Itoa(m.Value)
-								ant.Statistic(tr(m.LabelKey), 0,
-									ant.StatisticFormatter(func(float64) string { return value }),
-									ant.StatisticSuffix(m.Suffix))
+				})
+
+				// 实时文本统计：字符 / 不含空白 / 字节 / 行 / 非空行 / 单词 / 汉字 / 预计阅读时间。
+				mgo.Dynamic(func() {
+					v := a.textIn.Get()
+					if v == "" {
+						return
+					}
+					st := textx.StatsOf(v)
+					ant.Card(tr("text.stats_title"), func() {
+						metrics := []struct {
+							LabelKey string
+							Value    int
+							Suffix   string
+						}{
+							{"text.stat_chars", st.Runes, ""},
+							{"text.stat_no_space", st.RunesNoSpace, ""},
+							{"text.stat_bytes", st.Bytes, ""},
+							{"text.stat_lines", st.Lines, ""},
+							{"text.stat_nonempty", st.NonEmptyLines, ""},
+							{"text.stat_words", st.Words, ""},
+							{"text.stat_cjk", st.CJK, ""},
+							{"text.stat_reading", st.ReadingSeconds, tr("text.stat_read_unit")},
+						}
+						cols := 4
+						if a.isMobile() {
+							cols = 2
+						}
+						for start := 0; start < len(metrics); start += cols {
+							end := start + cols
+							if end > len(metrics) {
+								end = len(metrics)
+							}
+							chunk := metrics[start:end]
+							mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Stretch)).Children(func() {
+								for _, m := range chunk {
+									m := m
+									mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(t.Space(3)), s.Background(t.SurfacePressed), s.Radius(t.Space(1.2)), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
+										value := strconv.Itoa(m.Value)
+										ant.Statistic(tr(m.LabelKey), 0,
+											ant.StatisticFormatter(func(float64) string { return value }),
+											ant.StatisticSuffix(m.Suffix))
+									})
+								}
 							})
 						}
 					})
-				}
-			})
-		})
-
-		// 结果卡紧跟统计并位于操作卡片之前：点击任一行操作后不用滚到页面底部找结果。
-		mgo.Dynamic(func() {
-			out := a.textOut.Get()
-			if strings.TrimSpace(out) == "" {
-				return
-			}
-			ant.Card(tr("text.result_title"), func() {
-				a.codeBlock(a.clip(out))
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.textOut.Peek()) }))
-					ant.Button(tr("text.apply_input"), ant.ButtonText(), ant.OnClick(a.applyTextResult))
 				})
-			})
-		})
 
-		for _, group := range textActionGroups {
-			group := group
-			ant.Card(tr(group.TitleKey), func() {
+				// 结果卡紧跟统计并位于操作卡片之前：点击任一行操作后不用滚到页面底部找结果。
 				mgo.Dynamic(func() {
-					active := a.textOp.Get()
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						for _, act := range group.Ops {
-							act := act
-							if active == act.Op {
-								ant.Button(tr(act.LabelKey), ant.Primary(), ant.OnClick(func() { a.applyText(act.Op) }))
-							} else {
-								ant.Button(tr(act.LabelKey), ant.OnClick(func() { a.applyText(act.Op) }))
-							}
-						}
+					out := a.textOut.Get()
+					if strings.TrimSpace(out) == "" {
+						return
+					}
+					ant.Card(tr("text.result_title"), func() {
+						a.codeBlock(a.clip(out))
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.textOut.Peek()) }))
+							ant.Button(tr("text.apply_input"), ant.ButtonText(), ant.OnClick(a.applyTextResult))
+						})
 					})
 				})
-			})
-		}
+			}
 
-		ant.Card(tr("text.replace_title"), func() {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
-				field := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
-					mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
-						ant.Paragraph(tr(labelKey), ant.TextStrong())
-						ant.TextInput(sig,
-							ant.Placeholder(tr(phKey)),
-							ant.AriaLabel(tr(ariaKey)),
-							ant.OnChange(a.scheduleText))
-					})
-				}
-				field("text.find", "text.find_ph", "text.find_aria", a.textFind)
-				field("text.repl", "text.repl_ph", "text.repl_aria", a.textRepl)
-				mgo.Column().Style(s.Gap(t.Space(1))).Children(func() {
-					ant.Checkbox(a.textIgnoreCase, tr("text.ignore_case"), ant.OnChange(a.scheduleText))
+			for _, group := range textActionGroups {
+				group := group
+				ant.Card(tr(group.TitleKey), func() {
 					mgo.Dynamic(func() {
-						if a.textOp.Get() == "replace" {
-							ant.Button(tr("text.replace_btn"), ant.Primary(), ant.OnClick(a.applyReplace))
-						} else {
-							ant.Button(tr("text.replace_btn"), ant.OnClick(a.applyReplace))
-						}
+						active := a.textOp.Get()
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							for _, act := range group.Ops {
+								act := act
+								if active == act.Op {
+									ant.Button(tr(act.LabelKey), ant.Primary(), ant.OnClick(func() { a.applyText(act.Op) }))
+								} else {
+									ant.Button(tr(act.LabelKey), ant.OnClick(func() { a.applyText(act.Op) }))
+								}
+							}
+						})
+					})
+				})
+			}
+
+			ant.Card(tr("text.replace_title"), func() {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
+					field := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
+						mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
+							ant.Paragraph(tr(labelKey), ant.TextStrong())
+							ant.TextInput(sig,
+								ant.Placeholder(tr(phKey)),
+								ant.AriaLabel(tr(ariaKey)),
+								ant.OnChange(a.scheduleText))
+						})
+					}
+					field("text.find", "text.find_ph", "text.find_aria", a.textFind)
+					field("text.repl", "text.repl_ph", "text.repl_aria", a.textRepl)
+					mgo.Column().Style(s.Gap(t.Space(1))).Children(func() {
+						ant.Checkbox(a.textIgnoreCase, tr("text.ignore_case"), ant.OnChange(a.scheduleText))
+						mgo.Dynamic(func() {
+							if a.textOp.Get() == "replace" {
+								ant.Button(tr("text.replace_btn"), ant.Primary(), ant.OnClick(a.applyReplace))
+							} else {
+								ant.Button(tr("text.replace_btn"), ant.OnClick(a.applyReplace))
+							}
+						})
 					})
 				})
 			})
-		})
+		}, func() { statsAndResult() })
 	})
 }
 

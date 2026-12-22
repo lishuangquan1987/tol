@@ -1798,3 +1798,17 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - `ui/split_pages_test.go`：首页只显示 5 个分组标题、旧分组 key 已删；10 个页面（7 个新页 + 哈希 / 时间 / URL）都能渲染；哈希页不再含「生成密码 / 本地反查 / 长度」，密码页与反查页各自渲染；转义页不再含参数表、参数表页渲染；时间页不再含 cron；`Detect` 对 CIDR / Cron 指向新页；`openWith` 对 cidr / cron / snowflake / urlparams / md5crack / password 路由正确；7 个新页支持主操作；`idgen` UUID v4 生成格式正确且 ID 页按新类型出结果。
 - `internal/tools/detect/split_test.go`：CIDR（v4 / v6 / 32 位掩码）、Cron（5 段 / 6 段 / @宏）识别，时间戳 / URL / 普通文本 / 越界掩码不误判。
 - 全量 `gofmt -l .`、`go vet ./...`、`go test ./...`、`mygo vet .`、交叉编译通过（见 §4.58 末尾的统一记录）。
+
+## 4.58 做减法第二轮：≥1100 DIP 输入 / 结果左右分栏（2026-12-22）
+
+### 4.58.1 `toolPanes` 助手（`ui/responsive.go`）
+
+- `paneBreakpoint = 1100` DIP。`a.toolPanes(t, left, right)`：手机单栏始终先左后右堆叠；桌面用 `mgo.DynamicOn` 监听窗口宽度，≥1100 时 `Row` + 两列 `Grow(1) / MinWidth(0)` 左右并排，低于它 `Column` 先左后右；跨过断点才重建，拖动窗口不反复销毁页面。标题与简介由页面在调用前满宽渲染。
+- 8 个「单输入 + 单结果」页接入：JSON / 转义 / 格式转换 / 证书 / Compose 左 = 输入框 + 模式 / 方向行 + 选项 + 附属输入（jq、对比 B 面板），右 = 暂停提示 + 错误 + 结果卡；文本处理左 = 输入 + 行操作 / 查找替换，右 = 统计小卡 + 结果；JWT 左 = 令牌 / 密钥 / 模式 + 签发与 Payload 表单，右 = 状态 + 结果卡；正则左 = 模式 / 标志 / 测试文本 / 替换 / 常用预设，右 = 匹配反馈 + 代码生成卡。右栏内容受 §4.56.1 的 24 行限高约束，不会被长结果撑长。
+- 文本处理与 JWT 的右栏闭包在左栏构建时赋值给外层 `var`（两栏是兄弟闭包），先左后右构建保证已赋值。
+
+### 4.58.2 验证
+
+- `TestToolPanesSideBySideWhenWideStackedWhenNarrow`：1440×1000 下 JSON 结果卡在输入框右侧且顶部对齐；`Resize(1000, 900)` 后结果卡回到输入框下方；8 个分栏页在 1440×1000 / 1000×900 / 390×844 三种视口都能渲染标题；390×844 下结果在输入框下方且不并排。
+- **本轮统一验证记录（§4.56–§4.58 三个提交）**：`gofmt -l .` 为空、`git diff --check` 无告警；`go vet ./...`、`mygo vet .`、`go test -count=1 ./...` 全绿（`ui` 约 65–75 s；`TestImageAutoMetaValidationPauseAndHistory` 在并行重负载下出现过一次与本次改动无关的已知时序抖动，单独重跑 3 次与独占全量均通过，与 §4.54 记录一致）；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过。源码级验证：未启动真实窗口截图，分栏 / 折叠 / 滚动行为均由 `mgo.Tester` 在三种视口验证。
+- **后续未做**：转换 / 文本等页剩余的多方向按钮组（已高亮当前方向）收进「更多」；结果区虚拟化；分栏比例拖拽；哈希 / 时间等页的「结果区滚动」同样适用但卡片样式未单独调。
