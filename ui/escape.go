@@ -52,8 +52,8 @@ func (a *App) escapePage() {
 		ant.Paragraph(tr("escape.gbk_hint"), ant.TextSecondary())
 
 		textArea(a.escIn,
+			8,
 			ant.Placeholder(tr("escape.placeholder")),
-			ant.TextAreaRows(8),
 			ant.AriaLabel(tr("escape.aria")),
 			ant.OnChange(a.scheduleEscape))
 

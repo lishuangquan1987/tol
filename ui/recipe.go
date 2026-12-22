@@ -106,8 +106,8 @@ func (a *App) recipePage() {
 		ant.Paragraph(tr("recipe.desc"))
 
 		textArea(a.recipeIn,
+			5,
 			ant.Placeholder(tr("recipe.placeholder")),
-			ant.TextAreaRows(5),
 			ant.AriaLabel(tr("recipe.input_aria")),
 			ant.OnChange(a.scheduleRecipe))
 
@@ -167,8 +167,8 @@ func (a *App) recipePage() {
 		ant.Card(tr("recipe.share_title"), func() {
 			ant.Paragraph(tr("recipe.share_desc"), ant.TextSecondary())
 			textArea(a.recipeShare,
+				2,
 				ant.Placeholder(tr("recipe.share_placeholder")),
-				ant.TextAreaRows(2),
 				ant.AriaLabel(tr("recipe.share_aria")))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("recipe.export"), ant.OnClick(func() {

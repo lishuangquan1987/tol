@@ -59,8 +59,8 @@ func (a *App) cryptoPage() {
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr("crypto.hmac_msg"), ant.TextStrong())
 				textArea(a.cryptoHmacMsg,
+					4,
 					ant.Placeholder(tr("crypto.hmac_msg_ph")),
-					ant.TextAreaRows(4),
 					ant.AriaLabel(tr("crypto.hmac_msg_aria")),
 					ant.OnChange(a.scheduleHMAC))
 			})
@@ -102,8 +102,8 @@ func (a *App) cryptoPage() {
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr("crypto.aes_input"), ant.TextStrong())
 				textArea(a.cryptoAesIn,
+					5,
 					ant.Placeholder(tr("crypto.aes_input_ph")),
-					ant.TextAreaRows(5),
 					ant.AriaLabel(tr("crypto.aes_input_aria")),
 					ant.OnChange(a.scheduleAES))
 			})

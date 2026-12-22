@@ -32,8 +32,8 @@ func (a *App) hashPage() {
 		ant.Paragraph(tr("hash.desc"))
 
 		textArea(a.hashIn,
+			6,
 			ant.Placeholder(tr("hash.placeholder")),
-			ant.TextAreaRows(6),
 			ant.AriaLabel(tr("hash.aria")),
 			ant.OnChange(a.scheduleHash))
 
@@ -90,8 +90,8 @@ func (a *App) hashPage() {
 		ant.Card(tr("hash.crack_title"), func() {
 			ant.Paragraph(tr("hash.crack_desc"), ant.TextSecondary())
 			textArea(a.crackIn,
+				2,
 				ant.Placeholder(tr("hash.crack_ph")),
-				ant.TextAreaRows(2),
 				ant.AriaLabel(tr("hash.crack_aria")),
 				ant.OnChange(a.onCrackInputChanged))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Wrap(true), s.Align(s.Center)).Children(func() {

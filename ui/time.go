@@ -40,8 +40,8 @@ func (a *App) timePage() {
 		ant.Paragraph(tr("time.desc"))
 
 		textArea(a.timeIn,
+			6,
 			ant.Placeholder(tr("time.placeholder")),
-			ant.TextAreaRows(6),
 			ant.AriaLabel(tr("time.aria")),
 			ant.OnChange(a.scheduleTime))
 

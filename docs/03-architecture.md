@@ -99,7 +99,7 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 参考数据：mygo-antdesign Gallery 的 wasm 以 gzip 分发、浏览器端解压，首次下载约 5.3 MB。TOL 的工具页面比 Gallery 轻；**已解除 6 MiB 硬性上限**，构建仍打印 wasm gzip 体积，新增重依赖时评估首屏下载与解压耗时（加载页提供下载进度）。
 
-**Web 响应式（手机适配）**：断点 `ui/responsive.go` 的 `mobileBreakpoint = 900`（CSS 像素 / DIP）。`App.root()` 用 `mgo.DynamicOn` 监听 `Context.Size()` 宽度，跨过断点才重建外壳（拖动窗口不反复销毁页面）；首帧宽度未就绪时用 `internal/platform.ViewportWidth()`（Web 读 `window.innerWidth`，桌面返回 0）推算初始布局，避免闪一下桌面版。`shell()` 渲染桌面双栏（左侧固定侧栏 + 右侧顶栏与内容）或移动单栏（顶部栏 + 可滚动内容）；`sidebar()` / `topbar()` 同时服务两种形态：移动端侧栏即整屏菜单（头部关闭按钮 + 全部工具入口 + 命令面板 / 密度切换），选中工具后自动收起；桌面端侧栏导航区独立滚动，工具增多后底部条目不会被裁掉。`navigate()` 统一处理切页并重置内容滚动位置；`responsive.go` 的 `textArea()` 在 `ant.TextArea` 外层补 `s.Align(s.Stretch)` 让内层文本域撑满容器高度，避免点击多行输入框下方空白处不聚焦。各页面用 `pageColumn()` 收紧内边距，输入框 + 按钮行用 `inlineFieldRow()` 在窄屏上下堆叠，文本对比左右输入区在窄屏纵向排列，命名风格下拉在窄屏改用 Select。
+**Web 响应式（手机适配）**：断点 `ui/responsive.go` 的 `mobileBreakpoint = 900`（CSS 像素 / DIP）。`App.root()` 用 `mgo.DynamicOn` 监听 `Context.Size()` 宽度，跨过断点才重建外壳（拖动窗口不反复销毁页面）；首帧宽度未就绪时用 `internal/platform.ViewportWidth()`（Web 读 `window.innerWidth`，桌面返回 0）推算初始布局，避免闪一下桌面版。`shell()` 渲染桌面双栏（左侧固定侧栏 + 右侧顶栏与内容）或移动单栏（顶部栏 + 可滚动内容）；`sidebar()` / `topbar()` 同时服务两种形态：移动端侧栏即整屏菜单（头部关闭按钮 + 全部工具入口 + 命令面板 / 密度切换），选中工具后自动收起；桌面端侧栏导航区独立滚动，工具增多后底部条目不会被裁掉。`navigate()` 统一处理切页并重置内容滚动位置；`responsive.go` 的 `textArea(sig, rows, …)` 按行数给 `ant.TextArea` 设固定 `Height`（与 ant 自身的 `Space(2) + 1.7rem × 行数` MinHeight 公式一致，不会跳动），内容超出后在框内滚动而不是把页面越撑越长（ant 只给 MinHeight，内层 `ui.TextArea` 没有上界时会按段落数长高）；外层 `Align(Stretch)` 让内层文本域撑满容器高度，点击多行输入框下方空白处也能聚焦（Round 10 减法，见 `docs/04` §4.55）。各页面用 `pageColumn()` 收紧内边距，输入框 + 按钮行用 `inlineFieldRow()` 在窄屏上下堆叠，文本对比左右输入区在窄屏纵向排列，命名风格下拉在窄屏改用 Select。
 
 ### 3.3.1 桌面截图：跨平台可行性评估
 

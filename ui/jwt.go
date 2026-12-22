@@ -42,15 +42,15 @@ func (a *App) jwtPage() {
 
 		ant.Paragraph(tr("jwt.token_label"), ant.TextStrong())
 		textArea(a.jwtIn,
+			4,
 			ant.Placeholder(tr("jwt.placeholder")),
-			ant.TextAreaRows(4),
 			ant.AriaLabel(tr("jwt.aria")),
 			ant.OnChange(a.scheduleJWT))
 
 		ant.Paragraph(tr("jwt.secret_label"), ant.TextStrong())
 		textArea(a.jwtSecret,
+			3,
 			ant.Placeholder(tr("jwt.secret_placeholder")),
-			ant.TextAreaRows(3),
 			ant.AriaLabel(tr("jwt.secret_aria")),
 			ant.OnChange(a.scheduleJWT))
 
@@ -118,8 +118,8 @@ func (a *App) jwtPage() {
 		ant.Card(tr("jwt.sign_title"), func() {
 			ant.Paragraph(tr("jwt.sign_desc"))
 			textArea(a.jwtClaims,
+				4,
 				ant.Placeholder(tr("jwt.claims_placeholder")),
-				ant.TextAreaRows(4),
 				ant.AriaLabel(tr("jwt.claims_aria")))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				mgo.Dynamic(func() {
@@ -134,8 +134,8 @@ func (a *App) jwtPage() {
 				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
 			})
 			textArea(a.jwtPriv,
+				6,
 				ant.Placeholder(tr("jwt.priv_placeholder")),
-				ant.TextAreaRows(6),
 				ant.AriaLabel(tr("jwt.priv_aria")))
 			a.errorAlert(a.jwtSignErr)
 			a.resultCard(tr("jwt.sign_result_title"), a.jwtSignOut)
@@ -168,8 +168,8 @@ func (a *App) jwtPage() {
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr("jwt.f_extra"), ant.TextStrong())
 				textArea(a.jwtExtra,
+					2,
 					ant.Placeholder(`{"role":"admin","scope":["read","write"]}`),
-					ant.TextAreaRows(2),
 					ant.AriaLabel(tr("jwt.f_extra")))
 			})
 			ant.Button(tr("jwt.form_apply"), ant.OnClick(a.runJWTForm))

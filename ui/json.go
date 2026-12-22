@@ -71,8 +71,8 @@ func (a *App) jsonPage() {
 		ant.Paragraph(tr("json.desc"))
 
 		textArea(a.jsonIn,
+			inputRows,
 			ant.Placeholder(tr("json.placeholder")),
-			ant.TextAreaRows(inputRows),
 			ant.AriaLabel(tr("json.aria")),
 			ant.OnChange(a.scheduleJSON))
 
@@ -150,8 +150,8 @@ func (a *App) jsonPage() {
 		// 对比 / Schema 是次级操作，放在主结果之后，避免把高频的格式化结果挤出首屏。
 		ant.Card(tr("json.compare_label"), func() {
 			textArea(a.jsonInB,
+				otherRows,
 				ant.Placeholder(tr("json.b_placeholder")),
-				ant.TextAreaRows(otherRows),
 				ant.AriaLabel(tr("json.b_aria")),
 				ant.OnChange(a.scheduleJSON))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {

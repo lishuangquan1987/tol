@@ -29,8 +29,8 @@ func (a *App) certPage() {
 		ant.Paragraph(tr("cert.desc"))
 
 		textArea(a.certIn,
+			9,
 			ant.Placeholder(tr("cert.placeholder")),
-			ant.TextAreaRows(9),
 			ant.AriaLabel(tr("cert.aria")),
 			ant.OnChange(a.scheduleCert))
 

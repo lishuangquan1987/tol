@@ -51,7 +51,7 @@ func (a *App) diffPage() {
 		pane := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
 			mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.Gap(t.Space(2))).Children(func() {
 				ant.Paragraph(tr(labelKey), ant.TextStrong())
-				textArea(sig, ant.Placeholder(tr(phKey)), ant.TextAreaRows(rows), ant.AriaLabel(tr(ariaKey)), ant.OnChange(a.scheduleDiff))
+				textArea(sig, rows, ant.Placeholder(tr(phKey)), ant.AriaLabel(tr(ariaKey)), ant.OnChange(a.scheduleDiff))
 			})
 		}
 		if a.isMobile() {

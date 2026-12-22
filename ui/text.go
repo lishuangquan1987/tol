@@ -76,8 +76,8 @@ func (a *App) textPage() {
 		ant.Paragraph(tr("text.desc"))
 
 		textArea(a.textIn,
+			8,
 			ant.Placeholder(tr("text.placeholder")),
-			ant.TextAreaRows(8),
 			ant.AriaLabel(tr("text.aria")),
 			ant.OnChange(a.scheduleText))
 

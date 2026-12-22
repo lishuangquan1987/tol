@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"math"
+
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
@@ -24,10 +26,19 @@ func (a *App) pageColumn(t *mgo.Theme) mgo.Element {
 	return mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(6)), s.Gap(t.Space(4)))
 }
 
-// textArea 在 ant.TextArea 基础上让内层文本域撑满外层容器高度：
-// 否则内层只占首行高度，点击多行输入框下方空白区域不会聚焦。
-func textArea(sig *mgo.Signal[string], opts ...ant.ControlOption) mgo.Element {
-	return ant.TextArea(sig, opts...).Style(s.Align(s.Stretch))
+// textArea 渲染固定高度的多行输入：高度按行数一次定死，内容超出后在框内滚动。
+// ant.TextAreaRows 只给外层 MinHeight，内层 ui.TextArea 没有上界时会按段落数长高，
+// 粘一大段文本就把页面撑到数屏、结果被推到视口外。高度沿用 ant 的
+// Space(2) + 1.7rem × 行数 公式（与原 MinHeight 一致，不会跳动）；
+// 内层以 Stretch 撑满外层高度，点击多行输入框下方空白区域也能聚焦。
+func textArea(sig *mgo.Signal[string], rows int, opts ...ant.ControlOption) mgo.Element {
+	if rows < 2 {
+		rows = 2
+	}
+	t := mgo.Untrack(mgo.Current().Theme)
+	h := t.Space(2) + float32(rows)*float32(math.Round(float64(1.7*t.FontSize)))
+	opts = append(opts, ant.TextAreaRows(rows))
+	return ant.TextArea(sig, opts...).Style(s.Align(s.Stretch), s.Height(h))
 }
 
 // codeBlock 渲染代码块（长文本由文本排版在窄屏自动折行）。

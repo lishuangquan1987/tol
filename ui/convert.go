@@ -68,8 +68,8 @@ func (a *App) convertPage() {
 		ant.Paragraph(tr("convert.sql_dialect_hint"), ant.TextSecondary())
 
 		textArea(a.convIn,
+			9,
 			ant.Placeholder(tr("convert.placeholder")),
-			ant.TextAreaRows(9),
 			ant.AriaLabel(tr("convert.aria")),
 			ant.OnChange(a.scheduleConvert))
 

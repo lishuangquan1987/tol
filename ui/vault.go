@@ -310,8 +310,8 @@ func (a *App) vaultFormBody(tr func(string, ...any) string) {
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr("vault.f_note"), ant.TextStrong())
 				textArea(a.vaultFNote,
+					3,
 					ant.Placeholder(tr("vault.f_note_ph")),
-					ant.TextAreaRows(3),
 					ant.AriaLabel(tr("vault.f_note")))
 			})
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {

@@ -54,8 +54,8 @@ func (a *App) homePage() {
 		})
 
 		textArea(a.homeIn,
+			8,
 			ant.Placeholder(tr("home.placeholder")),
-			ant.TextAreaRows(8),
 			ant.AriaLabel(tr("home.aria")),
 			ant.OnChange(a.scheduleHomeAnalysis))
 

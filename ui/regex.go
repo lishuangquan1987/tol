@@ -82,8 +82,8 @@ func (a *App) regexPage() {
 		ant.Paragraph(tr("regex.live_hint"), ant.TextSecondary())
 
 		textArea(a.reInput,
+			6,
 			ant.Placeholder(tr("regex.input_placeholder")),
-			ant.TextAreaRows(6),
 			ant.AriaLabel(tr("regex.input_aria")),
 			ant.OnChange(a.scheduleRegex))
 

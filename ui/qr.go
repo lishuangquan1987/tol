@@ -85,8 +85,8 @@ func (a *App) qrPage() {
 		ant.Paragraph(tr("qr.desc"))
 
 		textArea(a.qrIn,
+			3,
 			ant.Placeholder(tr("qr.placeholder")),
-			ant.TextAreaRows(3),
 			ant.AriaLabel(tr("qr.aria")),
 			ant.OnChange(a.onQRContentChanged))
 
@@ -255,8 +255,8 @@ func (a *App) qrPage() {
 		ant.Card(tr("qr.decode_title"), func() {
 			ant.Paragraph(tr("qr.decode_desc", qrDecAutoMaxBytes/1024), ant.TextSecondary())
 			textArea(a.qrDecB64,
+				3,
 				ant.Placeholder(tr("qr.decode_placeholder")),
-				ant.TextAreaRows(3),
 				ant.AriaLabel(tr("qr.decode_placeholder")),
 				ant.OnChange(a.scheduleQRDecode))
 			mgo.Dynamic(func() {

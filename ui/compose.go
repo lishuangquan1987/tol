@@ -28,8 +28,8 @@ func (a *App) composePage() {
 		ant.Paragraph(tr("compose.desc"))
 
 		textArea(a.compIn,
+			12,
 			ant.Placeholder(tr("compose.placeholder")),
-			ant.TextAreaRows(12),
 			ant.AriaLabel(tr("compose.input_aria")),
 			ant.OnChange(a.scheduleCompose))
 

@@ -201,7 +201,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 **原则**：桌面窗口（≥ 900 DIP）内容区让输入控件吃满可用宽度——除操作按钮外，单行输入框、下拉框、多行文本域都应撑满其所在行；操作按钮保持自身宽度并靠右排列；多个字段并排时平分整行并在窗口变窄时自动换行。
 
-- `ui/responsive.go` 提供公共布局原语：`pageColumn`（桌面内容内边距 24 DIP，与顶栏左右对齐）、`inlineFieldRow`（桌面输入框 `Grow(1)` + `MinWidth(0)` 占满按钮之外宽度，移动端上下堆叠）、`fieldStyle`（字段容器桌面 `Grow(1)` / 移动端 `Fill`）
+- `ui/responsive.go` 提供公共布局原语：`pageColumn`（桌面内容内边距 24 DIP，与顶栏左右对齐）、`inlineFieldRow`（桌面输入框 `Grow(1)` + `MinWidth(0)` 占满按钮之外宽度，移动端上下堆叠）、`fieldStyle`（字段容器桌面 `Grow(1)` / 移动端 `Fill`）、`textArea`（多行输入按行数固定高度，内容超出后框内滚动，见 §4.55）
 - 设置页：快捷键录制器为“左侧标签列 + 右侧满宽录制器（清除按钮贴右）”，移动端上下堆叠；错误提示跟随录制器列
 - 多字段表单：Mock 四个字段（数量 / 种子 / 语言 / 格式）平分整行；哈希密码长度输入框占满“生成”按钮之外宽度；二维码前景 / 背景色输入左右平分、模板类型下拉满宽；Recipe 步骤类型下拉与参数输入框平分整行；时间 / 图片 / 单位 / JWT 表单沿用等宽字段列
 - 页面重排：JSON 工作台将缩进 / 排序 / 非 ASCII 选项合为一行、操作按钮单独一行，对比区改为卡片；转义页按钮按用途分三行（常用解码 / Base64、Hex、Data URI、乱码修复 / Base32、HTML、GBK）避免落单；文本对比桌面端把选项与操作合并为一条工具栏；JWT 顶部令牌与验签密钥增加文字标签并收紧行高
@@ -1696,3 +1696,15 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **实机 Windows（本机 1920×1080）**：进程就绪后热键到覆盖层窗口可见 **104 / 106 / 93 ms**（另一次 123 ms），均 <150ms；抓取 `tol-after-open.png` 确认没有 TOL 残影、下方窗口（终端）高亮边框与放大镜立即显示；`tol-new-toolbar.png` 人工检查新版工具栏排版、分组、色环、主次按钮与阴影；Esc 后 `tol-final-closed.png` 确认主窗口正常恢复可见（非 cloaked），随后再次热键仍可用。热键驱动脚本与截图产物仅保存在 `%TEMP%`，未入仓库。
 - **全量验证**：`gofmt -l .`、`git diff --check`、`go vet ./...`、`mygo vet .`、`go test -count=1 ./...` 全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过；Web `mygo build -platform web` 与 `tools/pages` 通过，最终 wasm gzip **6,964,661 字节（约 6.64 MB）**。
 - **边界**：DWM cloak 与同步 GDI 预览仅 Windows；macOS / Linux 保留原异步探测和 220ms 等待，本轮未在真实 macOS / Linux 桌面复验。工具栏按 ≥900 DIP 桌面宽度设计（最窄 880 DIP）；更窄显示器的自适应压缩未覆盖。浅色主题实机截图验证，暗色由同一组主题 token 驱动未单独截图。`-race` 仍因本机无可用 cgo/gcc 未运行。
+
+## 4.55 做减法：固定输入高度、侧栏去重、模式切换代替按钮墙、删实现细节文案（Round 10，2026-12-22）
+
+**用户反馈**：① 输入框不应该因为输入内容多而自动变大小；② 「最近使用」不应该放到左侧菜单栏；③ 用户要的从来都是简单易用，不是花里胡哨、夹杂太多选项的功能。
+
+**源码评审结论**（详见会话内设计评审， Nielsen 10 项合计 28/40）：底座扎实（自动执行、错误定位、i18n、快捷键、历史），弱项集中在「简洁」——每页 13–24 个同权重按钮、`ant.Collapse / Dropdown / Tabs` 在整个 `ui/` 零使用、侧栏同一工具最多出现 3 次（收藏 / 最近 / 分组，合计最多 44 行）、每页常驻含「180 ms 防抖 / 256 KiB」等实现细节的 live_hint。
+
+### 4.55.1 多行输入框按行数固定高度
+
+- **根因**：`ant.TextArea` 只给外层 `MinHeight`，MyGo 的 `ui.TextArea` 在没有 `Height / MaxHeight` 上界时「每个段落一行高」随内容长高；`mgo.Tester` 探针：10 行输入框粘入 300 行文本后从 238 DIP 长到 **5604.9 DIP**，结果区与复制按钮被推到数屏之下。
+- **实现**：`ui/responsive.go` 的 `textArea(sig, rows, opts...)` 按 ant 同款公式 `Space(2) + 1.7rem × 行数` 设固定 `Height`（与原 MinHeight 一致，不跳动），内容超出后框内滚动；保留 `Align(Stretch)` 让内层撑满外层、点击空白处可聚焦。全部 25 处调用改为显式传行数，各页行数保持原值（JSON 10 / B 面板 6、手机 6 / 4，首页 8，转义 8，哈希 6 等）。
+- **验收**：`ui/textarea_height_test.go`（`TestTextAreaHeightStaysFixedWithLongContent`）——桌面 1440×1000 下 JSON 输入框高度落在 10 行范围且粘入 300 行后不变；切到首页并 `Resize(390, 844)` 后手机单栏输入框为 8 行、低于桌面 10 行，粘入 200 行后不变。
