@@ -68,6 +68,7 @@ func (a *App) cryptoPage() {
 			})
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("crypto.hmac_run"), ant.ButtonText(), ant.OnClick(a.runHMAC))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillHMACSample))
 				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearHMAC))
 			})
 			a.errorAlert(a.cryptoHmacErr)
@@ -117,9 +118,31 @@ func (a *App) cryptoPage() {
 					}
 				})
 				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearAES))
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillAESSample))
 			})
 		})
 	})
+}
+
+// fillHMACSample / fillAESSample 填入一组能立刻出结果的示例（首次进入不再是空表单）。
+// 示例数据不是自然语言文案：密钥 / 明文 / 口令都是任意字节。
+const (
+	cryptoSampleHMACKey  = "tol-secret-key"
+	cryptoSampleHMACMsg  = "hello tol"
+	cryptoSampleAESPass  = "correct-horse-battery"
+	cryptoSampleAESPlain = "hello tol"
+)
+
+func (a *App) fillHMACSample() {
+	a.cryptoHmacKey.Set(cryptoSampleHMACKey)
+	a.cryptoHmacMsg.Set(cryptoSampleHMACMsg)
+	a.runHMAC()
+}
+
+func (a *App) fillAESSample() {
+	a.cryptoPass.Set(cryptoSampleAESPass)
+	a.cryptoAesIn.Set(cryptoSampleAESPlain)
+	a.runAES("encrypt")
 }
 
 // hmacResultCard 把 HEX 与 Base64 分成两个可独立复制的代码块；cryptoHmacOut

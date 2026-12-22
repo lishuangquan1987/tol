@@ -34,6 +34,7 @@ func (a *App) md5CrackPage() {
 			if platform.IsDesktop() {
 				ant.Button(tr("hash.crack_online_run"), ant.OnClick(a.runCrackOnline))
 			}
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillCrackSample))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCrack))
 		})
 		if !platform.IsDesktop() {
@@ -56,4 +57,13 @@ func (a *App) md5CrackPage() {
 			}
 		})
 	})
+}
+
+// crackSampleMD5 是 "123456" 的 MD5：内置字典能直接命中，用来演示反查流程。
+const crackSampleMD5 = "e10adc3949ba59abbe56e057f20f883e"
+
+// fillCrackSample 填入示例哈希并立即本地反查。
+func (a *App) fillCrackSample() {
+	a.crackIn.Set(crackSampleMD5)
+	a.runCrack()
 }

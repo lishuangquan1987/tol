@@ -1837,6 +1837,13 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **设置**：全局快捷键卡片新增复选框「按唤醒快捷键弹出窗口时自动识别剪贴板内容」（默认开启，偏好 `wake.paste`，「恢复默认」同步复位）。Web 端没有全局热键，不提供。
 - **验证**：`TestWakeFromHotkeyRecognizesClipboard`——默认开启时填入并在 180 ms 后识别为时间戳；输入非空不覆盖；TOL 刚复制不填；开关关闭不填；空白剪贴板不填；不在首页不填。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/` 通过。
 
+## 4.64 空状态补齐：加密工具 / 雪花 ID / MD5 反查的「填入示例」（2026-12-22）
+
+- **审计**：按 §4.10「首次进入有用途说明 + 填入示例」逐页核对 33 页，缺示例按钮的只有 HMAC / AES（首次进入是空表单）、雪花 ID、MD5 反查三页（密码生成 / ID 生成 / Mock 已是首次即出结果，图片有「移除图片」）。
+- **补齐**：HMAC 填入密钥 + 消息并立即计算；AES 填入口令 + 明文并立即加密；雪花 ID 用当前时间生成一个 ID 填入并立即反解；MD5 反查填入 `123456` 的 MD5（内置字典可命中），首次进入就能看到完整的反查流程。
+- **验证**：`TestSampleButtonsProduceResults`——四个示例都立刻出结果，反查示例恢复出 `123456`。
+- **真实渲染核对的尝试**：Web 构建成功（`mygo build -platform web`，wasm 29.4 MB 未压缩），但本机 `agent-browser` 守护进程连 `data:` 页都无响应（环境问题，与本项目无关），浏览器截图核对未能进行；布局验证仍以 `mgo.Tester` 渲染为准。
+
 ## 4.59 密码箱导入与加密备份（2026-12-22）
 
 设计规格 `docs/superpowers/specs/2026-12-22-vault-import-export-design.md`（用户确认：来源 `ToggleGroup` 平铺默认 TOL 备份、只做加密备份不提供明文导出、导入合并 + 自动去重）。
