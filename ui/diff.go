@@ -219,7 +219,12 @@ func (a *App) runDiffNow() {
 		a.diffNote.Set("")
 	}
 	st := diffx.Count(lines)
-	a.diffSum.Set(a.t("diff.sum", st.Added, st.Removed, st.Same))
+	// 两侧完全一致时直接说明，而不是「新增 0 行 · 删除 0 行」让人怀疑是否运行过。
+	if st.Added == 0 && st.Removed == 0 && st.Same > 0 {
+		a.diffSum.Set(a.t("diff.identical"))
+	} else {
+		a.diffSum.Set(a.t("diff.sum", st.Added, st.Removed, st.Same))
+	}
 	visualOK := !limited && len(lines) <= diffVisualMaxRows && len(left)+len(right) <= diffWordMaxBytes
 	// 着色预览本身已经展示词级改动，普通规模下不再额外做整段词级对比；
 	// 只有预览被省略（大输入 / 超多行 / 触发行级保护）才生成可复制的标记文本。

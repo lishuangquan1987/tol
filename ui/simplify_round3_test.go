@@ -153,3 +153,28 @@ func TestInputFocusesOnPageEnterOnly(t *testing.T) {
 		t.Fatalf("cidr input should be focused after navigating: %s", testerTexts(tt))
 	}
 }
+
+// 文本对比：两侧完全一致时摘要直接说明「没有差异」，而不是 0 / 0 / N 让人怀疑没运行。
+func TestDiffIdenticalSidesSaySo(t *testing.T) {
+	a := NewApp("ux-test")
+	a.lang.Set(i18n.ZhHans)
+	a.suppressHis = true
+	a.diffA.Set("alpha\nbeta\n")
+	a.diffB.Set("alpha\nbeta\n")
+	a.runDiffNow()
+	if got, want := a.diffSum.Peek(), i18n.T(i18n.ZhHans, "diff.identical"); got != want {
+		t.Fatalf("identical summary = %q, want %q", got, want)
+	}
+	a.diffB.Set("alpha\ngamma\n")
+	a.runDiffNow()
+	if got := a.diffSum.Peek(); got == "" || got == i18n.T(i18n.ZhHans, "diff.identical") {
+		t.Fatalf("differing sides should show counts: %q", got)
+	}
+	// 忽略空白后一致也算一致。
+	a.diffIgnoreSpace.Set(true)
+	a.diffB.Set("alpha\n  beta\n")
+	a.runDiffNow()
+	if got := a.diffSum.Peek(); got != i18n.T(i18n.ZhHans, "diff.identical") {
+		t.Fatalf("ignore-space identical summary = %q", got)
+	}
+}
