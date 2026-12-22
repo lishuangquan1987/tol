@@ -279,7 +279,7 @@ func (a *App) convertResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if strings.TrimSpace(out) == "" {
 			return
 		}
-		ant.Card(tr("convert.result_title"), func() {
+		a.section(tr("convert.result_title"), func() {
 			a.codeBlock(a.clip(out))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.convOut.Peek()) }))

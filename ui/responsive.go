@@ -18,8 +18,10 @@ const mobileBreakpoint float32 = 900
 
 // paneBreakpoint 是「输入 / 结果左右分栏」的最小窗口宽度（DIP）：达到它的桌面窗口把
 // 单输入单结果页分成左输入、右结果两栏（对标 DevToys / CyberChef / 在线格式化站），
-// 低于它回落上下堆叠。手机单栏始终堆叠。
-const paneBreakpoint float32 = 1100
+// 低于它回落上下堆叠。手机单栏始终堆叠。取 1800 而不是 1100：分栏后每列要放得下
+// 「分段 + 更多下拉 + 靠右主按钮」和「选项 + 靠右示例 / 清空」两行工具条（最宽的
+// JSON 选项行约 790 DIP），1440–1700 的窗口分栏会把工具条挤成两三行，不如堆叠。
+const paneBreakpoint float32 = 1800
 
 // toolPanes 把页面主体分成「输入与控制」和「结果」两栏：宽窗左右并排，窄窗 / 手机
 // 先左后右上下堆叠。标题与简介由页面在调用前满宽渲染；跨过断点才重建，拖动窗口
@@ -50,6 +52,31 @@ func (a *App) toolPanes(t *mgo.Theme, left, right func()) {
 
 // isMobile 报告当前是否使用移动端单栏布局。
 func (a *App) isMobile() bool { return a.mobileNow }
+
+// section 渲染页面的一级小节（工具页里替代 ant.Card）：标题贴列左边缘，内容紧随其后，
+// 与同列的输入框 / 代码块共用一条网格线。卡片会内缩 24 DIP 的 padding，同一列里
+// 「输入框贴边、卡片内容内缩」会出现两套左边缘；小节不再套卡片。
+func (a *App) section(title string, body func()) {
+	t := mgoUntrackTheme()
+	col := mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2)))
+	if title != "" {
+		col.Children(func() { ant.Paragraph(title, ant.TextStrong()) })
+	}
+	// body 直接交给 Children（Children 再次调用会在已有内容后追加），而不是包进
+	// 另一层闭包：mygo vet 据此确认调用方闭包里的信号读取仍处于构建 / Dynamic 作用域。
+	col.Children(body)
+}
+
+// mgoUntrackTheme 返回当前主题（不跟踪信号，供布局度量使用）。
+func mgoUntrackTheme() *mgo.Theme {
+	return mgo.Untrack(mgo.Current().Theme)
+}
+
+// linkButton 是小节标题下方靠左的文字按钮（复制结果 / 填入示例等）：去掉水平内边距，
+// 让文字与小节标题、代码块共用同一条左网格线；靠右的按钮仍用普通文字按钮，以盒子边缘对齐。
+func (a *App) linkButton(label string, fn func()) mgo.Element {
+	return ant.Button(label, ant.ButtonText(), ant.OnClick(fn)).Style(s.Padding(0, 0))
+}
 
 // pageColumn 是页面内容列：移动端收紧内边距与间距，把宽度留给内容。
 func (a *App) pageColumn(t *mgo.Theme) mgo.Element {

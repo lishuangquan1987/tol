@@ -45,12 +45,14 @@ func (a *App) timePage() {
 			ant.AriaLabel(tr("time.aria")),
 			ant.OnChange(a.scheduleTime))
 
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+		// 操作行：「左侧转换 + 填入当前时间戳，右侧示例 / 清空」，与结果小节共用同一条网格线。
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("time.convert"), ant.Primary(), ant.OnClick(a.runTimeAll))
 			ant.Button(tr("time.now_btn"), ant.OnClick(func() {
 				a.timeIn.Set(strconv.FormatInt(time.Now().Unix(), 10))
 				a.runTimeAll()
 			}))
+			mgo.Box().Style(s.Grow(1))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
 				a.timeIn.Set(sampleTime)
 				a.runTimeAll()
@@ -66,7 +68,7 @@ func (a *App) timePage() {
 		a.resultCard(tr("time.result_title"), a.timeOut)
 		a.timeQuickCopyCard(t, tr, lang)
 
-		ant.Card(tr("time.zone_card"), func() {
+		a.section(tr("time.zone_card"), func() {
 			ant.Paragraph(tr("time.zone_hint"), ant.TextSecondary())
 			zones := timex.Zones()
 			a.inlineFieldRow(t, func() {
@@ -183,7 +185,7 @@ func (a *App) timeQuickCopyCard(theme *mgo.Theme, tr func(string, ...any) string
 		if !ok {
 			return
 		}
-		ant.Card(tr("time.quick_title"), func() {
+		a.section(tr("time.quick_title"), func() {
 			ant.Paragraph(tr("time.quick_hint", raw, timex.UnitName(unit, lang)), ant.TextSecondary())
 			for _, field := range timeQuickFields(tm) {
 				field := field

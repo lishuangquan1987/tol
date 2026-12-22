@@ -119,7 +119,7 @@ func (a *App) diffPage() {
 			if st == nil || !st.Omitted || strings.TrimSpace(val) == "" {
 				return
 			}
-			ant.Card(tr("diff.word_title"), func() {
+			a.section(tr("diff.word_title"), func() {
 				a.codeBlock(a.clip(val))
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 					ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(val) }))
@@ -343,7 +343,7 @@ func (a *App) diffVisualCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if st == nil || (!st.Omitted && len(st.Rows) == 0) {
 			return
 		}
-		ant.Card(tr("diff.visual_title"), func() {
+		a.section(tr("diff.visual_title"), func() {
 			if st.Omitted {
 				ant.Paragraph(tr("diff.visual_omitted"), ant.TextSecondary())
 				return

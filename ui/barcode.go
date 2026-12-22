@@ -90,7 +90,7 @@ func (a *App) barcodePage() {
 		ant.Title(tr("barcode.title"), ant.H3)
 		ant.Paragraph(tr("barcode.desc"))
 
-		ant.Card(tr("barcode.card"), func() {
+		a.section(tr("barcode.card"), func() {
 			ant.Paragraph(tr("barcode.input_label"), ant.TextStrong())
 			ant.TextInput(a.barcodeIn,
 				ant.Placeholder(tr("barcode.placeholder")),
@@ -175,7 +175,7 @@ func (a *App) barcodePage() {
 			})
 		})
 
-		ant.Card(tr("barcode.preview_title"), func() {
+		a.section(tr("barcode.preview_title"), func() {
 			mgo.Dynamic(func() {
 				_ = a.barcodePNGSig.Get()
 				_ = a.barcodeAutoPaused.Get()
@@ -205,11 +205,12 @@ func (a *App) barcodePage() {
 func (a *App) barcodeResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
 		svg := a.barcodeOut.Get()
+		meta := a.barcodeMeta.Get()
 		if strings.TrimSpace(svg) == "" {
 			return
 		}
-		ant.Card(tr("barcode.svg_title"), func() {
-			if meta := a.barcodeMeta.Get(); meta != "" {
+		a.section(tr("barcode.svg_title"), func() {
+			if meta != "" {
 				ant.Paragraph(meta, ant.TextSecondary())
 			}
 			a.codeBlock(a.clip(svg))

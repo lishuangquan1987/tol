@@ -28,7 +28,7 @@ func (a *App) shotPage() {
 			return
 		}
 
-		ant.Card(tr("shot.title"), func() {
+		a.section(tr("shot.title"), func() {
 			mgo.Dynamic(func() {
 				k := a.shotKeySig.Get()
 				_ = a.shotKeyErr.Get()
@@ -49,7 +49,7 @@ func (a *App) shotPage() {
 		a.errorAlert(a.shotErr)
 
 		// 使用步骤：把原先一整段长提示拆成三个可扫描的卡片行。
-		ant.Card(tr("shot.steps_title"), func() {
+		a.section(tr("shot.steps_title"), func() {
 			steps := []struct {
 				title, desc string
 			}{
@@ -72,7 +72,7 @@ func (a *App) shotPage() {
 		})
 
 		// 快捷键速查：按确认 / 保存 / 撤销 / 取色 / 微调 / 取消分组，键帽与说明分行对齐。
-		ant.Card(tr("shot.keys_title"), func() {
+		a.section(tr("shot.keys_title"), func() {
 			keys := []struct {
 				keys, desc string
 			}{

@@ -143,15 +143,15 @@ func (a *App) qrPage() {
 		previewCard := func() {
 			mgo.Dynamic(func() {
 				text := a.qrIn.Get()
-				_ = a.qrAutoPaused.Get()
+				paused := a.qrAutoPaused.Get()
 				errText := a.qrErr.Get()
 				_ = a.qrPNGSig.Get()
-				ant.Card(tr("qr.preview_title"), func() {
+				a.section(tr("qr.preview_title"), func() {
 					if strings.TrimSpace(text) == "" {
 						ant.Paragraph(tr("qr.empty"), ant.TextSecondary())
 						return
 					}
-					if a.qrAutoPaused.Get() {
+					if paused {
 						ant.Paragraph(tr("qr.live_paused_title"), ant.TextSecondary())
 						return
 					}
@@ -170,7 +170,7 @@ func (a *App) qrPage() {
 			})
 		}
 		logoCard := func() {
-			ant.Card(tr("qr.logo_title"), func() {
+			a.section(tr("qr.logo_title"), func() {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 					ant.Button(tr("qr.logo_pick"), ant.OnClick(a.pickQRLogoFile))
 					ant.Button(tr("qr.logo_clip"), ant.OnClick(a.pickQRLogoClip))
@@ -219,7 +219,7 @@ func (a *App) qrPage() {
 		a.resultCard(tr("qr.svg_title"), a.qrOut)
 
 		// 模板生成
-		ant.Card(tr("qr.template_title"), func() {
+		a.section(tr("qr.template_title"), func() {
 			ant.Paragraph(tr("qr.template_hint"), ant.TextSecondary())
 			kindSelect := func() {
 				mgo.Dynamic(func() {
@@ -251,7 +251,7 @@ func (a *App) qrPage() {
 		})
 
 		// 反向解码
-		ant.Card(tr("qr.decode_title"), func() {
+		a.section(tr("qr.decode_title"), func() {
 			ant.Paragraph(tr("qr.decode_desc", qrDecAutoMaxBytes/1024), ant.TextSecondary())
 			textArea(a.qrDecB64,
 				3,
@@ -702,7 +702,7 @@ func (a *App) qrDecodeResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if strings.TrimSpace(out) == "" {
 			return
 		}
-		ant.Card(tr("qr.decode_result"), func() {
+		a.section(tr("qr.decode_result"), func() {
 			a.codeBlock(a.clip(out))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.qrDecOut.Peek()) }))

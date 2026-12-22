@@ -39,7 +39,7 @@ func (a *App) mockPage() {
 		ant.Title(tr("mock.title"), ant.H3)
 		ant.Paragraph(tr("mock.desc"))
 
-		ant.Card(tr("mock.card"), func() {
+		a.section(tr("mock.card"), func() {
 			field := func(labelKey string, children func()) {
 				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(28)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr(labelKey), ant.TextStrong())
@@ -103,11 +103,12 @@ func (a *App) mockPage() {
 func (a *App) mockResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
 		out := a.mockOut.Get()
+		meta := a.mockMeta.Get()
 		if strings.TrimSpace(out) == "" {
 			return
 		}
-		ant.Card(tr("mock.result_title"), func() {
-			if meta := a.mockMeta.Get(); meta != "" {
+		a.section(tr("mock.result_title"), func() {
+			if meta != "" {
 				ant.Paragraph(meta, ant.TextSecondary())
 			}
 			a.codeBlock(a.clip(out))

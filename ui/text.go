@@ -104,7 +104,7 @@ func (a *App) textPage() {
 						return
 					}
 					st := textx.StatsOf(v)
-					ant.Card(tr("text.stats_title"), func() {
+					a.section(tr("text.stats_title"), func() {
 						metrics := []struct {
 							LabelKey string
 							Value    int
@@ -150,7 +150,7 @@ func (a *App) textPage() {
 					if strings.TrimSpace(out) == "" {
 						return
 					}
-					ant.Card(tr("text.result_title"), func() {
+					a.section(tr("text.result_title"), func() {
 						a.codeBlock(a.clip(out))
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 							ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.textOut.Peek()) }))
@@ -162,7 +162,7 @@ func (a *App) textPage() {
 
 			for _, group := range textActionGroups {
 				group := group
-				ant.Card(tr(group.TitleKey), func() {
+				a.section(tr(group.TitleKey), func() {
 					mgo.Dynamic(func() {
 						active := a.textOp.Get()
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -179,7 +179,7 @@ func (a *App) textPage() {
 				})
 			}
 
-			ant.Card(tr("text.replace_title"), func() {
+			a.section(tr("text.replace_title"), func() {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
 					field := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
 						mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {

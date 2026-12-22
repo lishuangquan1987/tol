@@ -92,7 +92,7 @@ func (a *App) composeResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		case "from_run":
 			titleKey = "compose.result_compose_title"
 		}
-		ant.Card(tr(titleKey), func() {
+		a.section(tr(titleKey), func() {
 			a.codeBlock(a.clip(out))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("compose.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.compOut.Peek()) }))

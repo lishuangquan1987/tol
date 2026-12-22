@@ -58,7 +58,7 @@ func (a *App) hashPage() {
 			if len(a.hashItems) == 0 || a.hashOut.Peek() == "" {
 				return
 			}
-			ant.Card(tr("hash.hash_result"), func() {
+			a.section(tr("hash.hash_result"), func() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 					for _, item := range a.hashItems {
 						item := item
@@ -77,7 +77,7 @@ func (a *App) hashPage() {
 						})
 					}
 				})
-				ant.Button(tr("hash.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.hashOut.Peek()) }))
+				a.linkButton(tr("hash.copy_all"), func() { a.copyText(a.hashOut.Peek()) })
 			})
 		})
 	})

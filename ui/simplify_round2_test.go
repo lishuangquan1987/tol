@@ -119,7 +119,7 @@ func TestTopbarTrimmedSettingsCarryDensityAndVersion(t *testing.T) {
 	}
 }
 
-// 宽窗（≥1100 DIP）输入与结果左右分栏：结果卡在输入框右侧；窄窗回落上下堆叠；
+// 宽窗（≥1800 DIP）输入与结果左右分栏：结果卡在输入框右侧；窄窗回落上下堆叠；
 // 8 个分栏页面在两种宽度与手机视口下都能渲染。
 func TestToolPanesSideBySideWhenWideStackedWhenNarrow(t *testing.T) {
 	a := NewApp("ux-test")
@@ -129,7 +129,7 @@ func TestToolPanesSideBySideWhenWideStackedWhenNarrow(t *testing.T) {
 	a.selected.Set("json")
 	a.jsonIn.Set(`{"b":2,"a":1}`)
 	a.runJSON("format")
-	tt := mgo.NewTester(a.View, 1440, 1000)
+	tt := mgo.NewTester(a.View, 1900, 1000)
 	defer tt.Close()
 	tr := func(key string, args ...any) string { return i18n.T(i18n.ZhHans, key, args...) }
 	tt.Frame()
@@ -144,15 +144,15 @@ func TestToolPanesSideBySideWhenWideStackedWhenNarrow(t *testing.T) {
 	if res.X <= in.X+in.W/2 || res.Y > in.Y+in.H {
 		t.Fatalf("wide window should place the result beside the input: input=%v result=%v", in, res)
 	}
-	// 回落到上下堆叠：结果卡回到输入框下方。
-	tt.Resize(1000, 900)
+	// 回落到上下堆叠：结果卡回到输入框下方（1600 DIP 仍不足以让两列各放下工具条）。
+	tt.Resize(1600, 900)
 	tt.Frame()
 	res2, _ := tt.Find(tr("common.result_op", tr("json.format")))
 	if res2.X >= res.X-100 || res2.Y <= in.Y+in.H/2 {
 		t.Fatalf("narrow window should stack the result below the input: input=%v narrow=%v wide=%v", in, res2, res)
 	}
 	// 8 个分栏页在两种宽度与手机视口下都能渲染出标题。
-	for _, size := range [][2]float32{{1440, 1000}, {1000, 900}, {390, 844}} {
+	for _, size := range [][2]float32{{1900, 1000}, {1600, 900}, {390, 844}} {
 		tt.Resize(size[0], size[1])
 		for _, id := range []string{"json", "escape", "convert", "text", "cert", "compose", "jwt", "regex"} {
 			a.selected.Set(id)

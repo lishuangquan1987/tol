@@ -249,7 +249,7 @@ func (a *App) urlParsedCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if parts == nil {
 			return
 		}
-		ant.Card(tr("net.url_result"), func() {
+		a.section(tr("net.url_result"), func() {
 			fields := []struct{ label, value string }{
 				{"net.scheme", parts.Scheme},
 				{"net.host", parts.Host},
@@ -304,7 +304,7 @@ func (a *App) cidrInfoCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if info == nil {
 			return
 		}
-		ant.Card(tr("net.cidr_result"), func() {
+		a.section(tr("net.cidr_result"), func() {
 			fields := []struct{ label, value string }{
 				{"net.cidr.prefix", info.Prefix},
 				{"net.cidr.network", info.Network},

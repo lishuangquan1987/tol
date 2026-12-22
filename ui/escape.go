@@ -61,7 +61,8 @@ func (a *App) escapePage() {
 				ant.OnChange(a.scheduleEscape))
 
 			// 模式行：桌面端 3 个常用操作分段 + 「更多」下拉，手机端单个下拉列出全部文字操作；
-			// 右侧一颗主操作「运行」是 > 256 KiB 暂停后的显式执行入口，当前段即当前操作。
+			// 「运行」靠右与下一行的示例 / 清空同一条右边缘，是 > 256 KiB 暂停后的显式执行入口，
+			// 当前段即当前操作。两行工具条都是「左侧选项 + 右侧动作」的节奏。
 			modePicker := func() {
 				if a.isMobile() {
 					ant.SelectOf(a.escOpAll, escapeSelectItems(tr, escapeTextOps), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escOpAll.Peek()) })).
@@ -76,6 +77,7 @@ func (a *App) escapePage() {
 					}
 					ant.SelectOf(a.escMore, escapeSelectItems(tr, escMoreOps), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runEscape(a.escMore.Peek()) }))
 				})
+				mgo.Box().Style(s.Grow(1))
 			}
 			runButton := func() {
 				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runEscape(a.escCurrentOp()) }))
@@ -355,7 +357,7 @@ func (a *App) escapeSmartCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if len(shown) == 0 {
 			return
 		}
-		ant.Card(tr("escape.smart_title"), func() {
+		a.section(tr("escape.smart_title"), func() {
 			ant.Paragraph(tr("escape.smart_hint"), ant.TextSecondary())
 			for _, cand := range shown {
 				cand := cand

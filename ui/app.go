@@ -1740,10 +1740,10 @@ func (a *App) resultCard(title string, out *mgo.Signal[string]) {
 		if strings.TrimSpace(val) == "" {
 			return
 		}
-		ant.Card(title, func() {
+		a.section(title, func() {
 			a.codeBlock(a.clip(val))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
-				ant.Button(i18n.T(lang, "common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(out.Peek()) }))
+				a.linkButton(i18n.T(lang, "common.copy_result"), func() { a.copyText(out.Peek()) })
 			})
 		})
 	})

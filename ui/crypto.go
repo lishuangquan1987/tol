@@ -29,7 +29,7 @@ func (a *App) cryptoPage() {
 		ant.Paragraph(tr("crypto.desc"))
 
 		// HMAC 签名：算法 / 密钥 / 消息变化后 160 ms 防抖自动重算（不写历史）。
-		ant.Card(tr("crypto.hmac_title"), func() {
+		a.section(tr("crypto.hmac_title"), func() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
 				selectStyle := s.Width(t.Space(36))
 				if a.isMobile() {
@@ -80,7 +80,7 @@ func (a *App) cryptoPage() {
 
 		// AES-256-GCM：口令经 SHA-256 派生 256 位密钥，随机 nonce。首次需显式选
 		// 加密或解密方向；之后输入 / 口令变化自动沿用上次方向重算。
-		ant.Card(tr("crypto.aes_title"), func() {
+		a.section(tr("crypto.aes_title"), func() {
 			a.inlineFieldRow(t, func() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("crypto.aes_pass"), ant.TextStrong())
@@ -139,7 +139,7 @@ func (a *App) hmacResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if hexDigest == "" && b64Digest == "" {
 			return
 		}
-		ant.Card(tr("crypto.hmac_result"), func() {
+		a.section(tr("crypto.hmac_result"), func() {
 			section := func(labelKey, copyKey, body string) {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					ant.Paragraph(tr(labelKey), ant.TextStrong())
@@ -173,7 +173,7 @@ func (a *App) aesResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		} else if a.cryptoAesMode.Get() == "decrypt" {
 			titleKey = "crypto.aes_decrypt_result"
 		}
-		ant.Card(tr(titleKey), func() {
+		a.section(tr(titleKey), func() {
 			a.codeBlock(a.clip(out))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.cryptoAesOut.Peek()) }))

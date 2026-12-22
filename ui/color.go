@@ -149,7 +149,7 @@ func (a *App) colorResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 			return
 		}
 		rows := *ptr
-		ant.Card(tr("color.result"), func() {
+		a.section(tr("color.result"), func() {
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 				for _, row := range rows {
 					row := row
@@ -195,7 +195,7 @@ func (a *App) colorContrastCard(t *mgo.Theme, tr func(string, ...any) string) {
 			return
 		}
 		rows := *ptr
-		ant.Card(tr("color.contrast_title"), func() {
+		a.section(tr("color.contrast_title"), func() {
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 				for _, row := range rows {
 					row := row

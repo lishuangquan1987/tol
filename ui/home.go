@@ -80,7 +80,7 @@ func (a *App) homePage() {
 				return
 			}
 			res := a.homeDetect
-			ant.Card(tr("home.result_title"), func() {
+			a.section(tr("home.result_title"), func() {
 				row := mgo.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2)), s.Wrap(true))
 				row.Children(func() {
 					ant.Tag(tr(res.LabelKey))
@@ -102,7 +102,7 @@ func (a *App) homePage() {
 			if len(a.homeViewList) == 0 {
 				return
 			}
-			ant.Card(tr("home.views_title"), func() {
+			a.section(tr("home.views_title"), func() {
 				for _, v := range a.homeViewList {
 					v := v
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -186,7 +186,7 @@ func (a *App) homeQuickCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if len(favs) == 0 && len(recent) == 0 {
 			return
 		}
-		ant.Card(tr("home.quick_title"), func() {
+		a.section(tr("home.quick_title"), func() {
 			ant.Paragraph(tr("home.quick_hint"), ant.TextSecondary())
 			row := func(labelKey string, ids []string, starred bool) {
 				if len(ids) == 0 {
@@ -292,7 +292,7 @@ func (a *App) historyCard(lang i18n.Lang) {
 		q := strings.TrimSpace(a.homeHistoryQuery.Get())
 		items := a.history
 		rows := a.historyRows(lang, q)
-		ant.Card(tr("home.history_title"), func() {
+		a.section(tr("home.history_title"), func() {
 			if len(items) == 0 {
 				ant.Paragraph(tr("home.history_empty"), ant.TextSecondary())
 				return

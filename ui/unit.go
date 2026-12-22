@@ -34,7 +34,7 @@ func (a *App) unitPage() {
 		ant.Title(tr("unit.title"), ant.H3)
 		ant.Paragraph(tr("unit.desc"))
 
-		ant.Card(tr("unit.card"), func() {
+		a.section(tr("unit.card"), func() {
 			fieldStyle := s.Grow(1)
 			if a.isMobile() {
 				fieldStyle = s.Width(s.Fill)
@@ -145,8 +145,9 @@ func (a *App) unitResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 			return
 		}
 		rows := *ptr
-		ant.Card(tr("unit.result"), func() {
-			if src := a.unitSource.Get(); src != "" {
+		src := a.unitSource.Get()
+		a.section(tr("unit.result"), func() {
+			if src != "" {
 				ant.Paragraph(src, ant.TextStrong())
 			}
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {

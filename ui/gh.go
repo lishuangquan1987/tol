@@ -49,7 +49,7 @@ func (a *App) ghPageView() {
 
 		// 卡片 0：仓库浏览（搜索结果树：仓库行折叠展开 Releases，
 		// Release 行折叠展开附件；展开过有缓存，点刷新才重取。桌面专属）
-		ant.Card(tr("gh.browse_title"), func() {
+		a.section(tr("gh.browse_title"), func() {
 			if !platform.IsDesktop() {
 				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 				return
@@ -103,7 +103,7 @@ func (a *App) ghPageView() {
 		})
 
 		// 卡片 1：链接转换（完全离线）
-		ant.Card(tr("gh.mirrors_result"), func() {
+		a.section(tr("gh.mirrors_result"), func() {
 			textArea(a.ghIn,
 				3,
 				ant.Placeholder(tr("gh.placeholder")),
@@ -208,7 +208,7 @@ func (a *App) ghPageView() {
 				return
 			}
 			if git != "" {
-				ant.Card(tr("gh.git_result"), func() {
+				a.section(tr("gh.git_result"), func() {
 					a.codeBlock(git)
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 						ant.Button(tr("gh.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(git) }))
@@ -218,7 +218,7 @@ func (a *App) ghPageView() {
 		})
 
 		// 卡片 2：镜像测速（桌面专属）
-		ant.Card(tr("gh.speed_title"), func() {
+		a.section(tr("gh.speed_title"), func() {
 			if !platform.IsDesktop() {
 				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 				return
@@ -243,7 +243,7 @@ func (a *App) ghPageView() {
 		})
 
 		// 卡片 3：hosts 拉取（桌面专属）
-		ant.Card(tr("gh.hosts_title"), func() {
+		a.section(tr("gh.hosts_title"), func() {
 			ant.Paragraph(tr("gh.hosts_desc"), ant.TextSecondary())
 			if !platform.IsDesktop() {
 				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning))
@@ -275,7 +275,7 @@ func (a *App) ghPageView() {
 		})
 
 		// 卡片 4：深度加速指引
-		ant.Card(tr("gh.deep_title"), func() {
+		a.section(tr("gh.deep_title"), func() {
 			ant.Paragraph(tr("gh.deep_desc"))
 			ant.Paragraph(tr("gh.dev_sidecar"), ant.TextSecondary())
 			ant.Paragraph(tr("gh.fastgithub"), ant.TextSecondary())

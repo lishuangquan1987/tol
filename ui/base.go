@@ -151,7 +151,7 @@ func (a *App) baseResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 			return
 		}
 		rows := *ptr
-		ant.Card(tr("base.result_title"), func() {
+		a.section(tr("base.result_title"), func() {
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 				for _, row := range rows {
 					row := row

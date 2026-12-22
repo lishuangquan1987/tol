@@ -48,7 +48,7 @@ func (a *App) imagePage() {
 		ant.Title(tr("image.title"), ant.H3)
 		ant.Paragraph(tr("image.desc"))
 
-		ant.Card(tr("image.original"), func() {
+		a.section(tr("image.original"), func() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("image.pick"), ant.Primary(), ant.OnClick(a.pickImageFile))
 				ant.Button(tr("image.clip"), ant.OnClick(a.pickImageClip))
@@ -68,7 +68,7 @@ func (a *App) imagePage() {
 			})
 		})
 
-		ant.Card(tr("image.result_title"), func() {
+		a.section(tr("image.result_title"), func() {
 			fieldStyle := s.Grow(1)
 			if a.isMobile() {
 				fieldStyle = s.Width(s.Fill)

@@ -79,8 +79,9 @@ func (a *App) jsonPage() {
 				ant.OnChange(a.scheduleJSON))
 
 			// 模式行：分段选择器承载 3 个常用操作 + 「更多」（生成 / 流式 / 对比 / Schema 收进下拉），
-			// 当前段即当前操作，一眼可见；右侧一颗主操作「运行」——自动执行已覆盖日常刷新，
-			// 它是 > 256 KiB 暂停后唯一的显式执行入口，也让页面的主按钮唯一且明显。
+			// 当前段即当前操作，一眼可见；「运行」靠右与下一行的示例 / 清空同一条右边缘——
+			// 自动执行已覆盖日常刷新，它是 > 256 KiB 暂停后唯一的显式执行入口，
+			// 也是页面唯一的主按钮。两行工具条都是「左侧选项 + 右侧动作」的节奏。
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ant.Segmented(a.jsonMode, []string{tr("json.format"), tr("json.minify"), tr("json.validate"), tr("common.more")},
 					ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonCurrentOp()) }))
@@ -94,6 +95,7 @@ func (a *App) jsonPage() {
 					}
 					ant.SelectOf(a.jsonMore, items, ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runJSON(a.jsonMore.Peek()) }))
 				})
+				mgo.Box().Style(s.Grow(1))
 				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runJSON(a.jsonCurrentOp()) }))
 			})
 
@@ -123,19 +125,19 @@ func (a *App) jsonPage() {
 
 			// 对比 / Schema 的 B 面板：对应操作在「更多」下拉里（次级），这里只放输入与示例，
 			// 避免同一操作出现两个入口。
-			ant.Card(tr("json.compare_label"), func() {
+			a.section(tr("json.compare_label"), func() {
 				textArea(a.jsonInB,
 					otherRows,
 					ant.Placeholder(tr("json.b_placeholder")),
 					ant.AriaLabel(tr("json.b_aria")),
 					ant.OnChange(a.scheduleJSON))
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					ant.Button(tr("json.schema_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonInB.Set(sampleSchema) }))
-					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.linkButton(tr("json.schema_sample"), func() { a.jsonInB.Set(sampleSchema) })
+					a.linkButton(tr("common.fill_sample"), func() {
 						a.jsonIn.Set(sampleJSON)
 						a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
 						a.runJSON("struct_diff")
-					}))
+					})
 				})
 			})
 		}, func() {
@@ -157,12 +159,12 @@ func (a *App) jsonPage() {
 				}
 				// 结果卡标题点明当前操作，与模式选择器互相印证。
 				title := tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp)))
-				ant.Card(title, func() {
+				a.section(title, func() {
 					a.codeBlock(a.clip(out))
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.jsonOut.Peek()) }))
+						a.linkButton(tr("common.copy_result"), func() { a.copyText(a.jsonOut.Peek()) })
 						if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
-							ant.Button(tr("json.use_result"), ant.ButtonText(), ant.OnClick(a.applyJSONResult))
+							a.linkButton(tr("json.use_result"), a.applyJSONResult)
 						}
 					})
 				})

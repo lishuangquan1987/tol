@@ -185,7 +185,7 @@ func (a *App) certResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 			return
 		}
 		infos := *ptr
-		ant.Card(tr("cert.result_title"), func() {
+		a.section(tr("cert.result_title"), func() {
 			now := time.Now()
 			yesNo := func(v bool) string {
 				if v {

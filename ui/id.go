@@ -21,7 +21,7 @@ func (a *App) idPage() {
 		ant.Title(tr("id.title"), ant.H3)
 		ant.Paragraph(tr("id.desc"))
 
-		ant.Card(tr("id.card"), func() {
+		a.section(tr("id.card"), func() {
 			field := func(labelKey string, children func()) {
 				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr(labelKey), ant.TextStrong())
@@ -129,7 +129,7 @@ func (a *App) idResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if kind == idgen.UUIDv7 || kind == idgen.ULID {
 			metaKey = "id.meta_time"
 		}
-		ant.Card(tr("id.result_title"), func() {
+		a.section(tr("id.result_title"), func() {
 			ant.Paragraph(tr(metaKey, len(rows), tr(idgen.KindLabelKey(kind)), charLen), ant.TextSecondary())
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 				for i, id := range rows {

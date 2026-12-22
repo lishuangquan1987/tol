@@ -121,7 +121,7 @@ func (a *App) jwtPage() {
 				a.jwtResultCard(t, tr, lang)
 			}
 
-			ant.Card(tr("jwt.sign_title"), func() {
+			a.section(tr("jwt.sign_title"), func() {
 				ant.Paragraph(tr("jwt.sign_desc"))
 				textArea(a.jwtClaims,
 					4,
@@ -150,7 +150,7 @@ func (a *App) jwtPage() {
 			})
 
 			// 表单化编辑 Payload
-			ant.Card(tr("jwt.form_title"), func() {
+			a.section(tr("jwt.form_title"), func() {
 				ant.Paragraph(tr("jwt.form_desc"), ant.TextSecondary())
 				row := func(fn func()) {
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(fn)
@@ -190,10 +190,11 @@ func (a *App) jwtPage() {
 func (a *App) jwtResultCard(t *mgo.Theme, tr func(string, ...any) string, lang i18n.Lang) {
 	mgo.Dynamic(func() {
 		tok := a.jwtDecoded.Get()
+		outAll := a.jwtOut.Get()
 		if tok == nil {
 			return
 		}
-		ant.Card(tr("jwt.result_title"), func() {
+		a.section(tr("jwt.result_title"), func() {
 			section := func(labelKey, body, copyKey string) {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					ant.Paragraph(tr(labelKey), ant.TextStrong())
@@ -221,8 +222,8 @@ func (a *App) jwtResultCard(t *mgo.Theme, tr func(string, ...any) string, lang i
 				})
 			}
 
-			if a.jwtOut.Get() != "" {
-				ant.Button(tr("jwt.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.jwtOut.Peek()) }))
+			if outAll != "" {
+				ant.Button(tr("jwt.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(outAll) }))
 			}
 		})
 	})

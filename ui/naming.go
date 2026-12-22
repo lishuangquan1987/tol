@@ -120,7 +120,7 @@ func (a *App) namingResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 			return
 		}
 		results := *ptr
-		ant.Card(tr("naming.result_title"), func() {
+		a.section(tr("naming.result_title"), func() {
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 				for _, res := range results {
 					res := res

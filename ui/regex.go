@@ -104,7 +104,7 @@ func (a *App) regexPage() {
 				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearRegex))
 			})
 
-			ant.Card(tr("regex.presets_title"), func() {
+			a.section(tr("regex.presets_title"), func() {
 				ant.Paragraph(tr("regex.presets_hint"), ant.TextSecondary())
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 					for _, p := range regexx.Presets {
@@ -121,7 +121,7 @@ func (a *App) regexPage() {
 			a.errorAlert(a.reErr)
 			a.regexFeedback(t, tr)
 
-			ant.Card(tr("regex.code_title"), func() {
+			a.section(tr("regex.code_title"), func() {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 					ant.Button(tr("regex.code_go"), ant.OnClick(func() { a.genRegexCode("go") }))
 					ant.Button(tr("regex.code_js"), ant.OnClick(func() { a.genRegexCode("js") }))
@@ -281,7 +281,7 @@ func (a *App) regexFeedback(t *mgo.Theme, tr func(string, ...any) string) {
 		st := a.reView.Get()
 		pick := a.rePick.Get()
 		if st == nil || st.Mode == "" {
-			ant.Card(tr("regex.result_title"), func() {
+			a.section(tr("regex.result_title"), func() {
 				ant.Paragraph(tr("regex.empty_hint"), ant.TextSecondary())
 			})
 			return
@@ -294,7 +294,7 @@ func (a *App) regexFeedback(t *mgo.Theme, tr func(string, ...any) string) {
 }
 
 func (a *App) regexReplaceResult(t *mgo.Theme, tr func(string, ...any) string, st *regexViewState) {
-	ant.Card(tr("regex.replace_result_title"), func() {
+	a.section(tr("regex.replace_result_title"), func() {
 		if st.Output == "" {
 			ant.Paragraph(tr("regex.replace_empty"), ant.TextSecondary())
 		} else {
@@ -310,7 +310,7 @@ func (a *App) regexReplaceResult(t *mgo.Theme, tr func(string, ...any) string, s
 }
 
 func (a *App) regexMatchesCard(t *mgo.Theme, tr func(string, ...any) string, st *regexViewState, pick int) {
-	ant.Card(tr("regex.result_title"), func() {
+	a.section(tr("regex.result_title"), func() {
 		if len(st.Matches) == 0 {
 			ant.Tag(tr("regex.count", 0))
 			ant.Paragraph(tr("regex.none"), ant.TextSecondary())
