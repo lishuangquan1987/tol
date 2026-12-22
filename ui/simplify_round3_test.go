@@ -7,6 +7,7 @@ import (
 	mgo "github.com/egoist/mygo/ui"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
 )
 
 // 格式转换：14 个方向按钮 → 「JSON→YAML | YAML→JSON | CSV→JSON | 更多…」+ 下拉 + 运行；
@@ -177,4 +178,33 @@ func TestDiffIdenticalSidesSaySo(t *testing.T) {
 	if got := a.diffSum.Peek(); got != i18n.T(i18n.ZhHans, "diff.identical") {
 		t.Fatalf("ignore-space identical summary = %q", got)
 	}
+}
+
+// 启动时回到上次使用的工具（DevToys 习惯）：导航到工具页会记录，首页 / 设置页不覆盖记录，
+// 记录失效（工具被移除）时回首页。
+func TestRestoresLastToolOnLaunch(t *testing.T) {
+	_ = platform.StoreSet(lastToolKey, "")
+	a := NewApp("ux-test")
+	if a.selected.Peek() != pageHome {
+		t.Fatalf("without a record the app should start on home: %q", a.selected.Peek())
+	}
+	a.navigate("time")
+	if v, _ := platform.StoreGet(lastToolKey); v != "time" {
+		t.Fatalf("navigating to a tool should record it: %q", v)
+	}
+	a.navigate(pageSettings)
+	a.navigate(pageHome)
+	if v, _ := platform.StoreGet(lastToolKey); v != "time" {
+		t.Fatalf("settings / home must not overwrite the record: %q", v)
+	}
+	b := NewApp("ux-test")
+	if b.selected.Peek() != "time" {
+		t.Fatalf("relaunch should restore the last tool: %q", b.selected.Peek())
+	}
+	_ = platform.StoreSet(lastToolKey, "no-such-tool")
+	c := NewApp("ux-test")
+	if c.selected.Peek() != pageHome {
+		t.Fatalf("stale record should fall back to home: %q", c.selected.Peek())
+	}
+	_ = platform.StoreSet(lastToolKey, "")
 }

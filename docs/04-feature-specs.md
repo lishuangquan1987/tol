@@ -1927,3 +1927,4 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 +- **问题**：窗口每次以 1200×840 开在默认位置，调好的大小、放到副屏、最大化的状态重启即丢；DevToys 与系统应用都会记住。
 +- **实现**：`ui/window_bounds.go`（桌面专属）——偏好 `window.bounds.v1` 存 `x,y,w,h,max`；`AttachWindow` 后 `restoreWindowBounds` 恢复，`OnResize` / `OnMove` 300 ms 防抖保存。护栏：尺寸低于最小值（960×640）的记录视为无效；最小化 / 隐藏到托盘时不保存（Windows 最小化坐标是 -32000）；显示器布局变化后标题栏区域（左上角 +60 px）落在所有显示器工作区之外时放弃恢复，避免窗口开到屏幕外；拿不到工作区信息时不做该判断。
 +- **验证**：`TestWindowBoundsParseEncodeAndVisibility` 覆盖存取往返、非法记录、屏幕外不恢复 / 悬在边缘仍恢复 / 未知工作区不误判。Web 端无窗口概念，不编译此文件。
++- **启动回到上次的工具**：同一轮里顺手补上 DevToys 的另一个习惯——没有 `?tool=` / `?recipe=` 深链接时，启动直接回到上次使用的工具页（偏好 `tool.last`，`navigate` 到工具页时记录；首页 / 设置页不覆盖记录；记录的工具已不存在时回首页）。`TestRestoresLastToolOnLaunch` 覆盖。

@@ -36,6 +36,9 @@ const pageHome = "home"
 // pageSettings 是桌面端设置页（全局快捷键 / 托盘）的 ID。
 const pageSettings = "settings"
 
+// lastToolKey 记住上次使用的工具页，下次启动（无深链接时）直接回到它。
+const lastToolKey = "tool.last"
+
 // historyItem 是一条本次会话内的处理记录。
 type historyItem struct {
 	ToolID  string
@@ -646,6 +649,14 @@ func NewApp(version string) *App {
 		if raw := platform.URLParam("recipe"); raw != "" {
 			if _, err := recipe.Decode(raw); err == nil {
 				initialID = "recipe"
+			}
+		}
+	}
+	// 没有深链接时回到上次使用的工具（DevToys / 系统应用的习惯）；首页 / 设置页不记。
+	if initialID == pageHome {
+		if last, ok := platform.StoreGet(lastToolKey); ok {
+			if _, ok := registry.Get(last); ok {
+				initialID = last
 			}
 		}
 	}
@@ -1664,6 +1675,9 @@ func (a *App) navigate(id string) {
 	}
 	a.selected.Set(id)
 	a.recordRecent(id)
+	if _, ok := registry.Get(id); ok {
+		_ = platform.StoreSet(lastToolKey, id)
+	}
 	if id == pageHome || id == pageSettings {
 		platform.SetURLParam("tool", "")
 	} else {
