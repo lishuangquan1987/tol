@@ -1830,6 +1830,13 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **顺带**：首页快捷入口提示改为「在顶栏点击 ★ 可收藏当前工具」（此前仍写「在侧栏点击 ☆」）。
 - **验证**：`TestInputFocusesOnPageEnterOnly`——启动时首页输入框聚焦；切到 JSON 后 JSON 输入框聚焦；焦点在 jq 字段时点顶栏切主题，焦点不被抢回主输入框；390×844 切页不自动聚焦；切到 CIDR 页单行主输入聚焦。渲染核对：进入转义 / CIDR 页时主输入框带主色聚焦描边。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/`、js/wasm 编译通过。
 
+## 4.63 按一次热键就出结果：唤醒时自动识别剪贴板（2026-12-22，桌面）
+
+- **场景**：在别处复制了一段 JSON / 时间戳 / JWT，按 `Alt+Shift+T` 唤醒 TOL——此前只弹出窗口，还要再按一次 Ctrl+V。对标 Raycast / DevToys 的「打开即处理」，现在唤醒时若首页输入框为空，直接读取系统剪贴板填入并立即识别，结果与可执行动作一步到位。
+- **实现**：`wakeFromHotkey` 取代 `showMainWindow` 成为唤醒热键回调（托盘「显示」仍只显示窗口）；`readClipboardText` 为可替换桩（`mygo.Clipboard.ReadText()`）。四道护栏：开关关闭不读；不在首页或输入框非空不覆盖；剪贴板是 TOL 自己 2 分钟内复制的内容（`copyText` 记录 `lastCopyAt`，例如密码箱密码）不填；空白或超过首页自动识别上限（256 KiB）不填。
+- **设置**：全局快捷键卡片新增复选框「按唤醒快捷键弹出窗口时自动识别剪贴板内容」（默认开启，偏好 `wake.paste`，「恢复默认」同步复位）。Web 端没有全局热键，不提供。
+- **验证**：`TestWakeFromHotkeyRecognizesClipboard`——默认开启时填入并在 180 ms 后识别为时间戳；输入非空不覆盖；TOL 刚复制不填；开关关闭不填；空白剪贴板不填；不在首页不填。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/` 通过。
+
 ## 4.59 密码箱导入与加密备份（2026-12-22）
 
 设计规格 `docs/superpowers/specs/2026-12-22-vault-import-export-design.md`（用户确认：来源 `ToggleGroup` 平铺默认 TOL 备份、只做加密备份不提供明文导出、导入合并 + 自动去重）。

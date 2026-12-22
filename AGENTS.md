@@ -30,6 +30,8 @@
 
 - Round 15 粘贴即用（`docs/04` §4.62）：`navigate()` 切页后第一个主输入框 `AutoFocus()`（启动时首页即聚焦；主题 / 语言重建与输入中的重建不抢焦点；手机端不弹键盘）。因 ant 封装拿不到内层可聚焦元素，`textArea` / 新增 `mainTextInput` 改为自绘 ant 同款外观并持有内层 `ui.TextArea` / `ui.TextInput`（26 + 10 处调用改签名）；内层必须在 `frame.Children` 闭包内创建。首页快捷入口提示改为顶栏 ★。
 
+- Round 16 唤醒即识别（`docs/04` §4.63）：唤醒热键回调改为 `wakeFromHotkey`——首页输入框为空时直接读取系统剪贴板填入并立即识别（默认开启，设置页全局快捷键卡可关，偏好 `wake.paste`）；护栏：非首页 / 输入非空不覆盖、TOL 自己 2 分钟内复制的内容（`copyText` 记录 `lastCopyAt`）不填、空白或 >256 KiB 不填。`readClipboardText` 为测试桩；Web 无全局热键不提供。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

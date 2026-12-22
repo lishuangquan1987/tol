@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"runtime"
 	"strings"
+	"time"
 
 	mygo "github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -141,7 +142,7 @@ func (a *App) applyHotkeys() {
 		err := registerGlobalHotkey(acc, mygo.GlobalShortcutOptions{
 			ID:          "tol-wake",
 			Description: "Show TOL window",
-		}, a.showMainWindow)
+		}, a.wakeFromHotkey)
 		if err != nil {
 			a.wakeKeyFail = err.Error()
 			a.wakeKeyErr.Set(a.t("shot.hotkey_failed", err))
@@ -149,6 +150,32 @@ func (a *App) applyHotkeys() {
 			a.appliedWakeAcc = acc
 		}
 	}
+}
+
+// readClipboardText 读取系统剪贴板文本；单测替换为桩，不依赖真实剪贴板。
+var readClipboardText = func() string { return mygo.Clipboard.ReadText() }
+
+// wakePasteSelfCopyGuard 是「TOL 自己刚复制的内容不自动填入」的时间窗。
+const wakePasteSelfCopyGuard = 2 * time.Minute
+
+// wakeFromHotkey 是全局唤醒快捷键的入口：显示主窗口；若开启了「唤醒时识别剪贴板」且当前在
+// 首页、输入框为空，就把系统剪贴板文本填进去并立即识别——按一次热键就能看到结果，不用再
+// Ctrl+V（对标 Raycast / DevToys 的「打开即处理」）。剪贴板里是 TOL 自己刚复制的内容（如
+// 密码箱密码）时不自动填入，避免把密码明文摊在首页；超过首页自动识别上限的也不填。
+func (a *App) wakeFromHotkey() {
+	a.showMainWindow()
+	if !a.wakePaste.Peek() || a.selected.Peek() != pageHome || strings.TrimSpace(a.homeIn.Peek()) != "" {
+		return
+	}
+	if time.Since(a.lastCopyAt) < wakePasteSelfCopyGuard {
+		return
+	}
+	text := readClipboardText()
+	if strings.TrimSpace(text) == "" || len(text) > homeAutoMaxBytes {
+		return
+	}
+	a.homeIn.Set(text)
+	a.scheduleHomeAnalysis()
 }
 
 // refreshDesktopUI 在切换语言后刷新动态生成的桌面端文案（错误提示 / 托盘）。
@@ -288,6 +315,8 @@ func (a *App) resetAllSettings() {
 	_ = platform.StoreSet("tray.close", "true")
 	_ = platform.StoreSet("tray.min", "true")
 	_ = platform.StoreSet("shot.hideMain", "true")
+	a.wakePaste.Set(true)
+	_ = platform.StoreSet("wake.paste", "true")
 	if a.autostart.Peek() {
 		_ = a.applyAutostart(false)
 	} else {
@@ -496,6 +525,11 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 			recorderRow("settings.wake_hotkey", a.wakeKeySig, a.shotKeySig, a.wakeKeyErr)
 
 			ant.Paragraph(tr("settings.hotkeys_hint"), ant.TextSecondary())
+			ant.Checkbox(a.wakePaste, tr("settings.wake_paste"), ant.OnChange(func() {
+				_ = platform.StoreSet("wake.paste", boolText(a.wakePaste.Peek()))
+				a.settingsResetDone.Set(false)
+			}))
+			ant.Paragraph(tr("settings.wake_paste_hint"), ant.TextSecondary())
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("settings.reset_hotkeys"), ant.OnClick(a.resetHotkeys))
 			})

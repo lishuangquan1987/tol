@@ -83,6 +83,8 @@ type App struct {
 	autostartErrRaw   error
 	settingsResetDone *mgo.Signal[bool]
 	trayClose         *mgo.Signal[bool] // 关闭窗口时隐藏到托盘
+	wakePaste         *mgo.Signal[bool] // 唤醒快捷键弹出窗口时自动识别剪贴板内容（桌面）
+	lastCopyAt        time.Time         // 最近一次 TOL 自己写入剪贴板的时间，仅 UI 线程读写
 	trayMin           *mgo.Signal[bool] // 最小化窗口时隐藏到托盘
 	shotHideMain      *mgo.Signal[bool] // 截图时隐藏主窗口（微信默认隐藏；可关闭）
 	tray              *mygo.Tray
@@ -621,6 +623,11 @@ func NewApp(version string) *App {
 		shotHideMainInit = v != "false"
 	}
 	autostartInit := false
+	// 唤醒时自动识别剪贴板：默认开启（按一次热键就看到结果）；偏好为 "false" 时关闭。
+	wakePasteInit := true
+	if v, ok := platform.StoreGet("wake.paste"); ok {
+		wakePasteInit = v != "false"
+	}
 	if v, ok := platform.StoreGet("autostart.enabled"); ok {
 		autostartInit = v == "true"
 	}
@@ -669,6 +676,7 @@ func NewApp(version string) *App {
 		autostartErr:      mgo.NewSignal(""),
 		settingsResetDone: mgo.NewSignal(false),
 		trayClose:         mgo.NewSignal(trayCloseInit),
+		wakePaste:         mgo.NewSignal(wakePasteInit),
 		trayMin:           mgo.NewSignal(trayMinInit),
 		shotHideMain:      mgo.NewSignal(shotHideMainInit),
 
@@ -1722,6 +1730,7 @@ func (a *App) copyText(text string) {
 	if text == "" {
 		return
 	}
+	a.lastCopyAt = time.Now()
 	copied := false
 	func() {
 		defer func() { _ = recover() }()
