@@ -139,8 +139,8 @@ func TestCommandItemsOrderingAndActions(t *testing.T) {
 	if !(pos("nav:home") < pos("nav:qr") && pos("nav:qr") < pos("nav:hash") && pos("nav:hash") < pos("nav:escape")) {
 		t.Fatalf("unexpected order: %v", ids)
 	}
-	if !strings.HasPrefix(details["nav:qr"], "★ ") {
-		t.Fatalf("favorite detail should be starred, got %q", details["nav:qr"])
+	if !strings.HasPrefix(details["nav:qr"], i18n.T(i18n.ZhHans, "common.group_favorites")) {
+		t.Fatalf("favorite detail should be marked as favorite, got %q", details["nav:qr"])
 	}
 	if !strings.HasPrefix(details["nav:hash"], i18n.T(i18n.ZhHans, "common.group_recent")) {
 		t.Fatalf("recent detail prefix = %q", details["nav:hash"])

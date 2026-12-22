@@ -1417,7 +1417,7 @@ func (a *App) commandItems() []command.Item {
 		detail := tr(e.SummaryKey)
 		keywords := e.ID + " " + toolKeywords[e.ID]
 		if favSet[id] {
-			detail = "★ " + detail
+			detail = tr("common.group_favorites") + " · " + detail
 		} else if a.inRecent(id) {
 			detail = tr("common.group_recent") + " · " + detail
 		}

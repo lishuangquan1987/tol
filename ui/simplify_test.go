@@ -76,7 +76,7 @@ func TestSidebarCollapsibleGroupsNoRecentNoRowStars(t *testing.T) {
 		t.Fatalf("click topbar favorite toggle: %v", err)
 	}
 	tt.Frame()
-	if !a.isFavorite("json") || !tt.HasText("★ "+tr("tool.json.name")) {
+	if !a.isFavorite("json") || !tt.HasExactText(tr("tool.json.name")) {
 		t.Fatalf("favorite should be pinned in the sidebar: fav=%v texts=%s", a.isFavorite("json"), testerTexts(tt))
 	}
 	if err := tt.Click(tr("common.fav_remove_tip") + " " + tr("tool.json.name")); err != nil {

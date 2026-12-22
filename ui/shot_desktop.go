@@ -1831,10 +1831,10 @@ func (ed *shotEditor) view() {
 						s.Background(t.Surface),
 					)
 				ant.Tooltip(tr("shot.text_confirm_tip"), func() {
-					ant.Button("✓", ant.Size(ant.Small), ant.Primary(), ant.AriaLabel(tr("shot.text_confirm")), ant.OnClick(ed.commitText))
+					ant.Button("", ant.Size(ant.Small), ant.Primary(), ant.ButtonIcon(ant.Check), ant.AriaLabel(tr("shot.text_confirm")), ant.OnClick(ed.commitText))
 				})
 				ant.Tooltip(tr("shot.cancel_tip"), func() {
-					ant.Button("✕", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.cancel")), ant.OnClick(ed.cancelText))
+					ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Close), ant.AriaLabel(tr("shot.cancel")), ant.OnClick(ed.cancelText))
 				})
 			})
 		})

@@ -51,7 +51,7 @@ func (a *App) urlParamsPage() {
 							ant.AriaLabel(tr("escape.query_val")),
 							ant.OnChange(a.syncQuery))
 					})
-					ant.Button("✕", ant.ButtonText(), ant.AriaLabel(tr("escape.query_del")), ant.OnClick(func() {
+					ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Close), ant.AriaLabel(tr("escape.query_del")), ant.OnClick(func() {
 						a.deleteQueryRow(i)
 					}))
 				})

@@ -209,7 +209,8 @@ func (a *App) homeQuickCard(t *mgo.Theme, tr func(string, ...any) string) {
 						}
 						label := tr(e.NameKey)
 						if starred {
-							label = "★ " + label
+							ant.Button(label, ant.ButtonIcon(ant.Star), ant.OnClick(func() { a.navigate(id) }))
+							continue
 						}
 						id := id
 						ant.Button(label, ant.OnClick(func() { a.navigate(id) }))

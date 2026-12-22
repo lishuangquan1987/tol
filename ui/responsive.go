@@ -347,7 +347,7 @@ func (a *App) sidebar(lang i18n.Lang) {
 	side.Children(func() {
 		if mobile {
 			mgo.Row().Style(s.Width(s.Fill), s.MinHeight(t.Space(12)), s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
-				ant.Button("✕", ant.ButtonText(), ant.Size(ant.Large), ant.AriaLabel(tr("common.close")), ant.OnClick(func() { a.navOpen.Set(false) }))
+				ant.Button("", ant.ButtonText(), ant.Size(ant.Large), ant.ButtonIcon(ant.Close), ant.AriaLabel(tr("common.close")), ant.OnClick(func() { a.navOpen.Set(false) }))
 				ant.Title(tr("common.menu"), ant.H4)
 				mgo.Box().Style(s.Grow(1))
 			})
@@ -371,7 +371,7 @@ func (a *App) sidebar(lang i18n.Lang) {
 						navGroupLabel(t, tr("common.group_favorites"))
 						for _, id := range a.favTools {
 							if e, ok := registry.Get(id); ok {
-								a.navItem(sel, e.ID, "★ "+tr(e.NameKey))
+								a.navItem(sel, e.ID, tr(e.NameKey), ant.Star)
 							}
 						}
 					}
@@ -414,11 +414,15 @@ func (a *App) sidebar(lang i18n.Lang) {
 	})
 }
 
-func (a *App) navItem(selected, id, label string) {
+func (a *App) navItem(selected, id, label string, icon ...string) {
 	t := mgo.Untrack(mgo.Current().Theme)
 	opts := []ant.ControlOption{
 		ant.Block(),
 		ant.OnClick(func() { a.navigate(id) }),
+	}
+	// 收藏行用矢量星形图标而不是 ★ 字符：字符在真实渲染器的字体回退下不可靠。
+	if len(icon) > 0 {
+		opts = append(opts, ant.ButtonIcon(icon[0]))
 	}
 	if selected == id {
 		opts = append(opts, ant.Primary())
@@ -512,7 +516,7 @@ func (a *App) topbar(lang i18n.Lang) {
 	}
 	row.Children(func() {
 		if mobile {
-			ant.Button("☰", ant.ButtonText(), ant.Size(ant.Large), ant.AriaLabel(tr("common.menu")), ant.OnClick(func() { a.navOpen.Set(true) }))
+			ant.Button("", ant.ButtonText(), ant.Size(ant.Large), ant.ButtonIcon(ant.Menu), ant.AriaLabel(tr("common.menu")), ant.OnClick(func() { a.navOpen.Set(true) }))
 			ant.Title(tr("common.brand"), ant.H4)
 		}
 		mgo.Box().Style(s.Grow(1))

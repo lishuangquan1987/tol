@@ -166,13 +166,13 @@ func (p *shotPin) view() {
 			// 右上角悬浮按钮：复制 / 保存 / 关闭（图标 + 悬停提示）。
 			mgo.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(6), s.Gap(t.Space(0.5))).Children(func() {
 				ant.Tooltip(tr("shot.copy_tip"), func() {
-					ant.Button("⧉", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.copy")), ant.OnClick(p.copy))
+					ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Copy), ant.AriaLabel(tr("shot.copy")), ant.OnClick(p.copy))
 				})
 				ant.Tooltip(tr("shot.save_tip"), func() {
-					ant.Button("⇩", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("shot.save")), ant.OnClick(p.save))
+					ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Save), ant.AriaLabel(tr("shot.save")), ant.OnClick(p.save))
 				})
 				ant.Tooltip(tr("common.close"), func() {
-					ant.Button("✕", ant.Size(ant.Small), ant.ButtonText(), ant.AriaLabel(tr("common.close")), ant.OnClick(p.close))
+					ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Close), ant.AriaLabel(tr("common.close")), ant.OnClick(p.close))
 				})
 			})
 		}
