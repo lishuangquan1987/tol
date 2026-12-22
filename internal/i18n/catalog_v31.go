@@ -2,7 +2,7 @@ package i18n
 
 // catalog_v31 收录图片压缩 / 缩放自动处理、压缩收益元信息、参数校验与大图暂停文案。
 var extraV31Zh = map[string]string{
-	"image.desc":              "本地处理图片：压缩 JPEG 质量、限制最大宽高、PNG ↔ JPEG 转换，以及生成 16 / 32 / 48 多尺寸 ICO favicon。桌面端与 Web 端都可用；载入图片或参数变化后 260 ms 自动处理（自动不写历史）。",
+	"image.desc":              "本地处理图片：压缩 JPEG 质量、限制最大宽高、PNG ↔ JPEG 转换，以及生成 16 / 32 / 48 多尺寸 ICO favicon。桌面端与 Web 端都可用。",
 	"image.info":              "原图：%s · %d×%d · %s",
 	"image.result":            "%s · %s",
 	"image.result_saved":      "%s · %d×%d · %s · 较原图节省 %d%%",
@@ -18,7 +18,7 @@ var extraV31Zh = map[string]string{
 }
 
 var extraV31En = map[string]string{
-	"image.desc":              "Process images locally: JPEG quality compression, max width / height limits, PNG ↔ JPEG conversion, and multi-size ICO favicons (16 / 32 / 48). Works on desktop and Web; after loading an image or changing options it processes automatically after 260 ms (automatic runs are not saved to history).",
+	"image.desc":              "Process images locally: JPEG quality compression, max width / height limits, PNG ↔ JPEG conversion, and multi-size ICO favicons (16 / 32 / 48). Works on desktop and Web.",
 	"image.info":              "Original: %s · %d×%d · %s",
 	"image.result":            "%s · %s",
 	"image.result_saved":      "%s · %d×%d · %s · %d%% smaller than original",

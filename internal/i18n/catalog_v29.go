@@ -2,7 +2,7 @@ package i18n
 
 // catalog_v29 收录条形码自动生成、制式提示、结果元信息与长度上限文案。
 var extraV29Zh = map[string]string{
-	"barcode.desc":              "输入内容生成一维条码：Code 128 适合编号、链接等可打印 ASCII（最多 512 字符）；EAN-13 适合 12 / 13 位商品码（12 位自动补校验位）。内容或参数变化后 180 ms 自动生成并刷新预览（自动不写历史）；可复制 SVG 源码或保存 PNG / SVG 文件。",
+	"barcode.desc":              "输入内容生成一维条码：Code 128 适合编号、链接等可打印 ASCII（最多 512 字符）；EAN-13 适合 12 / 13 位商品码（12 位自动补校验位）。可复制 SVG 源码或保存 PNG / SVG 文件。",
 	"barcode.empty":             "输入内容后自动显示条形码预览；也可以点「填入示例」。",
 	"barcode.card":              "条码参数",
 	"barcode.preview_error":     "当前参数无法生成预览，请查看错误提示。",
@@ -16,7 +16,7 @@ var extraV29Zh = map[string]string{
 }
 
 var extraV29En = map[string]string{
-	"barcode.desc":              "Encode content as a 1D barcode: Code 128 for IDs, URLs and other printable ASCII (up to 512 characters); EAN-13 for 12/13-digit retail codes (checksum added for 12 digits). After 180 ms, content or option changes regenerate the barcode and preview automatically (automatic runs are not saved to history). Copy SVG source or save PNG / SVG files.",
+	"barcode.desc":              "Encode content as a 1D barcode: Code 128 for IDs, URLs and other printable ASCII (up to 512 characters); EAN-13 for 12/13-digit retail codes (checksum added for 12 digits). Copy the SVG source or save PNG / SVG files.",
 	"barcode.empty":             "Enter content to preview the barcode automatically, or click Load sample.",
 	"barcode.card":              "Barcode options",
 	"barcode.preview_error":     "The current options cannot render a preview; see the error above.",
