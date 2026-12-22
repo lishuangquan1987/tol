@@ -1744,3 +1744,19 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **验证**：`gofmt -l .` 为空；`go vet ./...`、`mygo vet .`、`go test -count=1 ./...`（`ui` 约 70 s）全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过。源码级评审未启动真实窗口截图；分段 / 下拉 / 折叠行为均由 `mgo.Tester` 在 1440×1000 与 390×844 两种视口验证。
 - **本轮未做（按评审优先级留待后续，均为独立改动）**：F3 侧栏 9 个分组合并为 4–5 个（flow / dev / daily / media 各只有 1–2 个工具，折叠后仍是 9 行标题）；F5 哈希 / 时间 / 转义等「一页多工具」拆成独立页面或页内 Tabs（按任务而非实现域命名）；F7 结果区 `CodeBlock` 加 `MaxHeight` + 内部滚动 + 展开（当前 200 KiB 展示截断仍会让结果很长）；F10 顶栏把密度与版本 Tag 移到设置页、删标语；F11 复制按钮三种样式统一为 `ant.ButtonIcon(ant.Copy)`、输入框改 `ant.AllowClear` ✕、示例进空状态；F12 每页 50–60 字 `desc` 收成一行副标题；F13 ≥1100 DIP 时输入 / 结果左右分栏（对标 DevToys / CyberChef / JSON 格式化站）；F14 设置页加「自动执行」全局开关。
 - **对标结论**（§2.7）：侧栏「收藏置顶 + 可折叠分组 + 命令面板承载最近」与 it-tools / VS Code / Raycast 的导航模型持平或更简；JSON / 转义的「分段模式 + 更多 + 单主操作」与 DevToys / CyberChef 的操作选择器同档，故意取舍是把结构对比 / Schema 校验与流式操作收进「更多」（次级操作，入口唯一）；多行输入固定高度 + 内部滚动与所有在线 JSON 格式化站的输入框行为一致。
+
+## 4.56 做减法第二轮：结果区滚动与顶栏收敛（2026-12-22）
+
+承接 §4.55.7 的后续项，按用户「这个要做」落地（设计规格 `docs/superpowers/specs/2026-12-22-simplify-round2-design.md`；拆页与分栏见 §4.57、§4.58）。
+
+### 4.56.1 结果区超过 24 行限高滚动 + 「展开全部」
+
+- `ui/responsive.go` 的 `codeBlock` 助手：结果 ≤ `codeBlockMaxLines`（24）行原样渲染；更多则包进固定 24 行高的 `ScrollView`（带 `common.result_region` 区域标签），结果卡上方出现文字按钮「展开全部」，点击放开为原样渲染并变成「收起」；展开状态是局部信号，结果变化（`Dynamic` 重建）即复位。复制按钮复制的仍是完整内容，`maxShowBytes` 截断规则不变。
+- `TestResultBlockScrollsAndExpands`：短结果无滚动区 / 无按钮；100 元素数组格式化后出现约 24 行高的滚动区，点「展开全部」放开并出现「收起」；换一份长结果后复位收起。
+
+### 4.56.2 顶栏只留四个控件，密度与版本进设置页
+
+- 桌面顶栏 `[★ 收藏当前工具] [搜索命令 (Ctrl+K)] [语言] [主题]`：删除常驻标语、密度切换按钮与版本 Tag；手机整屏菜单头部删版本 Tag、底部删密度按钮（保留命令面板入口）。命令面板的 `action:density` 保留。
+- 设置页（桌面与 Web 共用）新增「外观」卡片：`ant.Switch` 切换界面密度（标准 / 紧凑），页面底部一行「TOL 版本 x.y.z」；`App.setCompact(v)` 供已自行改信号的控件直接应用并持久化（`toggleDensity` 改为它的翻转封装），命令面板仍走 `toggleDensity`。
+- 删除 `common.slogan` key（zh / en）；新增 `common.expand_all / collapse / result_region`、`settings.appearance_card / density_label / version`（`catalog_v39.go`）。
+- `TestTopbarTrimmedSettingsCarryDensityAndVersion`：顶栏文本不含标语 / 密度 / 版本，仍含命令面板 / 语言 / 主题；设置页含外观卡与版本，点密度 Switch 后 `compact` 为真且偏好写入 `density=compact`；390×844 整屏菜单无版本 Tag / 密度按钮、仍有命令面板。

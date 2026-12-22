@@ -1059,9 +1059,14 @@ func (a *App) toggleTheme() {
 	a.themeRev.Set(a.themeRev.Peek() + 1)
 }
 
-func (a *App) toggleDensity() {
-	a.compact.Set(!a.compact.Peek())
-	if a.compact.Peek() {
+func (a *App) toggleDensity() { a.setCompact(!a.compact.Peek()) }
+
+// setCompact 应用给定密度并持久化；设置页的 Switch 已自行改信号，直接调它而不翻转。
+func (a *App) setCompact(compact bool) {
+	if a.compact.Peek() != compact {
+		a.compact.Set(compact)
+	}
+	if compact {
 		_ = platform.StoreSet("density", "compact")
 	} else {
 		_ = platform.StoreSet("density", "comfortable")

@@ -21,7 +21,6 @@ var zhHans = map[string]string{
 	"common.fill_sample":         "填入示例",
 	"common.home_nav":            "总览 · 粘贴即识别",
 	"common.lang_switch_aria":    "切换语言",
-	"common.slogan":              "本地优先 · 不联网也能用 · 数据不出本机",
 	"common.tagline":             "程序员日常工具箱",
 	"common.theme_aria":          "切换主题",
 	"common.theme_to_dark":       "切换为暗色",

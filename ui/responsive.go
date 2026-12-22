@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
@@ -41,9 +42,42 @@ func textArea(sig *mgo.Signal[string], rows int, opts ...ant.ControlOption) mgo.
 	return ant.TextArea(sig, opts...).Style(s.Align(s.Stretch), s.Height(h))
 }
 
-// codeBlock 渲染代码块（长文本由文本排版在窄屏自动折行）。
+// codeBlockMaxLines 是结果区代码块的最大显示行数：超过时限高内部滚动并提供「展开全部」，
+// 避免一份长结果把页面撑到数屏；复制按钮复制的仍是完整内容。
+const codeBlockMaxLines = 24
+
+// codeBlock 渲染结果代码块：≤ codeBlockMaxLines 行原样显示；更多则限高滚动，
+// 结果卡上方出现「展开全部」（结果变化后复位收起）。
 func (a *App) codeBlock(text string) mgo.Element {
-	return ant.CodeBlock(text)
+	if strings.Count(text, "\n") < codeBlockMaxLines {
+		return ant.CodeBlock(text)
+	}
+	c := mgo.Current()
+	t := mgo.Untrack(c.Theme)
+	expanded := mgo.NewSignal(false)
+	line := float32(math.Round(float64(1.5 * t.FontSize)))
+	return mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+		mgo.Dynamic(func() {
+			open := expanded.Get()
+			mgo.Row().Style(s.Width(s.Fill)).Children(func() {
+				mgo.Box().Style(s.Grow(1))
+				key := "common.expand_all"
+				if open {
+					key = "common.collapse"
+				}
+				ant.Button(a.t(key), ant.ButtonText(), ant.Size(ant.Small), ant.OnClick(func() { expanded.Set(!expanded.Peek()) }))
+			})
+		})
+		mgo.Dynamic(func() {
+			if expanded.Get() {
+				ant.CodeBlock(text)
+				return
+			}
+			mgo.ScrollView().Style(s.Width(s.Fill), s.Height(t.Space(4)+line*codeBlockMaxLines)).
+				Label(a.t("common.result_region")).
+				Children(func() { ant.CodeBlock(text) })
+		})
+	})
 }
 
 // clearButton 渲染统一的「清空」按钮：一次清掉传入的输入 / 结果 / 错误信号。
@@ -159,7 +193,6 @@ func (a *App) sidebar(lang i18n.Lang) {
 				ant.Button("✕", ant.ButtonText(), ant.Size(ant.Large), ant.AriaLabel(tr("common.close")), ant.OnClick(func() { a.navOpen.Set(false) }))
 				ant.Title(tr("common.menu"), ant.H4)
 				mgo.Box().Style(s.Grow(1))
-				ant.Tag("v" + a.Version)
 			})
 		} else {
 			ant.Title(tr("common.brand"), ant.H4)
@@ -219,11 +252,6 @@ func (a *App) sidebar(lang i18n.Lang) {
 					a.navOpen.Set(false)
 					a.pal.Open.Set(true)
 				}))
-				densityLabel := tr("common.density_comfortable")
-				if a.compact.Peek() {
-					densityLabel = tr("common.density_compact")
-				}
-				ant.Button(densityLabel, ant.AriaLabel(tr("common.density_aria")), ant.OnClick(a.toggleDensity))
 			})
 		}
 	})
@@ -299,7 +327,8 @@ func (a *App) favoriteToggle() {
 	})
 }
 
-// topbar 是顶部栏：桌面端显示标语与全部开关，移动端显示菜单、品牌与语言/主题切换。
+// topbar 是顶部栏，只放每页都要用的四个控件：收藏当前工具、命令面板、语言、主题；
+// 密度与版本在设置页。移动端为菜单、品牌、收藏、语言 / 主题。
 func (a *App) topbar(lang i18n.Lang) {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -323,8 +352,6 @@ func (a *App) topbar(lang i18n.Lang) {
 		if mobile {
 			ant.Button("☰", ant.ButtonText(), ant.Size(ant.Large), ant.AriaLabel(tr("common.menu")), ant.OnClick(func() { a.navOpen.Set(true) }))
 			ant.Title(tr("common.brand"), ant.H4)
-		} else {
-			ant.Paragraph(tr("common.slogan"), ant.TextSecondary())
 		}
 		mgo.Box().Style(s.Grow(1))
 		a.favoriteToggle()
@@ -350,16 +377,10 @@ func (a *App) topbar(lang i18n.Lang) {
 			other = i18n.ZhHans
 		}
 		ant.Button(i18n.Autonym(other), ant.ButtonText(), ant.AriaLabel(tr("common.lang_switch_aria")), ant.OnClick(a.toggleLanguage))
-		densityLabel := tr("common.density_comfortable")
-		if a.compact.Peek() {
-			densityLabel = tr("common.density_compact")
-		}
-		ant.Button(densityLabel, ant.ButtonText(), ant.AriaLabel(tr("common.density_aria")), ant.OnClick(a.toggleDensity))
 		label := tr("common.theme_to_dark")
 		if a.dark.Peek() {
 			label = tr("common.theme_to_light")
 		}
 		ant.Button(label, ant.ButtonText(), ant.AriaLabel(tr("common.theme_aria")), ant.OnClick(a.toggleTheme))
-		ant.Tag("v" + a.Version)
 	})
 }

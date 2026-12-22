@@ -39,7 +39,9 @@ func TestSettingsAutostartCheckboxClick(t *testing.T) {
 	}
 	a := NewApp("ux-test")
 	a.lang.Set(i18n.ZhHans)
-	tt := mgo.NewTester(a.View, 1440, 1000)
+	// 设置页顶部多了「外观」卡片后开机启动卡片落到 1000 高度之下；Tester 的点击要求元素可达，
+	// 用更高的视口让真实用户滚动后能点到的项在测试里也可点。
+	tt := mgo.NewTester(a.View, 1440, 2000)
 	defer tt.Close()
 	a.selected.Set("settings")
 	tt.Frame()

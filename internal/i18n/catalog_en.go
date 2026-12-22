@@ -21,7 +21,6 @@ var english = map[string]string{
 	"common.fill_sample":         "Load sample",
 	"common.home_nav":            "Overview · Paste & Detect",
 	"common.lang_switch_aria":    "Switch language",
-	"common.slogan":              "Local-first · Works offline · Data stays on your device",
 	"common.tagline":             "A daily toolbox for developers",
 	"common.theme_aria":          "Toggle theme",
 	"common.theme_to_dark":       "Switch to dark",
