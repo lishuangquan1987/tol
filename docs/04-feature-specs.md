@@ -1813,48 +1813,6 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **本轮统一验证记录（§4.56–§4.58 三个提交）**：`gofmt -l .` 为空、`git diff --check` 无告警；`go vet ./...`、`mygo vet .`、`go test -count=1 ./...` 全绿（`ui` 约 65–75 s；`TestImageAutoMetaValidationPauseAndHistory` 在并行重负载下出现过一次与本次改动无关的已知时序抖动，单独重跑 3 次与独占全量均通过，与 §4.54 记录一致）；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过。源码级验证：未启动真实窗口截图，分栏 / 折叠 / 滚动行为均由 `mgo.Tester` 在三种视口验证。
 - **后续未做**：转换 / 文本等页剩余的多方向按钮组（已高亮当前方向）收进「更多」；结果区虚拟化；分栏比例拖拽；哈希 / 时间等页的「结果区滚动」同样适用但卡片样式未单独调。
 
-## 4.61 做减法第三轮：格式转换 / 文本处理收成「分段 + 更多」；复制按钮与收藏图标统一（2026-12-22）
-
-- **格式转换**：14 个方向按钮 → `[JSON → YAML | YAML → JSON | CSV → JSON | 更多…]` 分段（`convMode`）+ 仅在「更多」段出现的下拉（`convMore`：TOML / CSV / XML / INI / ENV / SQL / query 共 11 个方向）+ 靠右的「运行」；选段或换下拉项即执行，输入后自动转换沿用当前方向；`syncConvMode` 让自动猜测的 JSON→YAML、首页带入、清空 / 回填都同步到分段；结果标题改为「结果 · <方向>」。手机端四段放不下，改为全量下拉（`convOpAll`）。`convertGroups` 与 `convert.group_*` 两个文案 key 删除。
-- **文本处理**：3 组 19 个操作按钮 → `[去空行 | 去重 | 转大写 | 更多…]` 分段（`textMode`）+ 「更多」下拉（其余 16 个操作）+ 「运行」；选段即执行，输入后自动沿用；`clearText` 复位到第一段；结果标题「结果 · <操作>」（查找替换显示为「结果 · 查找替换」）；`Ctrl/Cmd+Enter` 现在执行当前选中的操作（`hasPrimaryAction("text")`，此前因无默认操作不提供）。手机端全量下拉（`textOpAll`）。`textActionGroups` 与 `text.lines_title / clean_title / case_title` 三个文案 key 删除。
-- **复制按钮统一**：§4.60.4。
-- **不做**：设置页「自动执行」全局开关——`deferAuto` 同时承担「输入变化自动执行」与「填入示例后自动出结果」两条路径，一刀切会让所有页面的「填入示例」点了没结果，需逐页拆分显式 / 自动路径后再做。
-- **验证**：`ui/simplify_round3_test.go`（转换：低频方向不可见、选段即执行并同步、更多下拉、清空复位、手机全量下拉；文本：低频操作不可见、选段即去重、更多下拉同步、清空复位、主操作可用）；`TestHasPrimaryAction` 补 text；`TestConvertSQLDialectLabelAndHint` 改为选中「更多 → SQL」后断言方言标签。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/ ./internal/i18n/`、js/wasm 编译通过。
-
-## 4.62 粘贴即用：进入工具页时主输入框自动获得焦点（2026-12-22）
-
-- **问题**：§4.10 要求「进入页面输入框即获得焦点」，此前未实现——从侧栏 / 命令面板 / 首页识别切到工具页后还要再点一下输入框才能 Ctrl+V，比 DevToys / CyberChef 多一步。
-- **实现**：`navigate()` 切页时登记目标页（`armFocusOnEnter`），该页下一次构建中第一个主输入框 `AutoFocus()`；页面静态部分构建完成后清掉登记（密码箱等没有多行输入的页面不会在之后打开表单时乱抢焦点）。主题 / 语言切换重建、输入过程中的重建都不抢焦点；手机端不自动弹键盘。启动时首页输入框即获得焦点。
-- **前提**：`ant.TextArea` / `ant.TextInput` 返回的是外层容器，而 MyGo 的 `AutoFocus` / `Focus` 只认可聚焦元素本身（聚焦容器不会传给内部输入框，已用探针验证），ant 封装又拿不到内层元素。因此 `textArea` / 新增的 `mainTextInput` 改为自绘与 ant 同款外观（`t.Border` 描边、`t.Radius`、`t.Surface`、悬停 `ant.HoverColor(t, t.Accent)`、`FocusWithin` 主色描边 + 10% 光环、内层占位符色 `t.Text.Alpha(0.25)`），自己持有内层 `ui.TextArea` / `ui.TextInput`。全部 26 处多行输入与 10 个单行主输入（base / cidr / color / cron / naming / net / regex / snowflake / unit / urlparams）改用新签名；jq、查找替换等次要字段仍用 `ant.TextInput`。
-- **踩坑记录**：MyGo 在构造时把元素挂到*当时*的父容器——内层输入必须在 `frame.Children` 闭包里创建，在外面创建会挂到页面列上，文字画到框外。
-- **顺带**：首页快捷入口提示改为「在顶栏点击 ★ 可收藏当前工具」（此前仍写「在侧栏点击 ☆」）。
-- **验证**：`TestInputFocusesOnPageEnterOnly`——启动时首页输入框聚焦；切到 JSON 后 JSON 输入框聚焦；焦点在 jq 字段时点顶栏切主题，焦点不被抢回主输入框；390×844 切页不自动聚焦；切到 CIDR 页单行主输入聚焦。渲染核对：进入转义 / CIDR 页时主输入框带主色聚焦描边。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/`、js/wasm 编译通过。
-
-## 4.63 按一次热键就出结果：唤醒时自动识别剪贴板（2026-12-22，桌面）
-
-- **场景**：在别处复制了一段 JSON / 时间戳 / JWT，按 `Alt+Shift+T` 唤醒 TOL——此前只弹出窗口，还要再按一次 Ctrl+V。对标 Raycast / DevToys 的「打开即处理」，现在唤醒时若首页输入框为空，直接读取系统剪贴板填入并立即识别，结果与可执行动作一步到位。
-- **实现**：`wakeFromHotkey` 取代 `showMainWindow` 成为唤醒热键回调（托盘「显示」仍只显示窗口）；`readClipboardText` 为可替换桩（`mygo.Clipboard.ReadText()`）。四道护栏：开关关闭不读；不在首页或输入框非空不覆盖；剪贴板是 TOL 自己 2 分钟内复制的内容（`copyText` 记录 `lastCopyAt`，例如密码箱密码）不填；空白或超过首页自动识别上限（256 KiB）不填。
-- **设置**：全局快捷键卡片新增复选框「按唤醒快捷键弹出窗口时自动识别剪贴板内容」（默认开启，偏好 `wake.paste`，「恢复默认」同步复位）。Web 端没有全局热键，不提供。
-- **验证**：`TestWakeFromHotkeyRecognizesClipboard`——默认开启时填入并在 180 ms 后识别为时间戳；输入非空不覆盖；TOL 刚复制不填；开关关闭不填；空白剪贴板不填；不在首页不填。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/` 通过。
-
-## 4.64 空状态补齐：加密工具 / 雪花 ID / MD5 反查的「填入示例」（2026-12-22）
-
-- **审计**：按 §4.10「首次进入有用途说明 + 填入示例」逐页核对 33 页，缺示例按钮的只有 HMAC / AES（首次进入是空表单）、雪花 ID、MD5 反查三页（密码生成 / ID 生成 / Mock 已是首次即出结果，图片有「移除图片」）。
-- **补齐**：HMAC 填入密钥 + 消息并立即计算；AES 填入口令 + 明文并立即加密；雪花 ID 用当前时间生成一个 ID 填入并立即反解；MD5 反查填入 `123456` 的 MD5（内置字典可命中），首次进入就能看到完整的反查流程。
-- **验证**：`TestSampleButtonsProduceResults`——四个示例都立刻出结果，反查示例恢复出 `123456`。
-- **真实渲染核对的尝试**：Web 构建成功（`mygo build -platform web`，wasm 29.4 MB 未压缩），但本机 `agent-browser` 守护进程连 `data:` 页都无响应（环境问题，与本项目无关），浏览器截图核对未能进行；布局验证仍以 `mgo.Tester` 渲染为准。
-
-## 4.65 错误恢复：转换页的 JSON 语法错误带行列（2026-12-22）
-
-- **问题**：格式转换页默认方向是 JSON→YAML，粘错 JSON 时只显示「JSON 解析失败：invalid character '}' …」，没有位置；而 JSON 工作台早已能指到行列并给 `^` 上下文。同一份坏 JSON 在两页的报错口径不一致。
-- **实现**：`convertx.decodeJSON` 对 `*json.SyntaxError` 按字节偏移算出行列，报「JSON 解析失败：第 N 行第 M 列，<原因>」（`err.convert.json_pos`）；所有走 `decodeJSON` 的方向（YAML / CSV / XML / INI / ENV / TOML / SQL / query）一并受益。非语法错误（空输入、IO）保持原文案。
-- **验证**：`internal/tools/convertx/json_errpos_test.go`——第 2 行第 7 列 / 第 1 行 / 尾逗号三种坏 JSON 都带位置，空输入不误报位置。
-
-## 4.66 命令面板搜索实测：中英文 / 拼音 / 别名跨语言命中（2026-12-22）
-
-- **实测**：`ui/palette_search_test.go` 通过真实 `mgo.Tester` 打开 Ctrl+K 面板逐个查询：中文界面搜 `timestamp` / `时间戳` / `shijianchuo` / `sjc`（拼音全拼与首字母）→ 时间戳；`yaml` → 格式转换；`geshihua` → JSON 工作台；`regex` / `正则` → 正则测试；`base64` → 转义与编解码；`截图` → 设置（截图快捷键在那里）；`主题` → 切换主题；`收藏` → 收藏当前工具；`uuid` → ID 生成；`mima` → 密码生成。英文界面搜 `时间戳` 同样命中；空查询列出动作与工具；无结果显示「没有匹配的命令」。
-- **结论**：MyGo 命令面板的匹配是大小写不敏感的子序列 + 词边界加权，配合 `toolKeywords` 的中英文 / 拼音 / 别名，对标 Raycast 的搜索体验成立；只补了 `time` 的 `shijianchuo sjc` 让首字母查询有确定的关键词依据。此前没有任何面板测试，这次把口径固定下来，之后新增工具漏配关键词会被同类查询暴露。
-
 ## 4.59 密码箱导入与加密备份（2026-12-22）
 
 设计规格 `docs/superpowers/specs/2026-12-22-vault-import-export-design.md`（用户确认：来源 `ToggleGroup` 平铺默认 TOL 备份、只做加密备份不提供明文导出、导入合并 + 自动去重）。
@@ -1908,3 +1866,50 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - 复制动作此前三种样式并存：结构化结果行纯图标（base / cert / color / id / naming / net / unit / hash）、结果卡纯文字、首页 / 时间 / 转义候选小号文字。统一为 `a.copyFieldButton(opts…)`：`ant.Copy` 图标 + 「复制」文字 + 调用方 aria-label（§4.37 为密码箱选的「图标 + 文字」口径，图标单独出现不直观、小号文字与正文一样重）。
 - 顶栏「收藏当前工具」由 ★ / ☆ 字符改为 `ant.Star` 矢量图标按钮：已收藏主色实心、未收藏文字按钮。字符在真实渲染器的字体回退下不可靠（用户实机截图里那个位置显示成了应用图标）。
 - `TestSidebarCollapsibleGroupsNoRecentNoRowStars` 的星标计数改为按 aria-label 计数。
+
+## 4.61 做减法第三轮：格式转换 / 文本处理收成「分段 + 更多」；复制按钮与收藏图标统一（2026-12-22）
+
+- **格式转换**：14 个方向按钮 → `[JSON → YAML | YAML → JSON | CSV → JSON | 更多…]` 分段（`convMode`）+ 仅在「更多」段出现的下拉（`convMore`：TOML / CSV / XML / INI / ENV / SQL / query 共 11 个方向）+ 靠右的「运行」；选段或换下拉项即执行，输入后自动转换沿用当前方向；`syncConvMode` 让自动猜测的 JSON→YAML、首页带入、清空 / 回填都同步到分段；结果标题改为「结果 · <方向>」。手机端四段放不下，改为全量下拉（`convOpAll`）。`convertGroups` 与 `convert.group_*` 两个文案 key 删除。
+- **文本处理**：3 组 19 个操作按钮 → `[去空行 | 去重 | 转大写 | 更多…]` 分段（`textMode`）+ 「更多」下拉（其余 16 个操作）+ 「运行」；选段即执行，输入后自动沿用；`clearText` 复位到第一段；结果标题「结果 · <操作>」（查找替换显示为「结果 · 查找替换」）；`Ctrl/Cmd+Enter` 现在执行当前选中的操作（`hasPrimaryAction("text")`，此前因无默认操作不提供）。手机端全量下拉（`textOpAll`）。`textActionGroups` 与 `text.lines_title / clean_title / case_title` 三个文案 key 删除。
+- **复制按钮统一**：§4.60.4。
+- **不做**：设置页「自动执行」全局开关——`deferAuto` 同时承担「输入变化自动执行」与「填入示例后自动出结果」两条路径，一刀切会让所有页面的「填入示例」点了没结果，需逐页拆分显式 / 自动路径后再做。
+- **验证**：`ui/simplify_round3_test.go`（转换：低频方向不可见、选段即执行并同步、更多下拉、清空复位、手机全量下拉；文本：低频操作不可见、选段即去重、更多下拉同步、清空复位、主操作可用）；`TestHasPrimaryAction` 补 text；`TestConvertSQLDialectLabelAndHint` 改为选中「更多 → SQL」后断言方言标签。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/ ./internal/i18n/`、js/wasm 编译通过。
+
+## 4.62 粘贴即用：进入工具页时主输入框自动获得焦点（2026-12-22）
+
+- **问题**：§4.10 要求「进入页面输入框即获得焦点」，此前未实现——从侧栏 / 命令面板 / 首页识别切到工具页后还要再点一下输入框才能 Ctrl+V，比 DevToys / CyberChef 多一步。
+- **实现**：`navigate()` 切页时登记目标页（`armFocusOnEnter`），该页下一次构建中第一个主输入框 `AutoFocus()`；页面静态部分构建完成后清掉登记（密码箱等没有多行输入的页面不会在之后打开表单时乱抢焦点）。主题 / 语言切换重建、输入过程中的重建都不抢焦点；手机端不自动弹键盘。启动时首页输入框即获得焦点。
+- **前提**：`ant.TextArea` / `ant.TextInput` 返回的是外层容器，而 MyGo 的 `AutoFocus` / `Focus` 只认可聚焦元素本身（聚焦容器不会传给内部输入框，已用探针验证），ant 封装又拿不到内层元素。因此 `textArea` / 新增的 `mainTextInput` 改为自绘与 ant 同款外观（`t.Border` 描边、`t.Radius`、`t.Surface`、悬停 `ant.HoverColor(t, t.Accent)`、`FocusWithin` 主色描边 + 10% 光环、内层占位符色 `t.Text.Alpha(0.25)`），自己持有内层 `ui.TextArea` / `ui.TextInput`。全部 26 处多行输入与 10 个单行主输入（base / cidr / color / cron / naming / net / regex / snowflake / unit / urlparams）改用新签名；jq、查找替换等次要字段仍用 `ant.TextInput`。
+- **踩坑记录**：MyGo 在构造时把元素挂到*当时*的父容器——内层输入必须在 `frame.Children` 闭包里创建，在外面创建会挂到页面列上，文字画到框外。
+- **顺带**：首页快捷入口提示改为「在顶栏点击 ★ 可收藏当前工具」（此前仍写「在侧栏点击 ☆」）。
+- **验证**：`TestInputFocusesOnPageEnterOnly`——启动时首页输入框聚焦；切到 JSON 后 JSON 输入框聚焦；焦点在 jq 字段时点顶栏切主题，焦点不被抢回主输入框；390×844 切页不自动聚焦；切到 CIDR 页单行主输入聚焦。渲染核对：进入转义 / CIDR 页时主输入框带主色聚焦描边。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/`、js/wasm 编译通过。
+
+## 4.63 按一次热键就出结果：唤醒时自动识别剪贴板（2026-12-22，桌面）
+
+- **场景**：在别处复制了一段 JSON / 时间戳 / JWT，按 `Alt+Shift+T` 唤醒 TOL——此前只弹出窗口，还要再按一次 Ctrl+V。对标 Raycast / DevToys 的「打开即处理」，现在唤醒时若首页输入框为空，直接读取系统剪贴板填入并立即识别，结果与可执行动作一步到位。
+- **实现**：`wakeFromHotkey` 取代 `showMainWindow` 成为唤醒热键回调（托盘「显示」仍只显示窗口）；`readClipboardText` 为可替换桩（`mygo.Clipboard.ReadText()`）。四道护栏：开关关闭不读；不在首页或输入框非空不覆盖；剪贴板是 TOL 自己 2 分钟内复制的内容（`copyText` 记录 `lastCopyAt`，例如密码箱密码）不填；空白或超过首页自动识别上限（256 KiB）不填。
+- **设置**：全局快捷键卡片新增复选框「按唤醒快捷键弹出窗口时自动识别剪贴板内容」（默认开启，偏好 `wake.paste`，「恢复默认」同步复位）。Web 端没有全局热键，不提供。
+- **验证**：`TestWakeFromHotkeyRecognizesClipboard`——默认开启时填入并在 180 ms 后识别为时间戳；输入非空不覆盖；TOL 刚复制不填；开关关闭不填；空白剪贴板不填；不在首页不填。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/` 通过。
+
+## 4.64 空状态补齐：加密工具 / 雪花 ID / MD5 反查的「填入示例」（2026-12-22）
+
+- **审计**：按 §4.10「首次进入有用途说明 + 填入示例」逐页核对 33 页，缺示例按钮的只有 HMAC / AES（首次进入是空表单）、雪花 ID、MD5 反查三页（密码生成 / ID 生成 / Mock 已是首次即出结果，图片有「移除图片」）。
+- **补齐**：HMAC 填入密钥 + 消息并立即计算；AES 填入口令 + 明文并立即加密；雪花 ID 用当前时间生成一个 ID 填入并立即反解；MD5 反查填入 `123456` 的 MD5（内置字典可命中），首次进入就能看到完整的反查流程。
+- **验证**：`TestSampleButtonsProduceResults`——四个示例都立刻出结果，反查示例恢复出 `123456`。
+- **真实渲染核对的尝试**：Web 构建成功（`mygo build -platform web`，wasm 29.4 MB 未压缩），但本机 `agent-browser` 守护进程连 `data:` 页都无响应（环境问题，与本项目无关），浏览器截图核对未能进行；布局验证仍以 `mgo.Tester` 渲染为准。
+
+## 4.65 错误恢复：转换页的 JSON 语法错误带行列（2026-12-22）
+
+- **问题**：格式转换页默认方向是 JSON→YAML，粘错 JSON 时只显示「JSON 解析失败：invalid character '}' …」，没有位置；而 JSON 工作台早已能指到行列并给 `^` 上下文。同一份坏 JSON 在两页的报错口径不一致。
+- **实现**：`convertx.decodeJSON` 对 `*json.SyntaxError` 按字节偏移算出行列，报「JSON 解析失败：第 N 行第 M 列，<原因>」（`err.convert.json_pos`）；所有走 `decodeJSON` 的方向（YAML / CSV / XML / INI / ENV / TOML / SQL / query）一并受益。非语法错误（空输入、IO）保持原文案。
+- **验证**：`internal/tools/convertx/json_errpos_test.go`——第 2 行第 7 列 / 第 1 行 / 尾逗号三种坏 JSON 都带位置，空输入不误报位置。
+
+## 4.66 命令面板搜索实测：中英文 / 拼音 / 别名跨语言命中（2026-12-22）
+
+- **实测**：`ui/palette_search_test.go` 通过真实 `mgo.Tester` 打开 Ctrl+K 面板逐个查询：中文界面搜 `timestamp` / `时间戳` / `shijianchuo` / `sjc`（拼音全拼与首字母）→ 时间戳；`yaml` → 格式转换；`geshihua` → JSON 工作台；`regex` / `正则` → 正则测试；`base64` → 转义与编解码；`截图` → 设置（截图快捷键在那里）；`主题` → 切换主题；`收藏` → 收藏当前工具；`uuid` → ID 生成；`mima` → 密码生成。英文界面搜 `时间戳` 同样命中；空查询列出动作与工具；无结果显示「没有匹配的命令」。
+- **结论**：MyGo 命令面板的匹配是大小写不敏感的子序列 + 词边界加权，配合 `toolKeywords` 的中英文 / 拼音 / 别名，对标 Raycast 的搜索体验成立；只补了 `time` 的 `shijianchuo sjc` 让首字母查询有确定的关键词依据。此前没有任何面板测试，这次把口径固定下来，之后新增工具漏配关键词会被同类查询暴露。
+
+## 4.67 手机视口逐页核对：主输入框与操作按钮不横向溢出（2026-12-22）
+
+- **背景**：§4.62 把 26 处多行输入与 10 处单行主输入改为自绘输入框，§4.61 给转换 / 文本页加了「分段 + 运行」行，按 §2.7.4 必须在 390×844 实测无横向溢出。
+- **实测**：`ui/mobile_overflow_test.go` 在 390×844 下逐页切到 24 个有主输入框的页面，用 `Tester.Find` 取主输入框、「清空」、「运行」的矩形，断言全部落在 `[0, 390]` 内——全部通过。
