@@ -65,7 +65,6 @@ func (a *App) cryptoPage() {
 					ant.OnChange(a.scheduleHMAC))
 			})
 
-			ant.Paragraph(tr("crypto.hmac_live_hint", cryptoAutoMaxBytes/1024), ant.TextSecondary())
 			mgo.Dynamic(func() {
 				if a.cryptoHmacPaused.Get() {
 					ant.Alert(tr("crypto.hmac_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("crypto.hmac_paused_desc", cryptoAutoMaxBytes/1024)))
@@ -108,7 +107,6 @@ func (a *App) cryptoPage() {
 					ant.OnChange(a.scheduleAES))
 			})
 			ant.Paragraph(tr("crypto.aes_hint"), ant.TextSecondary())
-			ant.Paragraph(tr("crypto.aes_live_hint", cryptoAutoMaxBytes/1024), ant.TextSecondary())
 			mgo.Dynamic(func() {
 				if a.cryptoAesPaused.Get() {
 					ant.Alert(tr("crypto.aes_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("crypto.aes_paused_desc", cryptoAutoMaxBytes/1024)))

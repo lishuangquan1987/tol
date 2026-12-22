@@ -3,7 +3,6 @@ package i18n
 // catalog_v28 收录二维码自动生成 / 预览暂停、模板实时填入、保存 SVG 与反向解码自动识别文案。
 var extraV28Zh = map[string]string{
 	"qr.desc":                "把文本或链接生成二维码：可选纠错级别 L / M / Q / H 与前景 / 背景色，输入或参数变化后 200 ms 自动生成并更新实时预览（自动不写历史）；模板字段变化也会自动填入内容；可复制 SVG 源码、保存 SVG / PNG、批量导出 ZIP，或从图片反向解码。",
-	"qr.live_hint":           "内容、纠错级别、前景 / 背景色变化后 200 ms 自动生成并刷新预览（自动不写历史）；输入超过 %d KiB 时暂停自动生成，点「生成 SVG」仍可立即运行。",
 	"qr.live_paused_title":   "已暂停自动生成",
 	"qr.live_paused_desc":    "当前输入超过 %d KiB，为保持界面流畅已暂停自动生成与预览；点「生成 SVG」仍可立即处理。",
 	"qr.preview_error":       "当前参数无法生成预览，请查看上方错误提示。",
@@ -18,7 +17,6 @@ var extraV28Zh = map[string]string{
 
 var extraV28En = map[string]string{
 	"qr.desc":                "Generate a QR code from text or a URL: choose error correction L / M / Q / H and foreground / background colors; after 200 ms the QR and live preview regenerate automatically (automatic runs are not saved to history). Template field changes also fill the content automatically. Copy the SVG source, save SVG / PNG, export a batch ZIP, or decode a QR code from an image.",
-	"qr.live_hint":           "After 200 ms, content, error correction and foreground / background color changes regenerate the QR and live preview automatically (automatic runs are not saved to history). Automatic runs pause above %d KiB; Generate SVG still runs immediately.",
 	"qr.live_paused_title":   "Automatic generation paused",
 	"qr.live_paused_desc":    "The input exceeds %d KiB, so automatic generation and preview are paused to keep the UI responsive. Generate SVG still runs immediately.",
 	"qr.preview_error":       "The current options cannot render a preview; see the error above.",

@@ -79,7 +79,6 @@ func (a *App) regexPage() {
 				ant.Paragraph(tr("regex.pcre_off_hint"), ant.TextSecondary())
 			}
 		})
-		ant.Paragraph(tr("regex.live_hint"), ant.TextSecondary())
 
 		textArea(a.reInput,
 			6,

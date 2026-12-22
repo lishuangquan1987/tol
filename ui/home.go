@@ -67,7 +67,6 @@ func (a *App) homePage() {
 			ant.Button(tr("home.analyze"), ant.OnClick(a.runHomeAnalysis))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearHome))
 		})
-		ant.Paragraph(tr("home.live_hint"), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.homeAutoPaused.Get() {
 				ant.Alert(tr("home.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("home.live_paused_desc")))

@@ -12,10 +12,11 @@ import (
 
 // 收藏与最近使用的持久化 key 与上限（桌面端写入偏好文件、Web 端写入 localStorage）。
 const (
-	favStoreKey    = "fav_tools.v1"
-	recentStoreKey = "recent_tools.v1"
-	maxFavTools    = 12
-	maxRecentTools = 6
+	favStoreKey       = "fav_tools.v1"
+	recentStoreKey    = "recent_tools.v1"
+	navGroupsStoreKey = "nav_groups.v1"
+	maxFavTools       = 12
+	maxRecentTools    = 6
 )
 
 // quickSuggested 是首次使用（还没有收藏 / 最近记录）时首页展示的推荐工具。
@@ -209,6 +210,55 @@ func (a *App) recordRecent(id string) {
 	a.recentTools = next
 	saveToolList(recentStoreKey, next)
 	a.recentRev.Set(a.recentRev.Peek() + 1)
+}
+
+// loadNavGroups 读取用户显式展开 / 折叠的侧栏分组（"group.key=1/0" 逗号分隔），
+// 只保留仍在注册表中的分组；未记录的分组按“只展开当前工具所在分组”的默认规则显示。
+func loadNavGroups() map[string]bool {
+	out := map[string]bool{}
+	raw, ok := platform.StoreGet(navGroupsStoreKey)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return out
+	}
+	for _, part := range strings.Split(raw, ",") {
+		k, v, found := strings.Cut(strings.TrimSpace(part), "=")
+		if !found || !registry.HasGroup(k) {
+			continue
+		}
+		out[k] = v == "1"
+	}
+	return out
+}
+
+// saveNavGroups 按注册表分组顺序持久化显式状态，保证写入内容确定。
+func saveNavGroups(open map[string]bool) {
+	parts := make([]string, 0, len(open))
+	for _, g := range registry.Groups() {
+		if v, ok := open[g]; ok {
+			parts = append(parts, g+"="+map[bool]string{true: "1", false: "0"}[v])
+		}
+	}
+	_ = platform.StoreSet(navGroupsStoreKey, strings.Join(parts, ","))
+}
+
+// navGroupOpen 报告侧栏分组是否展开：用户点过的分组以其显式状态为准，
+// 其余只在当前工具属于该分组时展开（首页 / 设置页下全部分组收起）。
+func (a *App) navGroupOpen(group, selected string) bool {
+	if open, ok := a.navGroups[group]; ok {
+		return open
+	}
+	return group == registry.GroupOf(selected)
+}
+
+// toggleNavGroup 反转分组展开状态并持久化。以当前视觉状态为基准取反，
+// 让“随当前工具自动展开”的分组点一下就是收起，而不是再点一次才收起。
+func (a *App) toggleNavGroup(group string) {
+	if !registry.HasGroup(group) {
+		return
+	}
+	a.navGroups[group] = !a.navGroupOpen(group, a.selected.Peek())
+	saveNavGroups(a.navGroups)
+	a.navGroupsRev.Set(a.navGroupsRev.Peek() + 1)
 }
 
 // hasPrimaryAction 报告工具是否支持 Ctrl/Cmd+Enter 的主操作。

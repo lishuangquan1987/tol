@@ -97,7 +97,6 @@ func (a *App) diffPage() {
 			})
 		}
 
-		ant.Paragraph(tr("diff.live_hint", diffAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.diffAutoPaused.Get() {
 				ant.Alert(tr("diff.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("diff.live_paused_desc", diffAutoMaxBytes/1024)))

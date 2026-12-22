@@ -3,7 +3,6 @@ package i18n
 // catalog_v24 收录颜色 CMYK / 对比度、自动解析、暂停与逐项复制文案。
 var extraV24Zh = map[string]string{
 	"color.desc":              "解析并转换颜色：支持 #RGB、#RRGGBB、rgb(r,g,b)、hsl(h,s%,l%)、hsv(h,s%,v%) 与 cmyk(c%,m%,y%,k%)，实时预览色块，输出 HEX / RGB / HSL / HSV / CMYK，并附带 WCAG 文本对比度参考。",
-	"color.live_hint":         "颜色值变化后 140 ms 自动换算（不写历史）；输入超过 %d KiB 时暂停自动换算，点「转换」仍可立即运行。",
 	"color.live_paused_title": "已暂停自动换算",
 	"color.live_paused_desc":  "当前输入超过 %d KiB，为保持界面流畅未自动换算；点「转换」仍可立即处理。",
 	"color.cmyk":              "CMYK",
@@ -22,7 +21,6 @@ var extraV24Zh = map[string]string{
 
 var extraV24En = map[string]string{
 	"color.desc":              "Parse and convert colors: accepts #RGB, #RRGGBB, rgb(r,g,b), hsl(h,s%,l%), hsv(h,s%,v%) and cmyk(c%,m%,y%,k%); live swatch, HEX / RGB / HSL / HSV / CMYK values, plus WCAG text-contrast guidance.",
-	"color.live_hint":         "Color changes convert automatically after 140 ms (no history entry). Automatic runs pause above %d KiB; Convert still runs immediately.",
 	"color.live_paused_title": "Automatic conversion paused",
 	"color.live_paused_desc":  "The input exceeds %d KiB. Automatic conversion is paused to keep the UI responsive; click Convert to run now.",
 	"color.cmyk":              "CMYK",

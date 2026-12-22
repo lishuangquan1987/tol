@@ -57,7 +57,6 @@ func (a *App) timePage() {
 			}))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearTime))
 		})
-		ant.Paragraph(tr("time.live_hint", timeAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.timeAutoPaused.Get() {
 				ant.Alert(tr("time.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("time.live_paused_desc", timeAutoMaxBytes/1024)))

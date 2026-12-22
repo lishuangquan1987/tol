@@ -94,7 +94,6 @@ func (a *App) imagePage() {
 				})
 			})
 			ant.Paragraph(tr("image.quality_hint"), ant.TextSecondary())
-			ant.Paragraph(tr("image.live_hint"), ant.TextSecondary())
 			mgo.Dynamic(func() {
 				if a.imgAutoPaused.Get() {
 					ant.Alert(tr("image.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("image.live_paused_desc")))

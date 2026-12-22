@@ -33,7 +33,6 @@ func (a *App) composePage() {
 			ant.AriaLabel(tr("compose.input_aria")),
 			ant.OnChange(a.scheduleCompose))
 
-		ant.Paragraph(tr("compose.live_hint", composeAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.compAutoPaused.Get() {
 				ant.Alert(tr("compose.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("compose.live_paused_desc", composeAutoMaxBytes/1024)))

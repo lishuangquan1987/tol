@@ -54,7 +54,6 @@ func (a *App) jwtPage() {
 			ant.AriaLabel(tr("jwt.secret_aria")),
 			ant.OnChange(a.scheduleJWT))
 
-		ant.Paragraph(tr("jwt.live_hint", jwtAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.jwtAutoPaused.Get() {
 				ant.Alert(tr("jwt.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("jwt.live_paused_desc", jwtAutoMaxBytes/1024)))

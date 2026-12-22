@@ -2,7 +2,6 @@ package i18n
 
 // catalog_v12 收录文本对比自动比较、交换与逐行着色预览的文案。
 var extraV12Zh = map[string]string{
-	"diff.live_hint":         "修改两侧文本或选项后自动比较（220 ms 防抖）；两侧合计超过 %d KiB 暂停自动比较，点「对比」可立即运行。",
 	"diff.live_paused_title": "已暂停自动对比",
 	"diff.live_paused_desc":  "两侧文本合计超过 %d KiB，为保持界面流畅未自动比较；点击「对比」可立即运行。",
 	"diff.swap":              "交换左右",
@@ -15,7 +14,6 @@ var extraV12Zh = map[string]string{
 }
 
 var extraV12En = map[string]string{
-	"diff.live_hint":         "Text or option changes compare automatically (220 ms debounce). Automatic runs pause above %d KiB combined; click Compare to run immediately.",
 	"diff.live_paused_title": "Auto-compare paused",
 	"diff.live_paused_desc":  "The two sides exceed %d KiB combined. Automatic comparison is paused to keep the UI responsive; click Compare to run now.",
 	"diff.swap":              "Swap sides",

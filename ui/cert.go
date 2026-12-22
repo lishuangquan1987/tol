@@ -42,7 +42,6 @@ func (a *App) certPage() {
 			}))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCert))
 		})
-		ant.Paragraph(tr("cert.live_hint", certAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.certAutoPaused.Get() {
 				ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))

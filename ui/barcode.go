@@ -162,7 +162,6 @@ func (a *App) barcodePage() {
 					ant.Button(tr("barcode.save_svg"), ant.Disabled(svg == ""), ant.OnClick(a.saveBarcodeSVG))
 				})
 			})
-			ant.Paragraph(tr("barcode.live_hint", barcodeAutoMaxBytes/1024), ant.TextSecondary())
 			mgo.Dynamic(func() {
 				if a.barcodeAutoPaused.Get() {
 					ant.Alert(tr("barcode.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("barcode.live_paused_desc", barcodeAutoMaxBytes/1024)))

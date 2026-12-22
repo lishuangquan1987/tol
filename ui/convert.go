@@ -73,7 +73,6 @@ func (a *App) convertPage() {
 			ant.AriaLabel(tr("convert.aria")),
 			ant.OnChange(a.scheduleConvert))
 
-		ant.Paragraph(tr("convert.live_hint", convertAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.convAutoPaused.Get() {
 				ant.Alert(tr("convert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("convert.live_paused_desc", convertAutoMaxBytes/1024)))

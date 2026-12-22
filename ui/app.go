@@ -48,21 +48,23 @@ type historyItem struct {
 type App struct {
 	Version string
 
-	dark        *mgo.Signal[bool]
-	compact     *mgo.Signal[bool]
-	lang        *mgo.Signal[i18n.Lang]
-	themeRev    *mgo.Signal[int]
-	selected    *mgo.Signal[string]
-	scroll      *mgo.ScrollState
-	pal         *command.State
-	historyRev  *mgo.Signal[int]
-	history     []historyItem // 只在 UI 线程读写；变更后 bump historyRev
-	favRev      *mgo.Signal[int]
-	recentRev   *mgo.Signal[int]
-	favTools    []string // 收藏的工具 ID（有序），仅 UI 线程读写
-	recentTools []string // 最近打开的工具 ID（最新在前），仅 UI 线程读写
-	mobileNow   bool     // 当前是否单栏布局（由窗口宽度决定，只在布局重建时更新）
-	navOpen     *mgo.Signal[bool]
+	dark         *mgo.Signal[bool]
+	compact      *mgo.Signal[bool]
+	lang         *mgo.Signal[i18n.Lang]
+	themeRev     *mgo.Signal[int]
+	selected     *mgo.Signal[string]
+	scroll       *mgo.ScrollState
+	pal          *command.State
+	historyRev   *mgo.Signal[int]
+	history      []historyItem // 只在 UI 线程读写；变更后 bump historyRev
+	favRev       *mgo.Signal[int]
+	recentRev    *mgo.Signal[int]
+	favTools     []string        // 收藏的工具 ID（有序），仅 UI 线程读写
+	recentTools  []string        // 最近打开的工具 ID（最新在前），仅 UI 线程读写
+	navGroups    map[string]bool // 侧栏分组被用户显式展开 / 折叠的状态；未记录的分组只随当前工具自动展开，仅 UI 线程读写
+	navGroupsRev *mgo.Signal[int]
+	mobileNow    bool // 当前是否单栏布局（由窗口宽度决定，只在布局重建时更新）
+	navOpen      *mgo.Signal[bool]
 
 	// 桌面端主窗口（截图“贴到 TOL 窗口”时显示并聚焦）
 	mainWin     *mygo.Window
@@ -113,7 +115,8 @@ type App struct {
 	jsonSort        *mgo.Signal[bool]
 	jsonEscapeASCII *mgo.Signal[bool]
 	jsonInB         *mgo.Signal[string]
-	jsonGen         *mgo.Signal[int] // 0 普通结果 / 1 Go 结构体 / 2 TS 接口 / 3 结构对比 / 4 Schema 校验
+	jsonMode        *mgo.Signal[int]    // 模式分段：0 格式化 / 1 压缩 / 2 校验 / 3 更多
+	jsonMore        *mgo.Signal[string] // 「更多」下拉当前操作（go / ts / stream_* / ndjson / struct_diff / schema）
 	jsonAutoPaused  *mgo.Signal[bool]
 	jsonErrCtx      *mgo.Signal[*jsonErrorContext]
 	timeAutoPaused  *mgo.Signal[bool]
@@ -126,7 +129,10 @@ type App struct {
 	escB64URL     *mgo.Signal[bool]
 	escSmart      *mgo.Signal[*escapeSmartState]
 	escAutoPaused *mgo.Signal[bool]
-	escRev        *mgo.Signal[int] // 操作 / 清空后递增，让智能建议刷新去重状态
+	escRev        *mgo.Signal[int]    // 操作 / 清空后递增，让智能建议刷新去重状态
+	escMode       *mgo.Signal[int]    // 桌面端模式分段：0 去转义 / 1 Base64 编码 / 2 Base64 解码 / 3 更多
+	escMore       *mgo.Signal[string] // 桌面端「更多」下拉当前操作（URL / JSON / Hex / Base32 / HTML / 乱码 / GBK）
+	escOpAll      *mgo.Signal[string] // 手机端全量操作下拉当前项
 
 	// URL query 参数表
 	escQueryIn *mgo.Signal[string]
@@ -628,17 +634,19 @@ func NewApp(version string) *App {
 		Version:   version,
 		mobileNow: vw > 0 && float32(vw) < mobileBreakpoint,
 
-		dark:       mgo.NewSignal(darkInit),
-		compact:    mgo.NewSignal(compactInit),
-		lang:       mgo.NewSignal(i18n.Parse(mygo.App.Locale())),
-		themeRev:   mgo.NewSignal(0),
-		selected:   mgo.NewSignal(initialID),
-		scroll:     mgo.NewScrollState(),
-		pal:        command.NewState(),
-		historyRev: mgo.NewSignal(0),
-		favRev:     mgo.NewSignal(0),
-		recentRev:  mgo.NewSignal(0),
-		navOpen:    mgo.NewSignal(false),
+		dark:         mgo.NewSignal(darkInit),
+		compact:      mgo.NewSignal(compactInit),
+		lang:         mgo.NewSignal(i18n.Parse(mygo.App.Locale())),
+		themeRev:     mgo.NewSignal(0),
+		selected:     mgo.NewSignal(initialID),
+		scroll:       mgo.NewScrollState(),
+		pal:          command.NewState(),
+		historyRev:   mgo.NewSignal(0),
+		favRev:       mgo.NewSignal(0),
+		recentRev:    mgo.NewSignal(0),
+		navGroups:    loadNavGroups(),
+		navGroupsRev: mgo.NewSignal(0),
+		navOpen:      mgo.NewSignal(false),
 
 		shotKeySig:        mgo.NewSignal(mgo.KeyShortcut{}),
 		wakeKeySig:        mgo.NewSignal(mgo.KeyShortcut{}),
@@ -669,7 +677,8 @@ func NewApp(version string) *App {
 		jsonSort:        mgo.NewSignal(false),
 		jsonEscapeASCII: mgo.NewSignal(false),
 		jsonInB:         mgo.NewSignal(""),
-		jsonGen:         mgo.NewSignal(0),
+		jsonMode:        mgo.NewSignal(0),
+		jsonMore:        mgo.NewSignal("go"),
 		jsonAutoPaused:  mgo.NewSignal(false),
 		jsonErrCtx:      mgo.NewSignal[*jsonErrorContext](nil),
 		timeAutoPaused:  mgo.NewSignal(false),
@@ -682,6 +691,9 @@ func NewApp(version string) *App {
 		escSmart:      mgo.NewSignal(&escapeSmartState{}),
 		escAutoPaused: mgo.NewSignal(false),
 		escRev:        mgo.NewSignal(0),
+		escMode:       mgo.NewSignal(0),
+		escMore:       mgo.NewSignal("urlenc"),
+		escOpAll:      mgo.NewSignal("unescape"),
 
 		escQueryIn: mgo.NewSignal(""),
 		queryRev:   mgo.NewSignal(0),
@@ -1470,16 +1482,7 @@ func (a *App) openWith(toolID, text string) {
 		// 不再要求用户在工具页重复点一次格式化。
 		a.runJSON("format")
 	case "escape":
-		a.escAutoGen++
-		a.escPickGen++
-		a.escIn.Set(text)
-		a.lastEscOp = ""
-		a.escPickErrRaw = nil
-		a.escOut.Set("")
-		a.escErr.Set("")
-		a.escAutoPaused.Set(false)
-		a.refreshEscapeSmartNow()
-		a.bumpEscRev()
+		a.openWithEscape(text)
 	case "convert":
 		a.openWithConvert(text)
 	case "base":

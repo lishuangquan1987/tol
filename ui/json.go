@@ -76,6 +76,25 @@ func (a *App) jsonPage() {
 			ant.AriaLabel(tr("json.aria")),
 			ant.OnChange(a.scheduleJSON))
 
+		// 模式行：分段选择器承载 3 个常用操作 + 「更多」（生成 / 流式 / 对比 / Schema 收进下拉），
+		// 当前段即当前操作，一眼可见；右侧一颗主操作「运行」——自动执行已覆盖日常刷新，
+		// 它是 > 256 KiB 暂停后唯一的显式执行入口，也让页面的主按钮唯一且明显。
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ant.Segmented(a.jsonMode, []string{tr("json.format"), tr("json.minify"), tr("json.validate"), tr("common.more")},
+				ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonCurrentOp()) }))
+			mgo.Dynamic(func() {
+				if a.jsonMode.Get() != jsonModeMore {
+					return
+				}
+				items := make([]ant.SelectItem[string], 0, len(jsonMoreOps))
+				for _, op := range jsonMoreOps {
+					items = append(items, ant.SelectItem[string]{Label: tr(jsonOpLabelKey(op)), Value: op})
+				}
+				ant.SelectOf(a.jsonMore, items, ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runJSON(a.jsonMore.Peek()) }))
+			})
+			ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runJSON(a.jsonCurrentOp()) }))
+		})
+
 		// 输入选项一行：缩进风格 / 键排序 / 非 ASCII 转义，填充示例靠右。
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			mgo.Dynamic(func() {
@@ -90,18 +109,6 @@ func (a *App) jsonPage() {
 			}))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearJSON))
 		})
-		// 操作按钮单独一行，按“格式化 / 生成代码 / 流式处理”分组排列。
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ant.Button(tr("json.format"), ant.Primary(), ant.OnClick(func() { a.runJSON("format") }))
-			ant.Button(tr("json.minify"), ant.OnClick(func() { a.runJSON("minify") }))
-			ant.Button(tr("json.validate"), ant.OnClick(func() { a.runJSON("validate") }))
-			ant.Button(tr("json.gen_go"), ant.OnClick(func() { a.runJSON("go") }))
-			ant.Button(tr("json.gen_ts"), ant.OnClick(func() { a.runJSON("ts") }))
-			ant.Button(tr("json.stream_format"), ant.OnClick(func() { a.runJSON("stream_format") }))
-			ant.Button(tr("json.stream_minify"), ant.OnClick(func() { a.runJSON("stream_minify") }))
-			ant.Button(tr("json.ndjson"), ant.OnClick(func() { a.runJSON("ndjson") }))
-		})
-		ant.Paragraph(tr("json.live_hint", jsonAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.jsonAutoPaused.Get() {
 				ant.Alert(tr("json.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("json.live_paused_desc", jsonAutoMaxBytes/1024)))
@@ -122,20 +129,14 @@ func (a *App) jsonPage() {
 
 		mgo.Dynamic(func() {
 			out := a.jsonOut.Get()
+			// 模式信号一并读取：切换操作但输出恰好相同时，标题仍随操作刷新。
+			_ = a.jsonMode.Get()
+			_ = a.jsonMore.Get()
 			if strings.TrimSpace(out) == "" {
 				return
 			}
-			title := tr("json.result")
-			switch a.jsonGen.Get() {
-			case 1:
-				title = tr("json.go_struct")
-			case 2:
-				title = tr("json.ts_interface")
-			case 3:
-				title = tr("json.diff_title")
-			case 4:
-				title = tr("json.schema_title")
-			}
+			// 结果卡标题点明当前操作，与模式选择器互相印证。
+			title := tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp)))
 			ant.Card(title, func() {
 				a.codeBlock(a.clip(out))
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -147,7 +148,8 @@ func (a *App) jsonPage() {
 			})
 		})
 
-		// 对比 / Schema 是次级操作，放在主结果之后，避免把高频的格式化结果挤出首屏。
+		// 对比 / Schema 的 B 面板：对应操作在「更多」下拉里（次级），这里只放输入与示例，
+		// 避免同一操作出现两个入口。
 		ant.Card(tr("json.compare_label"), func() {
 			textArea(a.jsonInB,
 				otherRows,
@@ -155,8 +157,6 @@ func (a *App) jsonPage() {
 				ant.AriaLabel(tr("json.b_aria")),
 				ant.OnChange(a.scheduleJSON))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("json.struct_diff"), ant.OnClick(func() { a.runJSON("struct_diff") }))
-				ant.Button(tr("json.schema_check"), ant.OnClick(func() { a.runJSON("schema") }))
 				ant.Button(tr("json.schema_sample"), ant.ButtonText(), ant.OnClick(func() { a.jsonInB.Set(sampleSchema) }))
 				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
 					a.jsonIn.Set(sampleJSON)
@@ -167,6 +167,65 @@ func (a *App) jsonPage() {
 		})
 		ant.Paragraph(tr("json.stream_note"), ant.TextSecondary())
 	})
+}
+
+// jsonModeMore 是分段选择器「更多」段的下标：0 格式化 / 1 压缩 / 2 校验 / 3 更多。
+const jsonModeMore = 3
+
+// jsonMoreOps 是收进「更多」下拉的低频操作（下拉展示顺序）。
+var jsonMoreOps = []string{"go", "ts", "stream_format", "stream_minify", "ndjson", "struct_diff", "schema"}
+
+// jsonOpLabelKey 返回操作在界面上的文案 key（分段 / 下拉项 / 结果标题共用）。
+func jsonOpLabelKey(op string) string {
+	switch op {
+	case "go":
+		return "json.go_struct"
+	case "ts":
+		return "json.ts_interface"
+	case "jq":
+		return "json.jq_op"
+	case "schema":
+		return "json.schema_check"
+	case "":
+		return "json.format"
+	default:
+		return "json." + op // format / minify / validate / stream_format / stream_minify / ndjson / struct_diff
+	}
+}
+
+// jsonCurrentOp 返回模式选择器当前指向的操作：前 3 段直接映射，「更多」段取下拉当前项。
+func (a *App) jsonCurrentOp() string {
+	switch a.jsonMode.Peek() {
+	case 1:
+		return "minify"
+	case 2:
+		return "validate"
+	case jsonModeMore:
+		return a.jsonMore.Peek()
+	default:
+		return "format"
+	}
+}
+
+// syncJSONMode 让模式选择器反映刚显式执行的操作（按钮 / 首页带入 / Ctrl+Enter / 切语言重跑）。
+// 自动执行沿用上次操作、不改变模式，因此不需要同步。
+func (a *App) syncJSONMode(op string) {
+	switch op {
+	case "format":
+		a.jsonMode.Set(0)
+	case "minify":
+		a.jsonMode.Set(1)
+	case "validate":
+		a.jsonMode.Set(2)
+	default:
+		for _, more := range jsonMoreOps {
+			if more == op {
+				a.jsonMore.Set(op)
+				a.jsonMode.Set(jsonModeMore)
+				return
+			}
+		}
+	}
 }
 
 func (a *App) jsonIndentStr() string {
@@ -224,17 +283,18 @@ func (a *App) clearJSONResult() {
 	a.jsonOut.Set("")
 	a.jsonErr.Set("")
 	a.jsonErrCtx.Set(nil)
-	a.jsonGen.Set(0)
 	a.jsonAutoPaused.Set(false)
 }
 
 // clearJSON 清空主输入与所有结果并取消尚未触发的自动执行；
-// 与既有行为一致，保留缩进 / 排序 / 转义选项和 jq 表达式。
+// 与既有行为一致，保留缩进 / 排序 / 转义选项和 jq 表达式；模式回到默认的「格式化」，
+// 与清空后再次输入自动执行格式化保持一致。
 func (a *App) clearJSON() {
 	a.jsonAutoGen++
 	a.jsonIn.Set("")
 	a.lastJSONOp = ""
 	a.jsonAutoPaused.Set(false)
+	a.syncJSONMode("format")
 	a.clearJSONResult()
 }
 
@@ -389,6 +449,7 @@ func jsonDisplayWidth(r []rune) int {
 func (a *App) runJSON(op string) {
 	a.jsonAutoGen++
 	a.runJSONNow(op)
+	a.syncJSONMode(op)
 }
 
 func (a *App) runJSONNow(op string) {
@@ -398,7 +459,6 @@ func (a *App) runJSONNow(op string) {
 	a.jsonErr.Set("")
 	a.jsonErrCtx.Set(nil)
 	a.jsonAutoPaused.Set(false)
-	a.jsonGen.Set(0)
 	fail := func(err error) {
 		a.jsonErr.Set(a.errText(err))
 		a.jsonOut.Set("")
@@ -442,7 +502,6 @@ func (a *App) runJSONNow(op string) {
 			fail(err)
 			return
 		}
-		a.jsonGen.Set(1)
 		a.jsonOut.Set(out)
 	case "stream_format":
 		out, err := jsonx.FormatStream(src, opt)
@@ -468,7 +527,6 @@ func (a *App) runJSONNow(op string) {
 			fail(err)
 			return
 		}
-		a.jsonGen.Set(3)
 		if len(changes) == 0 {
 			a.jsonOut.Set(a.t("json.diff_same"))
 			break
@@ -497,7 +555,6 @@ func (a *App) runJSONNow(op string) {
 			fail(err)
 			return
 		}
-		a.jsonGen.Set(4)
 		if len(issues) == 0 {
 			a.jsonOut.Set(a.t("json.schema_ok"))
 			break
@@ -522,7 +579,6 @@ func (a *App) runJSONNow(op string) {
 			fail(err)
 			return
 		}
-		a.jsonGen.Set(2)
 		a.jsonOut.Set(out)
 	}
 	a.pushHistory("json", src)

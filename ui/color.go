@@ -91,7 +91,6 @@ func (a *App) colorPage() {
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearColor))
 		})
 
-		ant.Paragraph(tr("color.live_hint", colorAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.colorAutoPaused.Get() {
 				ant.Alert(tr("color.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("color.live_paused_desc", colorAutoMaxBytes/1024)))

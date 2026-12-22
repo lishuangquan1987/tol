@@ -91,7 +91,6 @@ func (a *App) qrPage() {
 			ant.OnChange(a.onQRContentChanged))
 
 		ant.Paragraph(tr("qr.batch_hint"), ant.TextSecondary())
-		ant.Paragraph(tr("qr.live_hint", qrAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.qrAutoPaused.Get() {
 				ant.Alert(tr("qr.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.live_paused_desc", qrAutoMaxBytes/1024)))

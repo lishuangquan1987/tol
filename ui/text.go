@@ -85,7 +85,6 @@ func (a *App) textPage() {
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillTextSample))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearText))
 		})
-		ant.Paragraph(tr("text.live_hint", textAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.textAutoPaused.Get() {
 				ant.Alert(tr("text.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("text.live_paused_desc", textAutoMaxBytes/1024)))

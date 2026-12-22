@@ -46,7 +46,6 @@ func (a *App) hashPage() {
 			}))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearHash))
 		})
-		ant.Paragraph(tr("hash.live_hint", hashAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.hashAutoPaused.Get() {
 				ant.Alert(tr("hash.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("hash.live_paused_desc", hashAutoMaxBytes/1024)))

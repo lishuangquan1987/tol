@@ -88,7 +88,6 @@ func (a *App) basePage() {
 		})
 
 		ant.Paragraph(tr("base.hint"), ant.TextSecondary())
-		ant.Paragraph(tr("base.live_hint", baseAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.baseAutoPaused.Get() {
 				ant.Alert(tr("base.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("base.live_paused_desc", baseAutoMaxBytes/1024)))

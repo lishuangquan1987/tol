@@ -27,7 +27,6 @@ func (a *App) netPage() {
 	col.Children(func() {
 		ant.Title(tr("net.title"), ant.H3)
 		ant.Paragraph(tr("net.desc"))
-		ant.Paragraph(tr("net.live_hint", netAutoMaxBytes/1024), ant.TextSecondary())
 
 		ant.Card(tr("net.url_card"), func() {
 			a.inlineFieldRow(t, func() {

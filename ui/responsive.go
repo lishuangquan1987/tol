@@ -167,36 +167,32 @@ func (a *App) sidebar(lang i18n.Lang) {
 		}
 		mgo.Divider()
 		navList := func() {
-			// 右侧留出滚动条宽度：ScrollView 的滚动条浮在内容之上，
-			// 不留边的话行尾的 ★ 会压在滚动条下面点不到。
+			// 右侧留出滚动条宽度：ScrollView 的滚动条浮在内容之上，不留边会压住行尾文字。
 			mgo.Column().Style(s.Width(s.Fill), s.Padding(0, t.Space(2), 0, 0)).Children(func() {
 				mgo.Dynamic(func() {
 					sel := a.selected.Get()
 					_ = a.favRev.Get()
-					_ = a.recentRev.Get()
+					_ = a.navGroupsRev.Get()
 					a.navItem(sel, pageHome, tr("common.home_nav"))
-					// 收藏与最近使用置顶：收藏按收藏顺序，最近使用去掉已收藏的避免重复。
+					// 侧栏只回答「工具住在哪」：收藏置顶（按收藏顺序），其余按分组可折叠，
+					// 默认只展开当前工具所在分组。最近使用只进命令面板排序与首页快捷卡，
+					// 不在侧栏重复出现、也不随导航重排；行内 ☆ 移到顶栏的「收藏当前工具」。
 					if len(a.favTools) > 0 {
 						navGroupLabel(t, tr("common.group_favorites"))
 						for _, id := range a.favTools {
 							if e, ok := registry.Get(id); ok {
-								a.navToolRow(sel, e.ID, tr(e.NameKey))
-							}
-						}
-					}
-					if recent := recentWithoutFavorites(a.recentTools, a.favTools); len(recent) > 0 {
-						navGroupLabel(t, tr("common.group_recent"))
-						for _, id := range recent {
-							if e, ok := registry.Get(id); ok {
-								a.navToolRow(sel, e.ID, tr(e.NameKey))
+								a.navItem(sel, e.ID, "★ "+tr(e.NameKey))
 							}
 						}
 					}
 					for _, g := range registry.Groups() {
-						// 分组标题上方留出间距，便于快速扫读。
-						navGroupLabel(t, tr(g))
+						open := a.navGroupOpen(g, sel)
+						a.navGroupHeader(g, tr(g), open)
+						if !open {
+							continue
+						}
 						for _, e := range registry.ByGroup(g) {
-							a.navToolRow(sel, e.ID, tr(e.NameKey))
+							a.navItem(sel, e.ID, tr(e.NameKey))
 						}
 					}
 				})
@@ -263,29 +259,43 @@ func navGroupLabel(t *mgo.Theme, label string) {
 	})
 }
 
-// navToolRow 渲染一行工具导航：主按钮占满剩余宽度，右侧 ★ / ☆ 一键收藏。
-func (a *App) navToolRow(selected, id, label string) {
+// navGroupHeader 渲染可折叠分组的标题行：展开显示 ▼、收起显示 ▶，点击切换并持久化。
+func (a *App) navGroupHeader(group, label string, open bool) {
 	t := mgo.Untrack(mgo.Current().Theme)
-	row := mgo.Row().Style(s.Width(s.Fill), s.Gap(1), s.Align(s.Center))
-	row.Children(func() {
-		mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			a.navItem(selected, id, label)
-		})
-		star := "☆"
-		tipKey := "common.fav_add_tip"
-		if a.isFavorite(id) {
-			star = "★"
-			tipKey = "common.fav_remove_tip"
+	tip := a.t("common.nav_group_collapse", label)
+	icon := ant.Down
+	if !open {
+		tip = a.t("common.nav_group_expand", label)
+		icon = ant.Right
+	}
+	ant.Button(label, ant.Block(), ant.ButtonText(), ant.ButtonIcon(icon), ant.AriaLabel(tip),
+		ant.OnClick(func() { a.toggleNavGroup(group) })).
+		Style(s.Justify(s.Start), s.Width(s.Fill), s.Padding(0, t.Space(3)))
+}
+
+// favoriteToggle 在顶栏渲染「收藏当前工具」的 ★ / ☆（浏览器地址栏星标同款）：
+// 侧栏行内星标已移除，这里是收藏的界面入口（另一处是命令面板的「收藏当前工具」）。
+// 首页 / 设置页不是工具，不显示。
+func (a *App) favoriteToggle() {
+	mgo.Dynamic(func() {
+		sel := a.selected.Get()
+		_ = a.favRev.Get()
+		e, ok := registry.Get(sel)
+		if !ok {
+			return
 		}
-		tip := a.t(tipKey)
-		ant.Tooltip(tip+" "+label, func() {
-			btn := ant.Button(star, ant.ButtonText(), ant.Size(ant.Small),
-				ant.AriaLabel(tip+" "+label),
-				ant.OnClick(func() { a.toggleFavorite(id) }))
-			if !a.isMobile() {
-				btn.Style(s.Padding(0, t.Space(1)))
-			}
-		})
+		star, tipKey := "☆", "common.fav_add_tip"
+		if a.isFavorite(e.ID) {
+			star, tipKey = "★", "common.fav_remove_tip"
+		}
+		tip := a.t(tipKey) + " " + a.t(e.NameKey)
+		opts := []ant.ControlOption{ant.ButtonText(), ant.AriaLabel(tip), ant.OnClick(func() { a.toggleFavorite(e.ID) })}
+		if a.isMobile() {
+			opts = append(opts, ant.Size(ant.Large))
+			ant.Button(star, opts...)
+			return
+		}
+		ant.Tooltip(tip, func() { ant.Button(star, opts...) })
 	})
 }
 
@@ -317,6 +327,7 @@ func (a *App) topbar(lang i18n.Lang) {
 			ant.Paragraph(tr("common.slogan"), ant.TextSecondary())
 		}
 		mgo.Box().Style(s.Grow(1))
+		a.favoriteToggle()
 		if mobile {
 			langLabel := tr("common.lang_short_en")
 			if lang == i18n.En {

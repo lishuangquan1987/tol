@@ -2,7 +2,6 @@ package i18n
 
 // catalog_v13 收录转义与编解码页的自动重跑、智能识别建议与暂停提示文案。
 var extraV13Zh = map[string]string{
-	"escape.live_hint":         "修改输入或切换选项后自动重跑上次操作（180 ms 防抖），智能识别建议同步更新；输入超过 %d KiB 时暂停自动重算，点上方操作按钮仍可立即运行。",
 	"escape.live_paused_title": "已暂停自动重算",
 	"escape.live_paused_desc":  "当前输入超过 %d KiB，为保持界面流畅未自动重算；点击任意操作按钮仍可立即处理。",
 	"escape.smart_title":       "智能识别",
@@ -14,7 +13,6 @@ var extraV13Zh = map[string]string{
 }
 
 var extraV13En = map[string]string{
-	"escape.live_hint":         "Input or option changes rerun the last operation automatically (180 ms debounce), and smart suggestions update too. Automatic reruns pause above %d KiB; operation buttons still run immediately.",
 	"escape.live_paused_title": "Automatic rerun paused",
 	"escape.live_paused_desc":  "The input exceeds %d KiB. Automatic reruns are paused to keep the UI responsive; any operation button still processes it immediately.",
 	"escape.smart_title":       "Smart detection",

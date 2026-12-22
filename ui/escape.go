@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,29 +58,41 @@ func (a *App) escapePage() {
 			ant.AriaLabel(tr("escape.aria")),
 			ant.OnChange(a.scheduleEscape))
 
+		// 模式行：桌面端 3 个常用操作分段 + 「更多」下拉，手机端单个下拉列出全部文字操作；
+		// 右侧一颗主操作「运行」是 > 256 KiB 暂停后的显式执行入口，当前段即当前操作。
+		modePicker := func() {
+			if a.isMobile() {
+				ant.SelectOf(a.escOpAll, escapeSelectItems(tr, escapeTextOps), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escOpAll.Peek()) })).
+					Style(s.Width(s.Fill))
+				return
+			}
+			ant.Segmented(a.escMode, []string{tr("escape.unescape"), tr("escape.b64_enc"), tr("escape.b64_dec"), tr("common.more")},
+				ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escModeOp()) }))
+			mgo.Dynamic(func() {
+				if a.escMode.Get() != escModeMore {
+					return
+				}
+				ant.SelectOf(a.escMore, escapeSelectItems(tr, escMoreOps), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runEscape(a.escMore.Peek()) }))
+			})
+		}
+		runButton := func() {
+			ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runEscape(a.escCurrentOp()) }))
+		}
+		if a.isMobile() {
+			a.inlineFieldRow(t, modePicker, runButton)
+		} else {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				modePicker()
+				runButton()
+			})
+		}
+
+		// 选项行：URL / Base64 口径；右侧是文件型操作「图片转 Data URI」与示例 / 清空。
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Checkbox(a.escURLComp, tr("escape.url_comp"), ant.OnChange(a.scheduleEscape))
 			ant.Checkbox(a.escB64URL, tr("escape.b64_url"), ant.OnChange(a.scheduleEscape))
-		})
-
-		ant.Paragraph(tr("escape.live_hint", escapeAutoMaxBytes/1024), ant.TextSecondary())
-		mgo.Dynamic(func() {
-			if a.escAutoPaused.Get() {
-				ant.Alert(tr("escape.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("escape.live_paused_desc", escapeAutoMaxBytes/1024)))
-			}
-		})
-		a.escapeSmartCard(t, tr)
-		a.errorAlert(a.escErr)
-		a.resultCard(tr("escape.result"), a.escOut)
-
-		// 按用途分三行摆放：常用解码 / 编码与图片 / 冷门编码与中文乱码修复，
-		// 避免一大排按钮在 1200 宽桌面窗口里折出落单的一两个按钮。
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("escape.unescape"), ant.Primary(), ant.OnClick(func() { a.runEscape("unescape") }))
-			ant.Button(tr("escape.json"), ant.OnClick(func() { a.runEscape("escape") }))
-			ant.Button(tr("escape.url_enc"), ant.OnClick(func() { a.runEscape("urlenc") }))
-			ant.Button(tr("escape.url_dec"), ant.OnClick(func() { a.runEscape("urldec") }))
 			mgo.Box().Style(s.Grow(1))
+			ant.Button(tr("escape.image_uri"), ant.ButtonText(), ant.OnClick(a.pickImageDataURI))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
 				a.escAutoGen++
 				a.escIn.Set(sampleEscaped)
@@ -89,21 +102,22 @@ func (a *App) escapePage() {
 			}))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearEscape))
 		})
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("escape.b64_enc"), ant.OnClick(func() { a.runEscape("b64enc") }))
-			ant.Button(tr("escape.b64_dec"), ant.OnClick(func() { a.runEscape("b64dec") }))
-			ant.Button(tr("escape.hex_enc"), ant.OnClick(func() { a.runEscape("hexenc") }))
-			ant.Button(tr("escape.hex_dec"), ant.OnClick(func() { a.runEscape("hexdec") }))
-			ant.Button(tr("escape.image_uri"), ant.OnClick(a.pickImageDataURI))
-			ant.Button(tr("escape.fix_mojibake"), ant.OnClick(func() { a.runEscape("fix") }))
+
+		mgo.Dynamic(func() {
+			if a.escAutoPaused.Get() {
+				ant.Alert(tr("escape.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("escape.live_paused_desc", escapeAutoMaxBytes/1024)))
+			}
 		})
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("escape.b32_enc"), ant.OnClick(func() { a.runEscape("b32enc") }))
-			ant.Button(tr("escape.b32_dec"), ant.OnClick(func() { a.runEscape("b32dec") }))
-			ant.Button(tr("escape.html_enc"), ant.OnClick(func() { a.runEscape("htmlenc") }))
-			ant.Button(tr("escape.html_dec"), ant.OnClick(func() { a.runEscape("htmldec") }))
-			ant.Button(tr("escape.gbk_to_utf8"), ant.OnClick(func() { a.runEscape("gbk2utf8") }))
-			ant.Button(tr("escape.utf8_to_gbk"), ant.OnClick(func() { a.runEscape("utf82gbk") }))
+		a.escapeSmartCard(t, tr)
+		a.errorAlert(a.escErr)
+		mgo.Dynamic(func() {
+			// 结果卡标题点明当前操作；图片 Data URI 等文件型结果没有对应操作，只显示「结果」。
+			_ = a.escRev.Get()
+			title := tr("escape.result")
+			if op := a.lastEscOp; slices.Contains(escapeTextOps, op) {
+				title = tr("common.result_op", tr(escapeOpLabelKey(op)))
+			}
+			a.resultCard(title, a.escOut)
 		})
 
 		ant.Card(tr("escape.query_card"), func() {
@@ -153,6 +167,102 @@ func (a *App) escapePage() {
 			a.resultCard(tr("escape.query_result"), a.queryOut)
 		})
 	})
+}
+
+// escModeMore 是桌面端分段「更多」段的下标：0 去转义 / 1 Base64 编码 / 2 Base64 解码 / 3 更多。
+const escModeMore = 3
+
+// escMoreOps 是桌面端收进「更多」下拉的操作（下拉展示顺序）。
+var escMoreOps = []string{"urlenc", "urldec", "escape", "hexenc", "hexdec", "b32enc", "b32dec", "htmlenc", "htmldec", "fix", "gbk2utf8", "utf82gbk"}
+
+// escapeTextOps 是全部可对输入文本执行的操作（手机端下拉按此顺序列出）。
+var escapeTextOps = append([]string{"unescape", "b64enc", "b64dec"}, escMoreOps...)
+
+// escapeOpLabelKey 返回操作在界面上的文案 key（分段 / 下拉项 / 结果标题共用）。
+func escapeOpLabelKey(op string) string {
+	switch op {
+	case "escape":
+		return "escape.json"
+	case "urlenc":
+		return "escape.url_enc"
+	case "urldec":
+		return "escape.url_dec"
+	case "b64enc":
+		return "escape.b64_enc"
+	case "b64dec":
+		return "escape.b64_dec"
+	case "hexenc":
+		return "escape.hex_enc"
+	case "hexdec":
+		return "escape.hex_dec"
+	case "b32enc":
+		return "escape.b32_enc"
+	case "b32dec":
+		return "escape.b32_dec"
+	case "htmlenc":
+		return "escape.html_enc"
+	case "htmldec":
+		return "escape.html_dec"
+	case "fix":
+		return "escape.fix_mojibake"
+	case "gbk2utf8":
+		return "escape.gbk_to_utf8"
+	case "utf82gbk":
+		return "escape.utf8_to_gbk"
+	default:
+		return "escape.unescape"
+	}
+}
+
+// escapeSelectItems 把操作列表转成下拉项。
+func escapeSelectItems(tr func(string, ...any) string, ops []string) []ant.SelectItem[string] {
+	items := make([]ant.SelectItem[string], 0, len(ops))
+	for _, op := range ops {
+		items = append(items, ant.SelectItem[string]{Label: tr(escapeOpLabelKey(op)), Value: op})
+	}
+	return items
+}
+
+// escModeOp 返回桌面端分段当前指向的操作：「更多」段取下拉当前项。
+func (a *App) escModeOp() string {
+	switch a.escMode.Peek() {
+	case 1:
+		return "b64enc"
+	case 2:
+		return "b64dec"
+	case escModeMore:
+		return a.escMore.Peek()
+	default:
+		return "unescape"
+	}
+}
+
+// escCurrentOp 返回当前布局下模式选择器指向的操作（手机端读全量下拉）。
+func (a *App) escCurrentOp() string {
+	if a.isMobile() {
+		return a.escOpAll.Peek()
+	}
+	return a.escModeOp()
+}
+
+// syncEscMode 让模式选择器反映刚执行的操作（分段 / 下拉 / 智能候选采用 / 清空 / 首页带入）。
+func (a *App) syncEscMode(op string) {
+	switch op {
+	case "unescape":
+		a.escMode.Set(0)
+	case "b64enc":
+		a.escMode.Set(1)
+	case "b64dec":
+		a.escMode.Set(2)
+	default:
+		if slices.Contains(escMoreOps, op) {
+			a.escMore.Set(op)
+			a.escMode.Set(escModeMore)
+		}
+	}
+	if slices.Contains(escapeTextOps, op) {
+		a.escOpAll.Set(op)
+	}
 }
 
 func (a *App) bumpEscRev() {
@@ -217,6 +327,23 @@ func (a *App) clearEscape() {
 	a.escSmart.Set(&escapeSmartState{})
 	a.escAutoPaused.Set(false)
 	a.lastEscOp = ""
+	a.syncEscMode("unescape")
+	a.bumpEscRev()
+}
+
+// openWithEscape 带入首页 / 历史内容：清掉旧结果并立即预计算智能候选（不写历史）；
+// 模式回到默认的「去转义」。
+func (a *App) openWithEscape(text string) {
+	a.escAutoGen++
+	a.escPickGen++
+	a.escIn.Set(text)
+	a.lastEscOp = ""
+	a.escPickErrRaw = nil
+	a.escOut.Set("")
+	a.escErr.Set("")
+	a.escAutoPaused.Set(false)
+	a.syncEscMode("unescape")
+	a.refreshEscapeSmartNow()
 	a.bumpEscRev()
 }
 
@@ -386,6 +513,7 @@ func (a *App) pickImageDataURI() {
 			a.escPickErrRaw = nil
 			a.escErr.Set("")
 			a.lastEscOp = ""
+			a.syncEscMode("unescape")
 			a.escOut.Set(escape.ImageDataURI(name, data))
 			a.escAutoPaused.Set(false)
 			a.bumpEscRev()
@@ -401,6 +529,7 @@ func (a *App) runEscape(op string) {
 	defer a.bumpEscRev()
 	src := a.escIn.Peek()
 	a.lastEscOp = op
+	a.syncEscMode(op)
 	a.escErr.Set("")
 	var out string
 	var err error

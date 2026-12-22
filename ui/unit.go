@@ -77,7 +77,6 @@ func (a *App) unitPage() {
 						ant.OnChange(a.scheduleUnit))
 				})
 			})
-			ant.Paragraph(tr("unit.live_hint", unitAutoMaxBytes/1024), ant.TextSecondary())
 			mgo.Dynamic(func() {
 				if a.unitAutoPaused.Get() {
 					ant.Alert(tr("unit.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("unit.live_paused_desc", unitAutoMaxBytes/1024)))

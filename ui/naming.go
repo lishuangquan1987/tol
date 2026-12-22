@@ -58,7 +58,6 @@ func (a *App) namingPage() {
 			ant.AriaLabel(tr("naming.aria")),
 			ant.OnChange(a.scheduleNaming))
 
-		ant.Paragraph(tr("naming.live_hint", namingAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.nameAutoPaused.Get() {
 				ant.Alert(tr("naming.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("naming.live_paused_desc", namingAutoMaxBytes/1024)))

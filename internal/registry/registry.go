@@ -63,6 +63,24 @@ func Get(id string) (Entry, bool) {
 	return Entry{}, false
 }
 
+// GroupOf 返回工具所属的分组 key；首页 / 设置页等未注册 ID 返回空串。
+func GroupOf(id string) string {
+	if e, ok := Get(id); ok {
+		return e.Group
+	}
+	return ""
+}
+
+// HasGroup 报告 key 是否为当前仍在使用的分组。
+func HasGroup(group string) bool {
+	for _, g := range Groups() {
+		if g == group {
+			return true
+		}
+	}
+	return false
+}
+
 // Groups 返回有序分组 key。
 func Groups() []string {
 	out := make([]string, 0, len(groupOrder))

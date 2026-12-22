@@ -128,7 +128,6 @@ func (a *App) recipePage() {
 				ant.Alert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(tr(k, a.recipeErrArgs...)))
 			}
 		})
-		ant.Paragraph(tr("recipe.live_hint", recipeAutoMaxBytes/1024), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.recipeAutoPaused.Get() {
 				ant.Alert(tr("recipe.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("recipe.live_paused_desc", recipeAutoMaxBytes/1024)))
