@@ -334,28 +334,35 @@ type App struct {
 	ghAvatarMu       sync.Mutex
 
 	// 密码箱（桌面专属：全局加密文件 + 主口令）
-	vaultUnlocked bool           // 本次会话已解锁（主口令校验通过）
-	vaultPass     string         // 主口令（仅内存，永不落盘）
-	vaultEntries  []vaultx.Entry // 解锁后的全部条目
-	vaultRev      *mgo.Signal[int]
-	vaultUiRev    *mgo.Signal[int]
-	vaultErr      *mgo.Signal[string]
-	vaultErrRaw   error
-	vaultPassIn   *mgo.Signal[string] // 解锁口令输入
-	vaultNewPass  *mgo.Signal[string] // 首次创建口令
-	vaultNewPass2 *mgo.Signal[string] // 首次创建口令确认
-	vaultSearch   *mgo.Signal[string] // 条目搜索关键字
-	vaultRevealed map[string]bool     // 条目密码明文显示状态
-	vaultFormOpen *mgo.Signal[bool]   // 新增 / 编辑表单开关
-	vaultEditID   string              // 正在编辑的条目 ID（空 = 新增）
-	vaultDeleteID string              // 待确认删除的条目 ID（空 = 无）
-	vaultFTitle   *mgo.Signal[string]
-	vaultFUser    *mgo.Signal[string]
-	vaultFPass    *mgo.Signal[string]
-	vaultFURL     *mgo.Signal[string]
-	vaultFNote    *mgo.Signal[string]
-	vaultFormErr  *mgo.Signal[string]
-	vaultFormErrR error
+	vaultUnlocked     bool           // 本次会话已解锁（主口令校验通过）
+	vaultPass         string         // 主口令（仅内存，永不落盘）
+	vaultEntries      []vaultx.Entry // 解锁后的全部条目
+	vaultRev          *mgo.Signal[int]
+	vaultUiRev        *mgo.Signal[int]
+	vaultErr          *mgo.Signal[string]
+	vaultErrRaw       error
+	vaultPassIn       *mgo.Signal[string] // 解锁口令输入
+	vaultNewPass      *mgo.Signal[string] // 首次创建口令
+	vaultNewPass2     *mgo.Signal[string] // 首次创建口令确认
+	vaultSearch       *mgo.Signal[string] // 条目搜索关键字
+	vaultRevealed     map[string]bool     // 条目密码明文显示状态
+	vaultFormOpen     *mgo.Signal[bool]   // 新增 / 编辑表单开关
+	vaultEditID       string              // 正在编辑的条目 ID（空 = 新增）
+	vaultDeleteID     string              // 待确认删除的条目 ID（空 = 无）
+	vaultFTitle       *mgo.Signal[string]
+	vaultFUser        *mgo.Signal[string]
+	vaultFPass        *mgo.Signal[string]
+	vaultFURL         *mgo.Signal[string]
+	vaultFNote        *mgo.Signal[string]
+	vaultFormErr      *mgo.Signal[string]
+	vaultFormErrR     error
+	vaultImportOpen   *mgo.Signal[bool]   // 导入卡片开关
+	vaultImportSrc    *mgo.Signal[int]    // 导入来源（ToggleGroup 下标，见 vault_actions.go）
+	vaultImportPass   *mgo.Signal[string] // TOL 备份文件的主口令
+	vaultImportName   string              // 已选导入文件名（仅 UI 线程读写）
+	vaultImportData   []byte              // 已选导入文件内容（仅 UI 线程读写）
+	vaultImportErrRaw error               // 导入卡片内的原始错误，按语言渲染
+	vaultNotices      []vaultNotice       // 绿色提示（导入汇总 / 备份路径），仅 UI 线程读写
 
 	// 正则
 	rePattern    *mgo.Signal[string]
@@ -841,21 +848,24 @@ func NewApp(version string) *App {
 		ghBrowseMsg:   mgo.NewSignal(""),
 		ghBrowseErr:   mgo.NewSignal(""),
 
-		vaultRev:      mgo.NewSignal(0),
-		vaultUiRev:    mgo.NewSignal(0),
-		vaultErr:      mgo.NewSignal(""),
-		vaultPassIn:   mgo.NewSignal(""),
-		vaultNewPass:  mgo.NewSignal(""),
-		vaultNewPass2: mgo.NewSignal(""),
-		vaultSearch:   mgo.NewSignal(""),
-		vaultRevealed: map[string]bool{},
-		vaultFormOpen: mgo.NewSignal(false),
-		vaultFTitle:   mgo.NewSignal(""),
-		vaultFUser:    mgo.NewSignal(""),
-		vaultFPass:    mgo.NewSignal(""),
-		vaultFURL:     mgo.NewSignal(""),
-		vaultFNote:    mgo.NewSignal(""),
-		vaultFormErr:  mgo.NewSignal(""),
+		vaultRev:        mgo.NewSignal(0),
+		vaultUiRev:      mgo.NewSignal(0),
+		vaultErr:        mgo.NewSignal(""),
+		vaultPassIn:     mgo.NewSignal(""),
+		vaultNewPass:    mgo.NewSignal(""),
+		vaultNewPass2:   mgo.NewSignal(""),
+		vaultSearch:     mgo.NewSignal(""),
+		vaultRevealed:   map[string]bool{},
+		vaultFormOpen:   mgo.NewSignal(false),
+		vaultFTitle:     mgo.NewSignal(""),
+		vaultFUser:      mgo.NewSignal(""),
+		vaultFPass:      mgo.NewSignal(""),
+		vaultFURL:       mgo.NewSignal(""),
+		vaultFNote:      mgo.NewSignal(""),
+		vaultFormErr:    mgo.NewSignal(""),
+		vaultImportOpen: mgo.NewSignal(false),
+		vaultImportSrc:  mgo.NewSignal(0),
+		vaultImportPass: mgo.NewSignal(""),
 
 		idKind:      mgo.NewSignal(string(idgen.ULID)),
 		idCount:     mgo.NewSignal(float64(5)),

@@ -37,7 +37,7 @@
 | 编解码 | 转义 / 去转义（JSON、URL、HTML 实体、`\u4e2d`、Hex）；Base64（含 URL-safe、图片转 Base64）；多重转义自动剥离；Gzip 文本 | P0 |
 | 文本 | diff 对比（行级 + 字符级）、去重、排序、去空行、行尾空格清理、CRLF ↔ LF、去 BOM、命名风格互转、正则测试与常用正则库、字数统计 | P0 |
 | 时间 | 时间戳 ↔ 日期（秒 / 毫秒 / 微秒 / 纳秒自动识别）、多时区对照、cron 表达式 → 未来 5 次执行、Snowflake ID / ObjectId 反解时间 | P0 |
-| 生成器 | 二维码（文本 / URL / WiFi / vCard / 批量 / 带 logo / 导出 SVG）、条形码、UUID / ULID / NanoID、密码（口令模式 + 批量 + 强度）、JWT 解析与签发、密钥对、mock 假数据（姓名 / 手机号 / 身份证 / 银行卡） | P1 |
+| 生成器 | 二维码（文本 / URL / WiFi / vCard / 批量 / 带 logo / 导出 SVG）、条形码、UUID / ULID / NanoID、密码（口令模式 + 批量 + 强度）、JWT 解析与签发、密钥对、mock 假数据（姓名 / 手机号 / 身份证 / 银行卡）、密码箱（本地 AES-256-GCM 条目库，可从 Chrome / Edge / Firefox / Bitwarden / KeePass / 1Password / LastPass / Dashlane / Proton Pass / Apple 密码 的导出文件合并导入，支持加密备份与恢复） | P1 |
 | 哈希 / 加密 | MD5 / SHA-1 / SHA-256 / SHA-512 / BCrypt、文件拖入算哈希、HMAC、AES 演示加解密、PEM ↔ PFX、证书有效期与指纹 | P1 |
 | 网络 | URL 解析（query 参数表格化编辑后拼回）、CIDR / 子网 / 掩码计算、curl ↔ Python / Go / JS 代码互转、轻量 HTTP 请求、DNS / 端口探测（仅桌面端） | P2 |
 | 配置 / 运维 | `.env` 解析与脱敏、Docker run ↔ compose 互转、连接串解析与脱敏、`.gitignore` 模板、日志格式试解析 | P2 |

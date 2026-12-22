@@ -36,4 +36,16 @@ func (a *App) vaultClearSearch() {}
 
 func (a *App) vaultToggleReveal(key string) {}
 
+func (a *App) vaultToggleImport() {}
+
+func (a *App) vaultCloseImport() {}
+
+func (a *App) vaultSetImportSource() {}
+
+func (a *App) vaultPickImportFile() {}
+
+func (a *App) vaultDoImport() {}
+
+func (a *App) vaultExport() {}
+
 var _ = vaultx.ErrLocked

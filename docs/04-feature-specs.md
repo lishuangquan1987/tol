@@ -1812,3 +1812,27 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - `TestToolPanesSideBySideWhenWideStackedWhenNarrow`：1440×1000 下 JSON 结果卡在输入框右侧且顶部对齐；`Resize(1000, 900)` 后结果卡回到输入框下方；8 个分栏页在 1440×1000 / 1000×900 / 390×844 三种视口都能渲染标题；390×844 下结果在输入框下方且不并排。
 - **本轮统一验证记录（§4.56–§4.58 三个提交）**：`gofmt -l .` 为空、`git diff --check` 无告警；`go vet ./...`、`mygo vet .`、`go test -count=1 ./...` 全绿（`ui` 约 65–75 s；`TestImageAutoMetaValidationPauseAndHistory` 在并行重负载下出现过一次与本次改动无关的已知时序抖动，单独重跑 3 次与独占全量均通过，与 §4.54 记录一致）；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过。源码级验证：未启动真实窗口截图，分栏 / 折叠 / 滚动行为均由 `mgo.Tester` 在三种视口验证。
 - **后续未做**：转换 / 文本等页剩余的多方向按钮组（已高亮当前方向）收进「更多」；结果区虚拟化；分栏比例拖拽；哈希 / 时间等页的「结果区滚动」同样适用但卡片样式未单独调。
+
+## 4.59 密码箱导入与加密备份（2026-12-22）
+
+设计规格 `docs/superpowers/specs/2026-12-22-vault-import-export-design.md`（用户确认：来源 `ToggleGroup` 平铺默认 TOL 备份、只做加密备份不提供明文导出、导入合并 + 自动去重）。
+
+### 4.59.1 数据层 `internal/tools/vaultx/import.go`（纯函数，无新依赖）
+
+- `ParseImport(data) → ImportResult{Entries, Skipped, OTP}`：剥 UTF-8 BOM；以 `{` 开头且含 `items` 数组 → Bitwarden 明文 JSON（只取 `type` 为 `1` / `login` 的项：`name` / `login.username` / `login.password` / `login.uris[0].uri` / `notes`，其余计入 Skipped）；否则 `encoding/csv`（`LazyQuotes`、允许变长行）按首行表头别名对列：标题 ← `name/title`，网址 ← `url/uri/login_uri/website/origin`，账号 ← `username/login_username/user/login`，密码 ← `password/login_password/pass`，备注 ← `note/notes/extra/comment/comments/memo`，两步验证 ← `totp/otpauth/login_totp/otp`（只计数），`type` 列只留 `login` / `1`。必须识别出密码列，否则 `err.vault.import_format`；没有可导入条目 → `err.vault.import_empty`。
+- 行规则：没有密码也没有账号和网址 → Skipped；密码 / 账号 / 网址超 `MaxFieldLen` → Skipped；备注超 `MaxNoteLen` 按字节在 rune 边界截断；标题为空依次用网址主机名 / 账号 / 网址补。
+- `Merge(existing, incoming) → merged, added, duplicate, overflow`：去重键 = 账号 + 密码 + 去末尾 `/` 与空白的网址（标题不参与）；新条目分配 `NewID()` 与当前时间；总数不超过 `MaxEntries`（500），装不下的计入 `overflow`。
+
+### 4.59.2 界面与动作（桌面专属）
+
+- 工具栏 `[搜索] [新增] [导入] [备份] [锁定]`；空库提示「从其他密码软件迁移？点「导入」」。
+- 导入卡片（`ui/vault.go` `vaultImportBody`）：来源 `ant.ToggleGroup`（TOL 备份 / Chrome / Edge / Firefox / Bitwarden / KeePass / 其他，默认 TOL 备份、记住上次选择）；TOL 来源多一行备份主口令；`选择文件…` 后显示文件名，`导入所选文件` 在未选文件（TOL 来源下主口令为空）时置灰；读文件失败 / 解析失败 / 口令错误留在卡片内红色 Alert；成功后卡片关闭、列表上方绿色提示汇总。换来源清掉已选文件与主口令。过滤器按来源：TOL → `enc`，Bitwarden → `csv / json`，其余 → `csv`。
+- 汇总文案：`导入 N 条，跳过 M 条重复，K 项未导入（非账号或无法识别）`，按需追加 `%d 条带两步验证密钥（未导入，TOL 不支持）` 与 `已达条目上限 %d，其余 %d 条未导入`。
+- 备份：`vaultx.Encode(当前主口令, 条目)` → `platform.SaveFile` 默认名 `tol-vault-YYYYMMDD-HHMM.enc`；成功绿色提示「已备份 N 条到路径」，取消不提示。导入备份走现有 `vaultx.Decode`（v2 与旧版文件都可解），合并后仍以当前主口令保存。
+- 锁定清空导入状态与绿色提示；`refreshOutputs` 切语言时卡片内错误按 raw 重译。Web 端密码箱整体为「仅桌面可用」，无新按钮；`vault_actions_js.go` 为 5 个新方法补桩。
+
+### 4.59.3 测试与验证
+
+- `internal/tools/vaultx/import_test.go`：Chrome（含 / 不含 note）、Firefox、Bitwarden CSV（新旧表头 + `type` 过滤 + totp 计数）、KeePass、1Password、LastPass、Dashlane、Proton Pass、Apple 密码 的夹具；UTF-8 BOM + CRLF + 密码含逗号 / 换行；空行 / 短行跳过；标题回退三级；字段超限跳过与备注截断；Bitwarden JSON 登录 / 安全笔记 / 无 login / 卡片；`import_format` / `import_empty` 两类错误；`Merge` 去重（末尾 `/`、空白差异）与 500 条上限溢出。
+- `ui/vault_import_test.go`（`mgo.Tester` + 隔离临时目录，文件对话框与保存框为内存桩）：创建密码箱 → 空库迁移提示 → 打开导入卡片默认 TOL → 切 Chrome / Edge（主口令字段消失、过滤器 `csv`）→ 选文件显示文件名 → 导入 2 条并写入加密文件、汇总提示 → 再导入全部去重 → 备份写出可被 `Decode` 解开且不含明文、提示路径 → 导入备份口令错误留在卡片、正确口令合并 → 读文件失败 / 取消 → 锁定清空导入状态与提示。
+- `gofmt -l .`、`go vet ./...`、`mygo vet .`、`go test ./...`、js/wasm 编译通过。

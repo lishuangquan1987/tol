@@ -4,6 +4,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
@@ -79,6 +80,9 @@ func (a *App) vaultLock() {
 	a.vaultDeleteID = ""
 	a.vaultSearch.Set("")
 	a.vaultCloseForm()
+	a.vaultImportOpen.Set(false)
+	a.vaultResetImport()
+	a.vaultNotices = nil
 	a.vaultErrRaw = nil
 	a.vaultErr.Set("")
 	a.vaultRev.Set(a.vaultRev.Peek() + 1)
@@ -210,4 +214,138 @@ func (a *App) vaultClearSearch() {
 func (a *App) vaultToggleReveal(key string) {
 	a.vaultRevealed[key] = !a.vaultRevealed[key]
 	a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
+}
+
+// 文件对话框桩：测试替换为内存实现，不弹真实对话框、不写磁盘。
+var (
+	vaultPickFileData = platform.PickFileData
+	vaultSaveFile     = platform.SaveFile
+)
+
+// vaultImportFilters 按来源给文件对话框的过滤器（来源决定过滤器与报错措辞，解析仍按表头别名对列）。
+func vaultImportFilters(src int) []platform.FileFilter {
+	switch src {
+	case vaultImportSrcTOL:
+		return []platform.FileFilter{{Name: "TOL", Exts: []string{"enc"}}}
+	case vaultImportSrcBitwarden:
+		return []platform.FileFilter{{Name: "Bitwarden", Exts: []string{"csv", "json"}}}
+	default:
+		return []platform.FileFilter{{Name: "CSV", Exts: []string{"csv"}}}
+	}
+}
+
+// vaultToggleImport 打开 / 关闭导入卡片；打开时关闭新增表单并清空上次的选择。
+func (a *App) vaultToggleImport() {
+	open := !a.vaultImportOpen.Peek()
+	a.vaultImportOpen.Set(open)
+	if open {
+		a.vaultCloseForm()
+		a.vaultResetImport()
+	}
+	a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
+}
+
+// vaultCloseImport 关闭导入卡片并清空选择与主口令。
+func (a *App) vaultCloseImport() {
+	a.vaultImportOpen.Set(false)
+	a.vaultResetImport()
+	a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
+}
+
+func (a *App) vaultResetImport() {
+	a.vaultImportName = ""
+	a.vaultImportData = nil
+	a.vaultImportErrRaw = nil
+	a.vaultImportPass.Set("")
+}
+
+// vaultSetImportSource 切换来源：清掉已选文件与主口令，避免拿错文件配错来源。
+func (a *App) vaultSetImportSource() {
+	a.vaultResetImport()
+	a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
+}
+
+// vaultPickImportFile 弹出文件对话框；读文件失败在卡片内报错，取消不变。
+func (a *App) vaultPickImportFile() {
+	vaultPickFileData(a.t("vault.import_pick_title"), vaultImportFilters(a.vaultImportSrc.Peek()), func(name string, data []byte, err error) {
+		a.vaultImportErrRaw = err
+		if err == nil && len(data) > 0 {
+			a.vaultImportName = name
+			a.vaultImportData = data
+		}
+		a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
+	})
+}
+
+// vaultDoImport 解析所选文件（TOL 备份按备份主口令解码；CSV / JSON 走通用解析），
+// 与现有条目合并去重后立即写加密文件，再用绿色提示汇报结果。
+func (a *App) vaultDoImport() {
+	if len(a.vaultImportData) == 0 {
+		return
+	}
+	var (
+		entries []vaultx.Entry
+		skipped int
+		otp     int
+		err     error
+	)
+	if a.vaultImportSrc.Peek() == vaultImportSrcTOL {
+		entries, _, err = vaultx.Decode(a.vaultImportPass.Peek(), a.vaultImportData)
+	} else {
+		var res vaultx.ImportResult
+		res, err = vaultx.ParseImport(a.vaultImportData)
+		entries, skipped, otp = res.Entries, res.Skipped, res.OTP
+	}
+	if err != nil {
+		a.vaultImportErrRaw = err
+		a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
+		return
+	}
+	merged, added, dup, overflow := vaultx.Merge(a.vaultEntries, entries)
+	if added == 0 && dup == 0 && overflow == 0 {
+		a.vaultImportErrRaw = i18n.E("err.vault.import_empty")
+		a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
+		return
+	}
+	if err := platform.VaultSave(a.vaultPass, merged); err != nil {
+		a.vaultImportErrRaw = err
+		a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
+		return
+	}
+	a.vaultEntries = merged
+	a.vaultDeleteID = ""
+	a.vaultSearch.Set("")
+	a.vaultNotices = []vaultNotice{{Key: "vault.import_summary", Args: []any{added, dup, skipped}}}
+	if otp > 0 {
+		a.vaultNotices = append(a.vaultNotices, vaultNotice{Key: "vault.import_otp_warn", Args: []any{otp}})
+	}
+	if overflow > 0 {
+		a.vaultNotices = append(a.vaultNotices, vaultNotice{Key: "vault.import_overflow", Args: []any{vaultx.MaxEntries, overflow}})
+	}
+	a.vaultImportOpen.Set(false)
+	a.vaultResetImport()
+	a.vaultRev.Set(a.vaultRev.Peek() + 1)
+}
+
+// vaultExport 把当前密码箱编码为备份文件（与密码箱文件同格式）并通过系统保存框写出；
+// 用户取消不提示。
+func (a *App) vaultExport() {
+	data, err := vaultx.Encode(a.vaultPass, a.vaultEntries)
+	if err != nil {
+		a.vaultErrRaw = err
+		a.vaultErr.Set(a.errText(err))
+		return
+	}
+	name := "tol-vault-" + time.Now().Format("20060102-1504") + ".enc"
+	path, err := vaultSaveFile(a.t("vault.export_title"), name, data)
+	if err != nil {
+		a.vaultErrRaw = err
+		a.vaultErr.Set(a.errText(err))
+		return
+	}
+	if path == "" {
+		return
+	}
+	a.vaultNotices = []vaultNotice{{Key: "vault.export_done", Args: []any{len(a.vaultEntries), path}}}
+	a.vaultRev.Set(a.vaultRev.Peek() + 1)
 }

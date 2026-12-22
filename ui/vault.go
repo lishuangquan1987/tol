@@ -15,6 +15,23 @@ import (
 
 const vaultMinMasterLen = 8
 
+// 导入来源（ToggleGroup 下标），两端共用以便页面渲染；文件过滤器与动作在 vault_actions。
+const (
+	vaultImportSrcTOL = iota
+	vaultImportSrcChrome
+	vaultImportSrcFirefox
+	vaultImportSrcBitwarden
+	vaultImportSrcKeePass
+	vaultImportSrcOther
+	vaultImportSrcCount
+)
+
+// vaultNotice 是密码箱列表上方的绿色提示（导入汇总 / 备份路径），Key 为 i18n key。
+type vaultNotice struct {
+	Key  string
+	Args []any
+}
+
 // vaultPage 是密码箱页（桌面专属）：主口令解锁 → 条目列表 → 增删改查。
 // 主口令只在内存，退出应用即失效；条目全局加密文件存储。
 func (a *App) vaultPage() {
@@ -37,6 +54,9 @@ func (a *App) vaultPage() {
 			a.vaultRev.Get()
 			if e := a.vaultErr.Get(); e != "" {
 				ant.Alert(e, ant.AlertType(ant.StatusError))
+			}
+			for _, n := range a.vaultNotices {
+				ant.Alert(tr(n.Key, n.Args...), ant.AlertType(ant.StatusSuccess))
 			}
 			if a.vaultUnlocked {
 				a.vaultListBody(tr)
@@ -138,6 +158,8 @@ func (a *App) vaultListBody(tr func(string, ...any) string) {
 			ant.AriaLabel(tr("vault.search_aria")),
 			ant.OnChange(func() { a.vaultCancelDelete() })).Style(s.Grow(1))
 		ant.Button(tr("vault.add"), ant.Primary(), ant.OnClick(func() { a.vaultOpenForm("") }))
+		ant.Button(tr("vault.import"), ant.ButtonText(), ant.OnClick(a.vaultToggleImport))
+		ant.Button(tr("vault.export"), ant.ButtonText(), ant.OnClick(a.vaultExport))
 		ant.Button(tr("vault.lock"), ant.ButtonText(), ant.OnClick(a.vaultLock))
 	})
 	mgo.Dynamic(func() {
@@ -150,6 +172,7 @@ func (a *App) vaultListBody(tr func(string, ...any) string) {
 		visible := vaultx.Search(a.vaultEntries, kw)
 		if all == 0 {
 			ant.Paragraph(tr("vault.empty"), ant.TextSecondary())
+			ant.Paragraph(tr("vault.empty_import_hint"), ant.TextSecondary())
 		} else {
 			if kw == "" {
 				ant.Paragraph(tr("vault.count", all), ant.TextSecondary())
@@ -160,6 +183,11 @@ func (a *App) vaultListBody(tr func(string, ...any) string) {
 		if a.vaultFormOpen.Peek() {
 			a.vaultFormBody(tr)
 		}
+		mgo.Dynamic(func() {
+			if a.vaultImportOpen.Get() {
+				a.vaultImportBody(tr, t)
+			}
+		})
 		if all == 0 {
 			return
 		}
@@ -174,6 +202,54 @@ func (a *App) vaultListBody(tr func(string, ...any) string) {
 			for _, e := range visible {
 				a.vaultEntryRow(e)
 			}
+		})
+	})
+}
+
+// vaultImportBody 是「导入密码」卡片：来源 ToggleGroup（默认 TOL 备份）、TOL 备份主口令、
+// 选择文件 + 导入 / 取消；错误留在卡片内，成功后由列表上方的绿色提示汇报。
+func (a *App) vaultImportBody(tr func(string, ...any) string, t *mgo.Theme) {
+	mgo.Dynamic(func() {
+		// 只跟踪来源与卡片状态：输入备份主口令时不重建卡片，避免输入框每敲一个字就丢焦点；
+		// 「导入」按钮的可用态由它自己的 Dynamic 跟踪主口令。
+		src := a.vaultImportSrc.Get()
+		a.vaultUiRev.Get()
+		ant.Card(tr("vault.import_card"), func() {
+			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Paragraph(tr("vault.import_source"), ant.TextStrong())
+					ant.ToggleGroup(a.vaultImportSrc, []string{
+						tr("vault.import_src.tol"), tr("vault.import_src.chrome"), tr("vault.import_src.firefox"),
+						tr("vault.import_src.bitwarden"), tr("vault.import_src.keepass"), tr("vault.import_src.other"),
+					}, ant.AriaLabel(tr("vault.import_source")), ant.OnChange(a.vaultSetImportSource))
+				})
+				if src == vaultImportSrcTOL {
+					ant.PasswordInput(a.vaultImportPass,
+						ant.Placeholder(tr("vault.import_pass_ph")),
+						ant.AriaLabel(tr("vault.import_pass"))).Style(s.Width(s.Fill))
+					ant.Paragraph(tr("vault.import_pass_hint"), ant.TextSecondary())
+				}
+				if a.vaultImportErrRaw != nil {
+					ant.Alert(a.errText(a.vaultImportErrRaw), ant.AlertType(ant.StatusError))
+				}
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Button(tr("vault.import_pick"), ant.OnClick(a.vaultPickImportFile))
+					if a.vaultImportName != "" {
+						ant.Paragraph(tr("vault.import_picked", a.vaultImportName), ant.TextSecondary())
+					}
+					mgo.Dynamic(func() {
+						pass := a.vaultImportPass.Get()
+						ready := len(a.vaultImportData) > 0 && (src != vaultImportSrcTOL || pass != "")
+						opts := []ant.ControlOption{ant.Primary(), ant.AriaLabel(tr("vault.import_do_aria")), ant.OnClick(a.vaultDoImport)}
+						if !ready {
+							opts = append(opts, ant.Disabled(true))
+						}
+						ant.Button(tr("vault.import_do"), opts...)
+					})
+					ant.Button(tr("vault.cancel"), ant.ButtonText(), ant.OnClick(a.vaultCloseImport))
+				})
+				ant.Paragraph(tr("vault.import_hint"), ant.TextSecondary())
+			})
 		})
 	})
 }
