@@ -18,6 +18,8 @@
 
 **Round 6 全量独立复审（2026-12-21）**：6 个只读审查代理复核核心工具、运行时工具、UI 异步与平台入口、CLI / 发布和跨模块 i18n / 分层，无 Critical；修复 CLI（`tol hash sha256 -i file`、`tol image` 默认扩展名、GitHub config 前缀校验、diff 失败不截断输出、cron 起始时间、非法布尔开关、QR 模板显式内容）、JSONC 块注释 / 正则替换 8 MiB 输出预算 / Schema 深度致命错误 / jq 与 UTF-8 / INI 代理对 / ENV 空白 / TimeAgo 与非 ASCII 时间戳、Compose Extra 字段回环 / 旧式 ICO 掩码 / JWT `1e400` 与 TTL / 颜色与单位边界、GitHub 头像异步与下载流关闭、截图 / 钉图系统关闭生命周期、Escape picker 代次、Recipe 参数和 vaultx 文件层下沉等缺陷；详见 [docs/04 §4.51](docs/04-feature-specs.md)。验证：全量测试 / vet / `mygo vet` / gofmt 通过，六端交叉编译通过，WSL 实跑 Linux 平台测试 PASS，Web wasm gzip 6,961,776 字节（约 6.64 MB）。
 
+**Round 7 桌面截图窗口识别修复（2026-12-22）**：修复真实截图覆盖层内 `WindowFromPoint` 命中本进程 `MyGoSurface` 子窗口后，`windowUnderSkipping` 从子窗口遍历 `GW_HWNDNEXT` 找不到下方应用，导致悬停应用始终没有白色高亮 / 点击选不中窗口的根因（先 `GA_ROOT` 到顶层根再枚举）；同时过滤 DWM cloaked UWP 幽灵窗口 / 禁用 / 鼠标穿透 / 桌面 `Progman`，异步探测改为最新位置必达，点击增加 `detectAt` 新鲜度校验与按下点同步 GDI 回退。新增原生覆盖层 / cloaked / 桌面回归与调度竞态测试；在真实 Windows 覆盖层验证了悬停高亮、点击选中与桌面清空，详见 [docs/04 §4.52](docs/04-feature-specs.md)。
+
 ## 文档索引
 
 | 文档 | 内容 |

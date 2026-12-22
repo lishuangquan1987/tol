@@ -77,6 +77,8 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 > Round 6 分层收口：`internal/tools/vaultx` 只保留条目校验 / 搜索 / 增删与 PBKDF2 + AES-256-GCM 信封纯函数（`Encode` / `Decode`），不再直接调用 `os` / `path/filepath`；密码箱文件路径、存在性、原子保存与旧格式迁移下沉到 `internal/platform`（`vault_other.go` 桌面实现、`vault_js.go` Web 降级），UI 只调用平台入口。`internal/tools/shotx` 字体加载同样保持在 `ui` 层，工具层可被 Web / 单测无文件系统复用。
 
+> Round 7 平台边界补充（桌面截图窗口识别）：Windows 上 `WindowFromPoint` 在截图覆盖层打开时会命中本进程 `MyGoSurface` 子窗口，不能直接当目标应用；`windowUnderSkipping` 必须先 `GetAncestor(GA_ROOT)` 到覆盖层顶层根，再按顶层 z 序跳过 self / DWM cloaked / disabled / layered+transparent / `Progman` / `WorkerW`，与 `WindowFromPoint` 的可见性命中口径一致。`internal/platform` 的输出仍是屏幕物理像素 `Rect`，图像内坐标 ↔ 平台坐标统一走 `ProbeControlAtImagePoint` / `ProbeWindowAtImagePoint`；UIA 只负责控件筛选，不改变目标窗口归属。UI 侧 `detectWindowAt` 是异步单飞队列（只保留最新指针位置、结果回主线程提交），真实覆盖层的回归必须在原生测试夹具里模拟「本进程顶层子窗口覆盖外部进程窗口」，只调裸 `ControlRectAtPoint` 的旧 live 测试不足以覆盖此路径（见 `docs/04` §4.52）。
+
 ## 3.3 平台能力差异（前端要提前处理的降级）
 
 | 能力 | 桌面端 | Web 端 |

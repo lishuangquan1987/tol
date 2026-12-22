@@ -233,6 +233,13 @@ func TestUIAProbeHelperProcess(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "uia probe helper:", err)
 		os.Exit(3)
 	}
+	if os.Getenv("TOL_UIA_PROBE_CLOAK") == "1" {
+		var cloak int32 = 1
+		if hr, _, _ := procReviewSetDwmAttr.Call(info.hwnd, 13, uintptr(unsafe.Pointer(&cloak)), unsafe.Sizeof(cloak)); hr != 0 {
+			fmt.Fprintf(os.Stderr, "uia probe helper cloak: hr=%x\n", hr)
+			os.Exit(6)
+		}
+	}
 	data, err := json.Marshal(uiaProbeInfoFile{
 		HWnd: info.hwnd, Button: info.button,
 		PID:        os.Getpid(),
@@ -262,11 +269,12 @@ func TestUIAProbeHelperProcess(t *testing.T) {
 }
 
 // launchExternalUIAProbeWindow 启动辅助进程，拿到另一个进程拥有的带按钮窗口。
-func launchExternalUIAProbeWindow(t *testing.T) (*uiaProbeWindow, func()) {
+func launchExternalUIAProbeWindow(t *testing.T, extraEnv ...string) (*uiaProbeWindow, func()) {
 	t.Helper()
 	infoPath := filepath.Join(t.TempDir(), "probe.json")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestUIAProbeHelperProcess$", "-test.timeout=120s")
 	cmd.Env = append(os.Environ(), "TOL_UIA_PROBE_HELPER=1", "TOL_UIA_PROBE_INFO="+infoPath)
+	cmd.Env = append(cmd.Env, extraEnv...)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out

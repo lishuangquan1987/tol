@@ -19,7 +19,9 @@ var (
 	procGetTopWindow          = user32.NewProc("GetTopWindow")
 	procGetWindow             = user32.NewProc("GetWindow")
 	procGetWindowTextW        = user32.NewProc("GetWindowTextW")
+	procGetClassNameW         = user32.NewProc("GetClassNameW")
 	procGetForegroundWindow   = user32.NewProc("GetForegroundWindow")
+	procIsWindowEnabled       = user32.NewProc("IsWindowEnabled")
 	procDwmGetWindowAttribute = syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmGetWindowAttribute")
 )
 
@@ -35,6 +37,7 @@ const (
 	minDetectWinSide = 8
 	// DWMWA_EXTENDED_FRAME_BOUNDS 返回不含 DWM 不可见缩放边框的可见窗口矩形。
 	dwmwaExtendedFrameBounds = 9
+	dwmwaCloaked             = 14
 )
 
 var currentPID = kernel32CurrentPID()
@@ -103,9 +106,25 @@ func windowVisibleRect(hwnd uintptr) Rect {
 // 自己），改为沿 WindowFromPoint 语义枚举 z 序窗口找第一个包含 pt 且非本进程的
 // 可见窗口。
 func windowUnderSkipping(hwnd uintptr, pt *winPoint) uintptr {
+	// WindowFromPoint 返回的是鼠标点下最深的子窗口；TOL 的 MyGo 覆盖层里
+	// 实际命中的是 MyGoSurface 子窗口。GetWindow(hwnd, GW_HWNDNEXT) 只遍历
+	// 同一父窗口下的兄弟，从子窗口出发永远走不到其他应用的顶层窗口。
+	// 必须先从命中窗口爬到顶层根，再按顶层 z 序向下找非自身的可见窗口。
+	if root, _, _ := procGetAncestor.Call(hwnd, gaRoot); root != 0 {
+		hwnd = root
+	}
 	for h, _, _ := procGetWindow.Call(hwnd, gwHwndNext); h != 0; h, _, _ = procGetWindow.Call(h, gwHwndNext) {
 		if r, _, _ := procIsWindowVisible.Call(h); r == 0 {
 			continue
+		}
+		if r, _, _ := procIsWindowEnabled.Call(h); r == 0 {
+			continue // WindowFromPoint 不返回已禁用的窗口（如被模态框禁用的父窗口）
+		}
+		if windowCloaked(h) || isDesktopShellWindow(h) {
+			continue // 不可见的 UWP 虚拟窗口 / 桌面本身不是可截取的应用窗口
+		}
+		if ex, _, _ := procGetWindowLongW.Call(h, ^uintptr(19)); int32(ex)&(wsExLayered|wsExTransparent) == wsExLayered|wsExTransparent {
+			continue // 鼠标穿透挂件由 WindowFromPoint 穿透到下方
 		}
 		if isOwnWindow(h) {
 			continue
@@ -119,6 +138,43 @@ func windowUnderSkipping(hwnd uintptr, pt *winPoint) uintptr {
 		}
 	}
 	return 0
+}
+
+// windowCloaked 报告顶层窗口是否被 DWM 隐藏（UWP 后台应用常见：WS_VISIBLE
+// 为真、几何覆盖整个屏幕，但用户完全看不到）。WindowFromPoint 不会命中它，
+// 手工按 z 序枚举时必须使用相同的可见性口径。
+func windowCloaked(hwnd uintptr) bool {
+	var cloaked uint32
+	if r, _, _ := procDwmGetWindowAttribute.Call(hwnd, dwmwaCloaked,
+		uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked)); r == 0 {
+		return cloaked != 0
+	}
+	return false
+}
+
+func windowClassName(hwnd uintptr) string {
+	var buf [128]uint16
+	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if n == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:n])
+}
+
+// isDesktopShellWindow 报告窗口是否为桌面外壳（Progman / WorkerW）。在桌面
+// 空白处探测时应返回 false，让截图回退为手动框选，而不是高亮整片桌面。
+func isDesktopShellWindow(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	if root, _, _ := procGetAncestor.Call(hwnd, gaRoot); root != 0 {
+		hwnd = root
+	}
+	switch windowClassName(hwnd) {
+	case "Progman", "WorkerW":
+		return true
+	}
+	return false
 }
 
 // realChildWindowAtPoint 把屏幕点转换到 hwnd 的客户区坐标后调用
@@ -152,6 +208,9 @@ func WindowRectAtPoint(x, y int) (Rect, string, bool) {
 	if hwnd == 0 {
 		return Rect{}, "", false
 	}
+	if windowCloaked(hwnd) || isDesktopShellWindow(hwnd) {
+		return Rect{}, "", false
+	}
 	// 穿透透明挂件层（两者都置位才视为穿透），最多跳 maxDetectHops 层。
 	for i := 0; i < maxDetectHops; i++ {
 		r1, _, _ := procGetWindowLongW.Call(hwnd, ^uintptr(19)) // GWL_EXSTYLE = -20
@@ -168,6 +227,9 @@ func WindowRectAtPoint(x, y int) (Rect, string, bool) {
 	// 顶级应用窗口（微信高亮的是整个应用轮廓）。
 	if root, _, _ := procGetAncestor.Call(hwnd, gaRoot); root != 0 {
 		hwnd = root
+	}
+	if isDesktopShellWindow(hwnd) {
+		return Rect{}, "", false
 	}
 	// 根窗口内的最深可见子窗口：面积更小才算命中，避免选到与根窗口等大的容器。
 	best := hwnd

@@ -380,6 +380,9 @@ func controlRectAtPointCOM(x, y int) (Rect, string, bool) {
 	if hwnd == 0 {
 		return Rect{}, "", false
 	}
+	if windowCloaked(hwnd) || isDesktopShellWindow(hwnd) {
+		return Rect{}, "", false
+	}
 	root := uiaElementFromHandle(hwnd)
 	if root == nil {
 		return Rect{}, "", false

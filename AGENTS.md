@@ -13,6 +13,8 @@
 
 - Round 6 全量独立复审与修复（`docs/04` §4.51）：6 个只读审查代理分片复核 `4713367` 并实际探针；修复 CLI 哈希位置算法 / 图片默认扩展名 / GitHub config 前缀校验 / diff 失败不截断输出 / cron 起始时间 / 非法布尔开关 / QR 模板显式内容；JSONC 块注释 token 边界、正则替换 8 MiB 输出预算与 20 万匹配 / 64 捕获组上限、JSON Schema 深度致命错误、jq 非有限值本地化、非法 UTF-8 统一、INI 代理对、ENV Unicode 首尾空白、非 ASCII 数字时间戳检测、TimeAgo 饱和；Compose Extra 字段（pull_policy / platform / shm_size / stop_signal / ipc / pid / read_only / security_opt / devices / sysctls）回环、旧式 32bpp ICO 零 alpha 掩码、JWT `1e400` 与精确大整数、颜色 NaN/Inf、单位溢出与 i18n 参数；GitHub 头像异步 + 负缓存、竞速下载 / 超时响应体全关闭、截图覆盖层 / 钉图系统关闭生命周期、截图 / 托盘提示与首页拖入错误重译、Escape picker 独立代次 / 错误 raw / 空输入切语言、Recipe 导入错误参数、JWT 表单 TTL 校验；`vaultx` 收敛为纯 `Encode/Decode`，文件路径与原子保存迁至 `internal/platform`（Web 降级），解除 `internal/tools` 直接文件 I/O；WSL 实跑 linux/amd64 `internal/platform` 测试 PASS，六端交叉编译与 Web gzip **6,961,776 B（约 6.64 MB）**；无未关闭的 Critical / Important。
 
+- Round 7 桌面截图窗口识别（吸图）真实覆盖层修复（`docs/04` §4.52）：真实 Windows 桌面探针复现打开截图覆盖层后悬停应用无高亮；根因是 `WindowFromPoint` 命中覆盖层自己的 `MyGoSurface` 子窗，旧 `windowUnderSkipping` 从子窗调用 `GW_HWNDNEXT` 只能遍历同父兄弟，永远找不到下方应用；改为先用 `GetAncestor(GA_ROOT)` 爬到 `MyGoWindow` 顶层根，再按顶层 z 序跳过自身 / DWM cloaked / 禁用 / 鼠标穿透 / `Progman` / `WorkerW` 查找真正命中的窗口（`WindowRectAtPoint` / `controlRectAtPointCOM` 入口也拒绝 cloaked 与桌面幽灵窗口）。异步探测重写为单飞 + 最新位置必达，预热期间 / 空白桌面 / `(0,0)` 的最后移动都不丢，关闭后迟到结果丢弃；单击选窗口校验 `detectAt == 按下点`，不匹配时按按下点同步 GDI 重测，避免选到旧高亮窗口。新增 `internal/platform/detect_overlay_windows_test.go`（自身子窗口覆盖 + 外部 cloaked 窗口 + 桌面类 + DWM cloak）与 `ui/shot_detect_scheduler_test.go`（调度最新优先 / 预热 / 关闭 / 点击竞态），真实覆盖层验证悬停白色高亮、点击选区与桌面清空；全量测试 / vet / `mygo vet` / 六端交叉编译通过。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

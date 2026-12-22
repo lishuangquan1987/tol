@@ -84,14 +84,21 @@ type shotEditor struct {
 	pressWindowAt [2]float64
 	// 微信式窗口探测：未框选时悬停高亮光标下的应用窗口（物理像素矩形），
 	// 点击即把该窗口选为截图区域；鼠标移开自动取消。
-	detectRect    platform.Rect
-	detectTitle   string
-	detectRev     *mgo.Signal[int] // 探测结果变化，驱动画布重绘高亮
-	detectBusy    bool             // UIA 探测进行中（异步，只记录待测位置）
-	detectLast    time.Time        // 上次探测触发时间（节流）
-	detectPending [2]int           // 节流期间记录的最后位置（探测完成后补测）
-	detectWarmed  bool             // UIA 已预热（首次 CoCreateInstance 较慢，提前后台完成）
-	detectMu      sync.Mutex       // 保护探测状态与 Signal 更新的跨线程互斥
+	detectRect       platform.Rect
+	detectTitle      string
+	detectAt         [2]int           // detectRect 对应的探测点（图像物理像素）；点击时校验是否过期
+	detectRev        *mgo.Signal[int] // 探测结果变化，驱动画布重绘高亮
+	detectBusy       bool             // UIA 探测进行中（异步，只记录待测位置）
+	detectPending    [2]int           // 探测进行中记录的最后位置（完成后补测）
+	detectHasPending bool             // detectPending 是否有效（(0,0) 也是合法位置）
+	detectWarmed     bool             // UIA 已预热（首次 CoCreateInstance 较慢，提前后台完成）
+	detectMu         sync.Mutex       // 保护探测状态与 Signal 更新的跨线程互斥
+	detectClosed     bool             // 覆盖层已关闭：在途结果与补测都不再写入界面
+	// 测试注入：真实实现分别是 ed.probeControlAt 与 platform.WarmupUIA。
+	detectProbe  func(px, py int) (platform.Rect, string, bool)
+	detectWarmup func()
+	// detectWindowProbe 是 probeWindowAt 的测试注入（点击时同步窗口级探测）。
+	detectWindowProbe func(px, py int) (platform.Rect, string, bool)
 	// 微信式光标：边缘 / 角变缩放形状，选区内变移动，其余十字。
 	cursorSig *mgo.Signal[s.CursorShape]
 	hoverSig  *mgo.Signal[[2]float64] // 指针位置变化：驱动 Cursor 函数式绑定重算
@@ -429,60 +436,93 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 		return
 	}
 	ed.detectMu.Lock()
-	defer ed.detectMu.Unlock()
-	// 覆盖层刚打开的第一次探测之前，先在后台预热 UIA（CoCreateInstance +
-	// provider 加载约 200–500ms，预热后后续探测 <30ms）——微信级响应的关键。
-	if !ed.detectWarmed {
-		ed.detectWarmed = true
-		ed.detectBusy = true
-		go func(px, py int) {
-			platform.WarmupUIA()
-			rect, title, ok := ed.probeControlAt(px, py)
-			// 信号只能在主线程写（mygo vet）：经 app.postUI（Window.Update）
-			// 回主线程更新；测试环境无主循环时由 postUI 的回退路径处理。
-			ed.app.postUI(func() {
-				ed.detectBusy = false
-				if ok && rect != ed.detectRect {
-					ed.detectRect, ed.detectTitle = rect, title
-					ed.detectRev.Set(ed.detectRev.Get() + 1)
-				}
-			})
-		}(px, py)
+	if ed.detectClosed {
+		ed.detectMu.Unlock()
 		return
 	}
-	now := time.Now()
-	// 节流：上一次探测未完成或距上次触发 < 90ms 时只记录位置，由后台补测。
-	if ed.detectBusy || now.Sub(ed.detectLast) < 90*time.Millisecond {
-		ed.detectPending = [2]int{px, py}
+	// 只保留最后一次指针位置：探测中到达的新位置先记下，当前探测完成后立即
+	// 用最新位置再测，保证用户停下时高亮必然与光标下窗口一致。旧实现按
+	// 90ms 节流把位置存进 pending 却不安排重试，快速移动后停下会永久停留在
+	// 旧窗口高亮上。
+	ed.detectPending = [2]int{px, py}
+	ed.detectHasPending = true
+	if ed.detectBusy {
+		ed.detectMu.Unlock()
 		return
 	}
-	ed.detectLast = now
+	px, py = ed.detectPending[0], ed.detectPending[1]
+	ed.detectHasPending = false
 	ed.detectBusy = true
-	ed.detectPending = [2]int{}
-	go func(px, py int) {
-		rect, title, ok := ed.probeControlAt(px, py)
-		// 信号只能在主线程写（mygo vet）：经 app.postUI 回主线程统一更新
-		// detectBusy / detectRect / detectRev；补测也在主线程侧发起。
-		ed.app.postUI(func() {
-			ed.detectBusy = false
-			if !ok {
-				if ed.detectRect.W != 0 {
-					ed.detectRect, ed.detectTitle = platform.Rect{}, ""
-					ed.detectRev.Set(ed.detectRev.Get() + 1)
-				}
-				return
+	warm := !ed.detectWarmed
+	ed.detectWarmed = true
+	ed.detectMu.Unlock()
+	ed.launchDetect(px, py, warm)
+}
+
+// launchDetect 启动一次后台探测。调用方已设置 detectBusy 并清掉本次位置。
+// 首次探测前先预热 UIA；完成后经 postUI 回主线程提交结果并补测最新位置。
+func (ed *shotEditor) launchDetect(px, py int, warm bool) {
+	go func(px, py int, warm bool) {
+		if warm {
+			if ed.detectWarmup != nil {
+				ed.detectWarmup()
+			} else {
+				platform.WarmupUIA()
 			}
-			if rect != ed.detectRect {
-				ed.detectRect, ed.detectTitle = rect, title
-				ed.detectRev.Set(ed.detectRev.Get() + 1)
-			}
-			// 探测完成后若期间积累了新位置，立刻补测（不丢最后一次移动）。
-			if p := ed.detectPending; p[0] != 0 || p[1] != 0 {
-				ed.detectPending = [2]int{}
-				go ed.detectWindowAt(p[0], p[1])
-			}
-		})
-	}(px, py)
+		}
+		var rect platform.Rect
+		var title string
+		var ok bool
+		if ed.detectProbe != nil {
+			rect, title, ok = ed.detectProbe(px, py)
+		} else {
+			rect, title, ok = ed.probeControlAt(px, py)
+		}
+		// 信号只能在主线程写（mygo vet）：统一 postUI 回主线程提交结果 /
+		// 清 busy / 消费 pending，补测也在主线程侧发起。
+		ed.app.postUI(func() { ed.finishDetect(px, py, rect, title, ok) })
+	}(px, py, warm)
+}
+
+// finishDetect 在主线程提交一次探测结果；无论结果命中还是空白桌面，
+// 都要继续消费期间积累的最后位置，不能提前 return 丢掉待测点。
+func (ed *shotEditor) finishDetect(px, py int, rect platform.Rect, title string, ok bool) {
+	ed.detectMu.Lock()
+	ed.detectBusy = false
+	if ed.detectClosed {
+		ed.detectHasPending = false
+		ed.detectMu.Unlock()
+		return
+	}
+	changed := false
+	if ok {
+		// 即使矩形与旧结果相同，也要记录它对应的最新探测点；点击时据此判断
+		// 异步高亮是否确实属于指针位置。
+		ed.detectAt = [2]int{px, py}
+		if rect != ed.detectRect || title != ed.detectTitle {
+			ed.detectRect, ed.detectTitle = rect, title
+			changed = true
+		}
+	} else if ed.detectRect.W != 0 || ed.detectRect.H != 0 || ed.detectTitle != "" {
+		ed.detectRect, ed.detectTitle = platform.Rect{}, ""
+		ed.detectAt = [2]int{}
+		changed = true
+	}
+	if !ed.detectHasPending {
+		ed.detectMu.Unlock()
+		if changed {
+			ed.detectRev.Set(ed.detectRev.Get() + 1)
+		}
+		return
+	}
+	npx, npy := ed.detectPending[0], ed.detectPending[1]
+	ed.detectHasPending = false
+	ed.detectBusy = true
+	ed.detectMu.Unlock()
+	if changed {
+		ed.detectRev.Set(ed.detectRev.Get() + 1)
+	}
+	ed.launchDetect(npx, npy, false)
 }
 
 // probeControlAt 在图像内物理像素点 (px, py) 做 UIA 控件级探测，返回同样
@@ -497,6 +537,9 @@ func (ed *shotEditor) probeControlAt(px, py int) (platform.Rect, string, bool) {
 
 // probeWindowAt 是只走窗口级（GDI）的探测，坐标口径同 probeControlAt。
 func (ed *shotEditor) probeWindowAt(px, py int) (platform.Rect, string, bool) {
+	if ed.detectWindowProbe != nil {
+		return ed.detectWindowProbe(px, py)
+	}
 	if ed.target.Width > 0 && ed.target.Height > 0 {
 		return platform.ProbeWindowAtImagePoint(ed.target, ed.imgW, ed.imgH, px, py)
 	}
@@ -523,6 +566,7 @@ func (ed *shotEditor) selectDetectedWindow() {
 		}
 	}
 	ed.detectRect, ed.detectTitle = platform.Rect{}, ""
+	ed.detectAt = [2]int{}
 	ed.detectRev.Set(ed.detectRev.Get() + 1)
 	ed.refreshBar()
 	ed.redraw()
@@ -546,6 +590,10 @@ func (ed *shotEditor) close() {
 // afterWindowClosed 幂等清理窗口生命周期状态；系统关闭与 ed.close 都走这里。
 func (ed *shotEditor) afterWindowClosed() {
 	ed.win = nil
+	ed.detectMu.Lock()
+	ed.detectClosed = true
+	ed.detectHasPending = false
+	ed.detectMu.Unlock()
 	ed.app.shotOpen = false
 	if ed.restoreMain {
 		ed.restoreMain = false
@@ -1074,13 +1122,16 @@ func (ed *shotEditor) release(x, y float64, shift bool) {
 			// 单击（没有拖动）：有探测窗口则选中该窗口（微信式），否则退出截图。
 			ed.pressFresh = false
 			if ed.pressWindowAt[0] != 0 || ed.pressWindowAt[1] != 0 {
-				if ed.detectRect.W > 0 {
+				px, py := int(ed.pressWindowAt[0]), int(ed.pressWindowAt[1])
+				// 只有高亮确实由当前按下点探测产生时才采用异步结果；快速移动后
+				// 立即点击时 detectRect 可能还是上一个窗口（或桌面），必须按按下点
+				// 同步重测，避免把旧窗口 / 错误矩形选进截图。
+				if ed.detectRect.W > 0 && ed.detectAt == [2]int{px, py} {
 					ed.selectDetectedWindow()
 					return
 				}
-				// 按下时有窗口但松开时探测已失效（鼠标没动过则仍在）：重新按按下点探测。
-				if rect, _, ok := ed.probeWindowAt(int(ed.pressWindowAt[0]), int(ed.pressWindowAt[1])); ok {
-					ed.detectRect = rect
+				if rect, title, ok := ed.probeWindowAt(px, py); ok {
+					ed.detectRect, ed.detectTitle = rect, title
 					ed.selectDetectedWindow()
 					return
 				}
