@@ -9,6 +9,7 @@ require (
 	github.com/lishuangquan1987/mygo-antdesign/v2 v2.0.0-rc.1.0.20261217120221-530d8e200fc1
 	github.com/ralscha/zopfli-go v1.1.2
 	golang.org/x/image v0.46.0
+	golang.org/x/sys v0.50.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -19,6 +20,5 @@ require (
 	github.com/itchyny/timefmt-go v0.1.9 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/net v0.59.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
