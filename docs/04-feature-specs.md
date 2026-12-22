@@ -684,7 +684,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 - `ui/app.go`：新增 `convOp *mgo.Signal[string]`（当前方向，用于按钮高亮动态区）、`convAutoPaused *mgo.Signal[bool]` 与 `convAutoGen int`；`openWith("convert", text)` 交给 `openWithConvert`，重置旧方向与结果并仅对合法 JSON 立即运行默认 JSON→YAML。`lastConvOp` 仍保留供 `refreshOutputs` 与 `Ctrl/Cmd+Enter` 使用，但与 `convOp` 同步写入。
 - `ui/convert.go`：`scheduleConvert` 220 ms 防抖 + 独立 generation；自动回调在 `suppressHis` 下运行，空输入清结果 / 错误，>256 KiB 清结果 / 错误并暂停；`runConvert` 显式入口取消待执行定时；`runConvertNow` 集中设置当前方向、计算并写历史；`clearConvert` 复位方向 / 暂停 / 待执行任务；`openWithConvert` 与 `applyConvertResult` 清旧方向，避免把旧方向套到回填结果上。
-- 方向按钮由 `convertGroups` 生成（`convertAction{LabelKey, Op}`），每组按钮放在只读 `convOp.Get()` 的 `mgo.Dynamic` 内：当前方向用 `ant.Primary()`，初始无方向时 `to_yaml` 为主按钮；其余按钮无特殊颜色，全部文案走 `internal/i18n`。结果卡 `convertResultCard` 仅在 `convOut` 非空时构建，含 `codeBlock(clip)`、复制结果与「应用到输入」。
+- 方向按钮原由 `convertGroups` 生成两组 14 个按钮（当前方向主色高亮）；§4.61 起改为「JSON→YAML | YAML→JSON | CSV→JSON | 更多…」分段 + 「更多」下拉 + 「运行」，`convertGroups` 已删除。结果卡 `convertResultCard` 仅在 `convOut` 非空时构建，含 `codeBlock(clip)`、复制结果与「应用到输入」。
 - `internal/i18n/catalog_v16.go` 新增中英文自动重算提示、暂停标题 / 说明、方向分组标题、「应用到输入」。`jsonx.Validate` 仅用于 UI 默认方向选择；真正转换仍在 `internal/tools/convertx`。
 
 **验收证据**：
@@ -1812,6 +1812,14 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - `TestToolPanesSideBySideWhenWideStackedWhenNarrow`：1440×1000 下 JSON 结果卡在输入框右侧且顶部对齐；`Resize(1000, 900)` 后结果卡回到输入框下方；8 个分栏页在 1440×1000 / 1000×900 / 390×844 三种视口都能渲染标题；390×844 下结果在输入框下方且不并排。
 - **本轮统一验证记录（§4.56–§4.58 三个提交）**：`gofmt -l .` 为空、`git diff --check` 无告警；`go vet ./...`、`mygo vet .`、`go test -count=1 ./...` 全绿（`ui` 约 65–75 s；`TestImageAutoMetaValidationPauseAndHistory` 在并行重负载下出现过一次与本次改动无关的已知时序抖动，单独重跑 3 次与独占全量均通过，与 §4.54 记录一致）；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过。源码级验证：未启动真实窗口截图，分栏 / 折叠 / 滚动行为均由 `mgo.Tester` 在三种视口验证。
 - **后续未做**：转换 / 文本等页剩余的多方向按钮组（已高亮当前方向）收进「更多」；结果区虚拟化；分栏比例拖拽；哈希 / 时间等页的「结果区滚动」同样适用但卡片样式未单独调。
+
+## 4.61 做减法第三轮：格式转换 / 文本处理收成「分段 + 更多」；复制按钮与收藏图标统一（2026-12-22）
+
+- **格式转换**：14 个方向按钮 → `[JSON → YAML | YAML → JSON | CSV → JSON | 更多…]` 分段（`convMode`）+ 仅在「更多」段出现的下拉（`convMore`：TOML / CSV / XML / INI / ENV / SQL / query 共 11 个方向）+ 靠右的「运行」；选段或换下拉项即执行，输入后自动转换沿用当前方向；`syncConvMode` 让自动猜测的 JSON→YAML、首页带入、清空 / 回填都同步到分段；结果标题改为「结果 · <方向>」。手机端四段放不下，改为全量下拉（`convOpAll`）。`convertGroups` 与 `convert.group_*` 两个文案 key 删除。
+- **文本处理**：3 组 19 个操作按钮 → `[去空行 | 去重 | 转大写 | 更多…]` 分段（`textMode`）+ 「更多」下拉（其余 16 个操作）+ 「运行」；选段即执行，输入后自动沿用；`clearText` 复位到第一段；结果标题「结果 · <操作>」（查找替换显示为「结果 · 查找替换」）；`Ctrl/Cmd+Enter` 现在执行当前选中的操作（`hasPrimaryAction("text")`，此前因无默认操作不提供）。手机端全量下拉（`textOpAll`）。`textActionGroups` 与 `text.lines_title / clean_title / case_title` 三个文案 key 删除。
+- **复制按钮统一**：§4.60.4。
+- **不做**：设置页「自动执行」全局开关——`deferAuto` 同时承担「输入变化自动执行」与「填入示例后自动出结果」两条路径，一刀切会让所有页面的「填入示例」点了没结果，需逐页拆分显式 / 自动路径后再做。
+- **验证**：`ui/simplify_round3_test.go`（转换：低频方向不可见、选段即执行并同步、更多下拉、清空复位、手机全量下拉；文本：低频操作不可见、选段即去重、更多下拉同步、清空复位、主操作可用）；`TestHasPrimaryAction` 补 text；`TestConvertSQLDialectLabelAndHint` 改为选中「更多 → SQL」后断言方言标签。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/ ./internal/i18n/`、js/wasm 编译通过。
 
 ## 4.59 密码箱导入与加密备份（2026-12-22）
 

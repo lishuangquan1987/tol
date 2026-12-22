@@ -26,6 +26,8 @@
 
 - Round 13 排版对齐与开机启动回显（`docs/04` §4.60；用户实机截图指出「基本的审美对齐都没有」）：① `a.section(title, body)` 替代工具页里的 `ant.Card`（25 文件 76 处；设置页 / 密码箱条目 / Recipe 步骤仍用卡片），`resultCard` 改小节样式，靠左文字按钮用 `linkButton` 去水平内边距，让同一列的标题 / 输入框 / 代码块 / 文字共用一条网格线；② JSON / 转义 / 时间页工具条两段式（左选项、右「运行」/ 示例 / 清空靠同一右边缘）；③ `paneBreakpoint` 1100 → 1800 DIP；④ 开机启动：新增 `platform.AutostartRegistered()` / `AutostartBlocked()`，设置页开启后回显「已登记：<命令行>」并对登记丢失 / 被系统「启动应用」禁用 / `go run` 临时目录三种情况提示（`catalog_v42`）。排查记录：用户机器 Run 值与偏好正确、`StartupApproved` 尚无 TOL 条目，说明开关在本次登录之后打开，需注销 / 重启后才会被 Windows 处理。
 
+- Round 14 做减法第三轮（`docs/04` §4.60.4、§4.61）：复制按钮统一为 `a.copyFieldButton`（图标 + 文字），顶栏收藏改 `ant.Star` 矢量图标（字符在真实渲染器字体回退下曾显示成应用图标）；格式转换 14 个方向按钮 → `[JSON→YAML | YAML→JSON | CSV→JSON | 更多…]` 分段 + 下拉 + 运行，文本处理 19 个操作按钮 → `[去空行 | 去重 | 转大写 | 更多…]` 分段 + 下拉 + 运行，手机端均用全量下拉，结果标题「结果 · <操作>」，文本页 Ctrl+Enter 执行当前操作；删 `convertGroups / textActionGroups` 与 5 个旧文案 key。「自动执行」全局开关经评估不做（会打断「填入示例」路径）。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

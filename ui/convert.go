@@ -18,44 +18,6 @@ const (
 	convertAutoMaxBytes = 256 << 10
 )
 
-type convertAction struct {
-	LabelKey string
-	Op       string
-}
-
-type convertGroup struct {
-	TitleKey string
-	Ops      []convertAction
-}
-
-// convertGroups 按方向把 14 个转换按钮分为两排，降低「点错方向」的概率。
-var convertGroups = []convertGroup{
-	{
-		TitleKey: "convert.group_to_other",
-		Ops: []convertAction{
-			{"convert.to_yaml", "to_yaml"},
-			{"convert.to_csv", "to_csv"},
-			{"convert.to_xml", "to_xml"},
-			{"convert.to_ini", "to_ini"},
-			{"convert.to_env", "to_env"},
-			{"convert.to_toml", "to_toml"},
-			{"convert.to_sql_mysql", "to_sql"},
-			{"convert.to_query", "to_query"},
-		},
-	},
-	{
-		TitleKey: "convert.group_from_other",
-		Ops: []convertAction{
-			{"convert.from_yaml", "from_yaml"},
-			{"convert.from_csv", "from_csv"},
-			{"convert.from_xml", "from_xml"},
-			{"convert.from_ini", "from_ini"},
-			{"convert.from_env", "from_env"},
-			{"convert.from_query", "from_query"},
-		},
-	},
-}
-
 func (a *App) convertPage() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -75,26 +37,38 @@ func (a *App) convertPage() {
 				ant.AriaLabel(tr("convert.aria")),
 				ant.OnChange(a.scheduleConvert))
 
-			for _, group := range convertGroups {
-				group := group
+			// 方向行：3 个常用方向分段 + 「更多」下拉（其余 11 个方向），「运行」靠右；
+			// 当前段即当前方向，与输入后自动转换的方向一致。手机端四段放不下，用全量下拉。
+			modePicker := func() {
+				if a.isMobile() {
+					ant.SelectOf(a.convOpAll, convertSelectItems(tr, convertAllOps), ant.AriaLabel(tr("convert.mode_aria")), ant.OnChange(func() { a.runConvert(a.convOpAll.Peek()) })).
+						Style(s.Width(s.Fill))
+					return
+				}
+				ant.Segmented(a.convMode, []string{tr(convertOpLabelKey(convertPrimary[0])), tr(convertOpLabelKey(convertPrimary[1])), tr(convertOpLabelKey(convertPrimary[2])), tr("common.more")},
+					ant.AriaLabel(tr("convert.mode_aria")), ant.OnChange(func() { a.runConvert(a.convCurrentOp()) }))
 				mgo.Dynamic(func() {
-					active := a.convOp.Get()
-					ant.Paragraph(tr(group.TitleKey), ant.TextStrong())
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						for _, act := range group.Ops {
-							act := act
-							primary := active == act.Op || (active == "" && act.Op == "to_yaml")
-							if primary {
-								ant.Button(tr(act.LabelKey), ant.Primary(), ant.OnClick(func() { a.runConvert(act.Op) }))
-							} else {
-								ant.Button(tr(act.LabelKey), ant.OnClick(func() { a.runConvert(act.Op) }))
-							}
-						}
-					})
+					if a.convMode.Get() != convModeMore {
+						return
+					}
+					ant.SelectOf(a.convMore, convertSelectItems(tr, convertMoreOps), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runConvert(a.convMore.Peek()) }))
+				})
+			}
+			runButton := func() {
+				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runConvert(a.convCurrentOp()) }))
+			}
+			if a.isMobile() {
+				a.inlineFieldRow(t, modePicker, runButton)
+			} else {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					modePicker()
+					mgo.Box().Style(s.Grow(1))
+					runButton()
 				})
 			}
 
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				mgo.Box().Style(s.Grow(1))
 				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
 					a.convAutoGen++
 					a.convIn.Set(tr("convert.sample"))
@@ -112,6 +86,67 @@ func (a *App) convertPage() {
 			a.convertResultCard(t, tr)
 		})
 	})
+}
+
+// convModeMore 是方向分段「更多」段的下标：0 JSON→YAML / 1 YAML→JSON / 2 CSV→JSON / 3 更多。
+const convModeMore = 3
+
+// convertPrimary 是分段里的 3 个常用方向；convertMoreOps 收进「更多」下拉；
+// convertAllOps 是手机端全量下拉的顺序。
+var (
+	convertPrimary = []string{"to_yaml", "from_yaml", "from_csv"}
+	convertMoreOps = []string{"to_toml", "to_csv", "to_xml", "from_xml", "to_ini", "from_ini", "to_env", "from_env", "to_sql", "to_query", "from_query"}
+	convertAllOps  = append(append([]string{}, convertPrimary...), convertMoreOps...)
+)
+
+// convertOpLabelKey 返回方向的文案 key（SQL 的 key 带 _mysql 后缀，其余与 op 同名）。
+func convertOpLabelKey(op string) string {
+	if op == "to_sql" {
+		return "convert.to_sql_mysql"
+	}
+	return "convert." + op
+}
+
+func convertSelectItems(tr func(string, ...any) string, ops []string) []ant.SelectItem[string] {
+	items := make([]ant.SelectItem[string], 0, len(ops))
+	for _, op := range ops {
+		items = append(items, ant.SelectItem[string]{Label: tr(convertOpLabelKey(op)), Value: op})
+	}
+	return items
+}
+
+// convCurrentOp 返回当前布局下方向选择器指向的操作。
+func (a *App) convCurrentOp() string {
+	if a.isMobile() {
+		return a.convOpAll.Peek()
+	}
+	switch a.convMode.Peek() {
+	case 1, 2:
+		return convertPrimary[a.convMode.Peek()]
+	case convModeMore:
+		return a.convMore.Peek()
+	default:
+		return convertPrimary[0]
+	}
+}
+
+// syncConvMode 让方向选择器反映刚执行的方向（显式运行 / 自动转换 / 首页带入）。
+func (a *App) syncConvMode(op string) {
+	for i, p := range convertPrimary {
+		if p == op {
+			a.convMode.Set(i)
+			a.convOpAll.Set(op)
+			return
+		}
+	}
+	for _, m := range convertMoreOps {
+		if m == op {
+			a.convMore.Set(op)
+			a.convMode.Set(convModeMore)
+			a.convOpAll.Set(op)
+			return
+		}
+	}
 }
 
 // convertDefaultOp 只为严格合法的 JSON 自动选择 JSON→YAML；其它输入（含 JSONC
@@ -175,6 +210,7 @@ func (a *App) runConvertNow(op string) {
 	a.convAutoPaused.Set(false)
 	a.lastConvOp = op
 	a.convOp.Set(op)
+	a.syncConvMode(op)
 	a.convErr.Set("")
 	src := a.convIn.Peek()
 	if strings.TrimSpace(src) == "" {
@@ -232,6 +268,7 @@ func (a *App) clearConvert() {
 	a.convOp.Set("")
 	a.convOpChosen = false
 	a.convAutoPaused.Set(false)
+	a.syncConvMode(convertPrimary[0])
 }
 
 // applyConvertResult 把当前结果回填为下一次转换的输入，清空上一次方向，便于接续
@@ -249,6 +286,7 @@ func (a *App) applyConvertResult() {
 	a.convOp.Set("")
 	a.convOpChosen = false
 	a.convAutoPaused.Set(false)
+	a.syncConvMode(convertPrimary[0])
 }
 
 // openWithConvert 接收首页 / 外部文本：清空旧方向与结果，合法 JSON 立即按默认
@@ -262,6 +300,7 @@ func (a *App) openWithConvert(text string) {
 	a.convOp.Set("")
 	a.convOpChosen = false
 	a.convAutoPaused.Set(false)
+	a.syncConvMode(convertPrimary[0])
 	if convertDefaultOp(text) != "" {
 		// 首页 / 历史带入的默认方向仍是自动猜测，不算用户明确选择。
 		oldSuppress := a.suppressHis
@@ -276,10 +315,17 @@ func (a *App) openWithConvert(text string) {
 func (a *App) convertResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
 		out := a.convOut.Get()
+		_ = a.convMode.Get()
+		_ = a.convMore.Get()
 		if strings.TrimSpace(out) == "" {
 			return
 		}
-		a.section(tr("convert.result_title"), func() {
+		// 结果标题点明当前方向，与分段选择器互相印证。
+		title := tr("convert.result_title")
+		if a.lastConvOp != "" {
+			title = tr("common.result_op", tr(convertOpLabelKey(a.lastConvOp)))
+		}
+		a.section(title, func() {
 			a.codeBlock(a.clip(out))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.convOut.Peek()) }))

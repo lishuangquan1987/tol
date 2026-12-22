@@ -266,7 +266,7 @@ func hasPrimaryAction(id string) bool {
 	switch id {
 	case "json", "escape", "convert", "naming", "recipe", "net", "github", "qr", "jwt",
 		"time", "hash", "crypto", "id", "barcode", "cert", "regex", "diff", "mock",
-		"compose", "unit", "color", "base", "image",
+		"compose", "unit", "color", "base", "image", "text",
 		"urlparams", "cidr", "snowflake", "cron", "datecalc", "password", "md5crack":
 		return true
 	}
@@ -386,6 +386,10 @@ func (a *App) runPrimary() {
 		a.runCompose(a.resolveComposeOp(a.compIn.Peek()))
 	case "unit":
 		a.runUnit()
+	case "text":
+		if strings.TrimSpace(a.textIn.Peek()) != "" {
+			a.applyText(a.textCurrentOp())
+		}
 	case "color":
 		a.runColor(true)
 	case "base":

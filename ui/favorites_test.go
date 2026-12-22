@@ -174,12 +174,13 @@ func TestCommandItemsOrderingAndActions(t *testing.T) {
 }
 
 func TestHasPrimaryAction(t *testing.T) {
-	for _, id := range []string{"json", "hash", "crypto", "barcode", "cert", "color", "base", "image", "github"} {
+	for _, id := range []string{"json", "hash", "crypto", "barcode", "cert", "color", "base", "image", "github", "text"} {
 		if !hasPrimaryAction(id) {
 			t.Errorf("%s should have primary action", id)
 		}
 	}
-	for _, id := range []string{"home", "settings", "shot", "text", "unknown"} {
+	// 文本处理页有了「分段 + 运行」后主操作 = 执行当前选中的操作（此前无默认操作，不提供）。
+	for _, id := range []string{"home", "settings", "shot", "unknown"} {
 		if hasPrimaryAction(id) {
 			t.Errorf("%s should not have primary action", id)
 		}

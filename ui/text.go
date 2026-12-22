@@ -18,51 +18,63 @@ const (
 	textAutoMaxBytes = 256 << 10
 )
 
-type textAction struct {
-	LabelKey string
-	Op       string
+// textModeMore 是操作分段「更多」段的下标：0 去空行 / 1 去重 / 2 转大写 / 3 更多。
+const textModeMore = 3
+
+// textPrimary 是分段里的 3 个常用行操作；textMoreOps 收进「更多」下拉；
+// textAllOps 是手机端全量下拉的顺序（按原 行 / 清理 / 大小写 三组排列）。
+var (
+	textPrimary = []string{"strip_blank", "dedupe", "upper"}
+	textMoreOps = []string{"dedupe_ci", "sort_asc", "sort_desc", "sort_len", "reverse_lines",
+		"trim", "trim_lines", "collapse_spaces", "strip_bom", "full_to_half", "half_to_full",
+		"lower", "title", "reverse_text", "crlf_to_lf", "lf_to_crlf"}
+	textAllOps = append(append([]string{}, textPrimary...), textMoreOps...)
+)
+
+// textOpLabelKey 返回操作的文案 key（所有操作的 key 都是 text.op_<op>；拆开拼接避免
+// i18n 的 key 扫描把前缀当成一个未定义的完整 key）。
+func textOpLabelKey(op string) string { return "text." + "op_" + op }
+
+func textSelectItems(tr func(string, ...any) string, ops []string) []ant.SelectItem[string] {
+	items := make([]ant.SelectItem[string], 0, len(ops))
+	for _, op := range ops {
+		items = append(items, ant.SelectItem[string]{Label: tr(textOpLabelKey(op)), Value: op})
+	}
+	return items
 }
 
-type textActionGroup struct {
-	TitleKey string
-	Ops      []textAction
+// textCurrentOp 返回当前布局下操作选择器指向的操作。
+func (a *App) textCurrentOp() string {
+	if a.isMobile() {
+		return a.textOpAll.Peek()
+	}
+	switch a.textMode.Peek() {
+	case 1, 2:
+		return textPrimary[a.textMode.Peek()]
+	case textModeMore:
+		return a.textMore.Peek()
+	default:
+		return textPrimary[0]
+	}
 }
 
-var textActionGroups = []textActionGroup{
-	{
-		TitleKey: "text.lines_title",
-		Ops: []textAction{
-			{"text.op_strip_blank", "strip_blank"},
-			{"text.op_dedupe", "dedupe"},
-			{"text.op_dedupe_ci", "dedupe_ci"},
-			{"text.op_sort_asc", "sort_asc"},
-			{"text.op_sort_desc", "sort_desc"},
-			{"text.op_sort_len", "sort_len"},
-			{"text.op_reverse_lines", "reverse_lines"},
-		},
-	},
-	{
-		TitleKey: "text.clean_title",
-		Ops: []textAction{
-			{"text.op_trim", "trim"},
-			{"text.op_trim_lines", "trim_lines"},
-			{"text.op_collapse_spaces", "collapse_spaces"},
-			{"text.op_strip_bom", "strip_bom"},
-			{"text.op_full_to_half", "full_to_half"},
-			{"text.op_half_to_full", "half_to_full"},
-		},
-	},
-	{
-		TitleKey: "text.case_title",
-		Ops: []textAction{
-			{"text.op_upper", "upper"},
-			{"text.op_lower", "lower"},
-			{"text.op_title", "title"},
-			{"text.op_reverse_text", "reverse_text"},
-			{"text.op_crlf_to_lf", "crlf_to_lf"},
-			{"text.op_lf_to_crlf", "lf_to_crlf"},
-		},
-	},
+// syncTextMode 让操作选择器反映刚执行的操作（选段 / 下拉 / 首页带入）。
+func (a *App) syncTextMode(op string) {
+	for i, p := range textPrimary {
+		if p == op {
+			a.textMode.Set(i)
+			a.textOpAll.Set(op)
+			return
+		}
+	}
+	for _, m := range textMoreOps {
+		if m == op {
+			a.textMore.Set(op)
+			a.textMode.Set(textModeMore)
+			a.textOpAll.Set(op)
+			return
+		}
+	}
 }
 
 func (a *App) textPage() {
@@ -147,10 +159,21 @@ func (a *App) textPage() {
 				// 结果卡紧跟统计并位于操作卡片之前：点击任一行操作后不用滚到页面底部找结果。
 				mgo.Dynamic(func() {
 					out := a.textOut.Get()
+					_ = a.textMode.Get()
+					_ = a.textMore.Get()
 					if strings.TrimSpace(out) == "" {
 						return
 					}
-					a.section(tr("text.result_title"), func() {
+					// 结果标题点明当前操作，与分段选择器互相印证（查找替换单独命名）。
+					title := tr("text.result_title")
+					switch op := a.textOp.Peek(); op {
+					case "replace":
+						title = tr("common.result_op", tr("text.replace_title"))
+					case "":
+					default:
+						title = tr("common.result_op", tr(textOpLabelKey(op)))
+					}
+					a.section(title, func() {
 						a.codeBlock(a.clip(out))
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 							ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.textOut.Peek()) }))
@@ -160,22 +183,33 @@ func (a *App) textPage() {
 				})
 			}
 
-			for _, group := range textActionGroups {
-				group := group
-				a.section(tr(group.TitleKey), func() {
-					mgo.Dynamic(func() {
-						active := a.textOp.Get()
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-							for _, act := range group.Ops {
-								act := act
-								if active == act.Op {
-									ant.Button(tr(act.LabelKey), ant.Primary(), ant.OnClick(func() { a.applyText(act.Op) }))
-								} else {
-									ant.Button(tr(act.LabelKey), ant.OnClick(func() { a.applyText(act.Op) }))
-								}
-							}
-						})
-					})
+			// 操作行：3 个常用行操作分段 + 「更多」下拉（其余 16 个操作），「运行」靠右；
+			// 选段即执行，之后输入自动沿用该操作。手机端四段放不下，用全量下拉。
+			modePicker := func() {
+				if a.isMobile() {
+					ant.SelectOf(a.textOpAll, textSelectItems(tr, textAllOps), ant.AriaLabel(tr("text.mode_aria")), ant.OnChange(func() { a.applyText(a.textOpAll.Peek()) })).
+						Style(s.Width(s.Fill))
+					return
+				}
+				ant.Segmented(a.textMode, []string{tr(textOpLabelKey(textPrimary[0])), tr(textOpLabelKey(textPrimary[1])), tr(textOpLabelKey(textPrimary[2])), tr("common.more")},
+					ant.AriaLabel(tr("text.mode_aria")), ant.OnChange(func() { a.applyText(a.textCurrentOp()) }))
+				mgo.Dynamic(func() {
+					if a.textMode.Get() != textModeMore {
+						return
+					}
+					ant.SelectOf(a.textMore, textSelectItems(tr, textMoreOps), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.applyText(a.textMore.Peek()) }))
+				})
+			}
+			runButton := func() {
+				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.applyText(a.textCurrentOp()) }))
+			}
+			if a.isMobile() {
+				a.inlineFieldRow(t, modePicker, runButton)
+			} else {
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					modePicker()
+					mgo.Box().Style(s.Grow(1))
+					runButton()
 				})
 			}
 
@@ -242,6 +276,7 @@ func (a *App) scheduleText() {
 func (a *App) applyText(op string) {
 	a.textAutoGen++
 	a.textOp.Set(op)
+	a.syncTextMode(op)
 	a.textAutoPaused.Set(false)
 	a.applyTextNow(op)
 }
@@ -282,6 +317,8 @@ func (a *App) clearText() {
 	a.textRepl.Set("")
 	a.textIgnoreCase.Set(false)
 	a.textOp.Set("")
+	a.textMode.Set(0)
+	a.textOpAll.Set(textPrimary[0])
 	a.textAutoPaused.Set(false)
 }
 

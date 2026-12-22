@@ -146,6 +146,9 @@ type App struct {
 	convOut        *mgo.Signal[string]
 	convErr        *mgo.Signal[string]
 	convOp         *mgo.Signal[string]
+	convMode       *mgo.Signal[int]    // 方向分段：0 JSON→YAML / 1 YAML→JSON / 2 CSV→JSON / 3 更多
+	convMore       *mgo.Signal[string] // 「更多」下拉当前方向
+	convOpAll      *mgo.Signal[string] // 手机端全量下拉当前方向
 	convAutoPaused *mgo.Signal[bool]
 
 	// 命名风格
@@ -514,6 +517,9 @@ type App struct {
 	textRepl       *mgo.Signal[string]
 	textIgnoreCase *mgo.Signal[bool]
 	textOp         *mgo.Signal[string]
+	textMode       *mgo.Signal[int]    // 操作分段：0 去空行 / 1 去重 / 2 转大写 / 3 更多
+	textMore       *mgo.Signal[string] // 「更多」下拉当前操作
+	textOpAll      *mgo.Signal[string] // 手机端全量下拉当前操作
 	textAutoPaused *mgo.Signal[bool]
 
 	// 进制转换
@@ -709,6 +715,9 @@ func NewApp(version string) *App {
 		convOut:        mgo.NewSignal(""),
 		convErr:        mgo.NewSignal(""),
 		convOp:         mgo.NewSignal(""),
+		convMode:       mgo.NewSignal(0),
+		convMore:       mgo.NewSignal(convertMoreOps[0]),
+		convOpAll:      mgo.NewSignal(convertPrimary[0]),
 		convAutoPaused: mgo.NewSignal(false),
 
 		nameIn:         mgo.NewSignal(""),
@@ -959,6 +968,9 @@ func NewApp(version string) *App {
 		textRepl:       mgo.NewSignal(""),
 		textIgnoreCase: mgo.NewSignal(false),
 		textOp:         mgo.NewSignal(""),
+		textMode:       mgo.NewSignal(0),
+		textMore:       mgo.NewSignal(textMoreOps[0]),
+		textOpAll:      mgo.NewSignal(textPrimary[0]),
 		textAutoPaused: mgo.NewSignal(false),
 
 		baseIn:         mgo.NewSignal(""),
