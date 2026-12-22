@@ -1317,7 +1317,7 @@ var toolKeywords = map[string]string{
 	"github":    "github 加速 镜像 ghproxy clone release 下载 hosts 搜索 仓库 分页 api token gitclone jiasu jingxiang mirror sousuo cangku",
 	"qr":        "qr qrcode 二维码 扫码 erweima",
 	"jwt":       "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
-	"time":      "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian",
+	"time":      "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian shijianchuo sjc",
 	"snowflake": "snowflake 雪花 id objectid 反解 时间 生成 xuehua",
 	"cron":      "cron crontab 定时 任务 表达式 执行时间 下次 next runs",
 	"datecalc":  "date 日期 计算 天数 相差 加减 offset duration riqi tianshu",

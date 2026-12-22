@@ -36,6 +36,8 @@
 
 - Round 18 错误恢复（`docs/04` §4.65）：转换页 JSON 语法错误改为带行列（`convertx.jsonErrAt`，`err.convert.json_pos`），与 JSON 工作台报错口径一致，所有 JSON→X 方向一并受益。
 
+- Round 19 命令面板实测（`docs/04` §4.66）：新增 `ui/palette_search_test.go`（真实 Tester 打开面板，14 组中英文 / 拼音 / 别名查询 + 英文界面中文查询 + 空查询 + 无结果），确认跨语言搜索成立；`time` 关键词补 `shijianchuo sjc`。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

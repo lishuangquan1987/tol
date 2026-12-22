@@ -1850,6 +1850,11 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **实现**：`convertx.decodeJSON` 对 `*json.SyntaxError` 按字节偏移算出行列，报「JSON 解析失败：第 N 行第 M 列，<原因>」（`err.convert.json_pos`）；所有走 `decodeJSON` 的方向（YAML / CSV / XML / INI / ENV / TOML / SQL / query）一并受益。非语法错误（空输入、IO）保持原文案。
 - **验证**：`internal/tools/convertx/json_errpos_test.go`——第 2 行第 7 列 / 第 1 行 / 尾逗号三种坏 JSON 都带位置，空输入不误报位置。
 
+## 4.66 命令面板搜索实测：中英文 / 拼音 / 别名跨语言命中（2026-12-22）
+
+- **实测**：`ui/palette_search_test.go` 通过真实 `mgo.Tester` 打开 Ctrl+K 面板逐个查询：中文界面搜 `timestamp` / `时间戳` / `shijianchuo` / `sjc`（拼音全拼与首字母）→ 时间戳；`yaml` → 格式转换；`geshihua` → JSON 工作台；`regex` / `正则` → 正则测试；`base64` → 转义与编解码；`截图` → 设置（截图快捷键在那里）；`主题` → 切换主题；`收藏` → 收藏当前工具；`uuid` → ID 生成；`mima` → 密码生成。英文界面搜 `时间戳` 同样命中；空查询列出动作与工具；无结果显示「没有匹配的命令」。
+- **结论**：MyGo 命令面板的匹配是大小写不敏感的子序列 + 词边界加权，配合 `toolKeywords` 的中英文 / 拼音 / 别名，对标 Raycast 的搜索体验成立；只补了 `time` 的 `shijianchuo sjc` 让首字母查询有确定的关键词依据。此前没有任何面板测试，这次把口径固定下来，之后新增工具漏配关键词会被同类查询暴露。
+
 ## 4.59 密码箱导入与加密备份（2026-12-22）
 
 设计规格 `docs/superpowers/specs/2026-12-22-vault-import-export-design.md`（用户确认：来源 `ToggleGroup` 平铺默认 TOL 备份、只做加密备份不提供明文导出、导入合并 + 自动去重）。
