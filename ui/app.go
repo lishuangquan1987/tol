@@ -75,6 +75,9 @@ type App struct {
 	wakeKeyErr        *mgo.Signal[string]
 	trayErr           *mgo.Signal[string]
 	trayErrRaw        error // 托盘创建失败的原始错误，切语言后重译
+	autostart         *mgo.Signal[bool]
+	autostartErr      *mgo.Signal[string]
+	autostartErrRaw   error
 	settingsResetDone *mgo.Signal[bool]
 	trayClose         *mgo.Signal[bool] // 关闭窗口时隐藏到托盘
 	trayMin           *mgo.Signal[bool] // 最小化窗口时隐藏到托盘
@@ -598,6 +601,10 @@ func NewApp(version string) *App {
 	if v, ok := platform.StoreGet("shot.hideMain"); ok {
 		shotHideMainInit = v != "false"
 	}
+	autostartInit := false
+	if v, ok := platform.StoreGet("autostart.enabled"); ok {
+		autostartInit = v == "true"
+	}
 	md5KeyInit := ""
 	if v, ok := platform.StoreGet("md5decrypt.key"); ok {
 		md5KeyInit = v
@@ -637,6 +644,8 @@ func NewApp(version string) *App {
 		shotKeyErr:        mgo.NewSignal(""),
 		wakeKeyErr:        mgo.NewSignal(""),
 		trayErr:           mgo.NewSignal(""),
+		autostart:         mgo.NewSignal(autostartInit),
+		autostartErr:      mgo.NewSignal(""),
 		settingsResetDone: mgo.NewSignal(false),
 		trayClose:         mgo.NewSignal(trayCloseInit),
 		trayMin:           mgo.NewSignal(trayMinInit),

@@ -25,11 +25,14 @@ var (
 		return mygo.GlobalShortcut.RegisterWith(acc, opts, fn)
 	}
 	unregisterGlobalHotkey = func(acc string) { mygo.GlobalShortcut.Unregister(acc) }
+	// setAutostart 可在单测中替换，避免修改真实系统登录项。
+	setAutostart = platform.SetAutostart
 )
 
 // initDesktop 注册桌面端专属能力：托盘、主窗口关闭/最小化到托盘、全局快捷键。
 func (a *App) initDesktop(win *mygo.Window) {
 	a.loadHotkeySettings()
+	a.syncAutostartOnStartup()
 
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
@@ -162,10 +165,53 @@ func (a *App) refreshDesktopUI() {
 	if a.trayErrRaw != nil {
 		a.trayErr.Set(a.errText(a.trayErrRaw))
 	}
+	if a.autostartErrRaw != nil {
+		a.autostartErr.Set(a.errText(a.autostartErrRaw))
+	}
 	// Linux 的托盘菜单是常驻 SetMenu 的（见 wireTrayMenu），切换语言后需要重建。
 	if a.tray != nil {
 		refreshTrayMenu(a.tray, runtime.GOOS, a.buildTrayMenu)
 	}
+}
+
+// setAutostartError 保存原始错误并按当前界面语言渲染；nil 清除。
+func (a *App) setAutostartError(err error) {
+	a.autostartErrRaw = err
+	if err == nil {
+		a.autostartErr.Set("")
+		return
+	}
+	a.autostartErr.Set(a.errText(err))
+}
+
+// syncAutostartOnStartup 在启动时按已保存偏好幂等写入登录项，修复程序移动后的路径。
+func (a *App) syncAutostartOnStartup() {
+	if !a.autostart.Peek() {
+		a.setAutostartError(nil)
+		return
+	}
+	if err := a.applyAutostart(true); err != nil {
+		a.autostart.Set(false)
+		_ = platform.StoreSet("autostart.enabled", "false")
+	}
+}
+
+// applyAutostart 写入 / 删除系统登录项并持久化；失败时把开关恢复到之前状态并显示错误。
+func (a *App) applyAutostart(enabled bool) error {
+	if err := setAutostart(enabled); err != nil {
+		a.setAutostartError(i18n.E("settings.autostart_failed", err))
+		a.autostart.Set(!enabled)
+		return err
+	}
+	if err := platform.StoreSet("autostart.enabled", boolText(enabled)); err != nil {
+		_ = setAutostart(!enabled)
+		a.setAutostartError(i18n.E("settings.autostart_failed", err))
+		a.autostart.Set(!enabled)
+		return err
+	}
+	a.setAutostartError(nil)
+	a.autostart.Set(enabled)
+	return nil
 }
 
 // onHotkeyRecording 在快捷键录制期间暂停全局快捷键，避免系统先截获按键。
@@ -233,9 +279,14 @@ func (a *App) resetAllSettings() {
 	_ = platform.StoreSet("tray.close", "true")
 	_ = platform.StoreSet("tray.min", "true")
 	_ = platform.StoreSet("shot.hideMain", "true")
-	// 只有两个默认快捷键都真正注册成功才提示“已恢复默认…”，否则让失败错误
-	// 单独显示，避免同一页面同时出现绿色成功与红色注册失败。
-	if a.shotKeyErr.Peek() == "" && a.wakeKeyErr.Peek() == "" {
+	if a.autostart.Peek() {
+		_ = a.applyAutostart(false)
+	} else {
+		a.setAutostartError(nil)
+	}
+	// 只有默认快捷键都真正注册成功且开机启动禁用成功才提示“已恢复默认…”，
+	// 否则让失败错误单独显示，避免同一页面同时出现绿色成功与红色失败。
+	if a.shotKeyErr.Peek() == "" && a.wakeKeyErr.Peek() == "" && a.autostartErr.Peek() == "" {
 		a.settingsResetDone.Set(true)
 	}
 }
@@ -459,6 +510,16 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 			ant.Paragraph(tr("settings.shot_hide_main_hint"), ant.TextSecondary())
 			ant.Paragraph(tr("settings.tray_hint"), ant.TextSecondary())
 			a.errorAlert(a.trayErr)
+		})
+	})
+
+	ant.Card(tr("settings.autostart_card"), func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			ant.Checkbox(a.autostart, tr("settings.autostart_enable"), ant.OnChange(func() {
+				a.applyAutostart(a.autostart.Peek())
+			}))
+			ant.Paragraph(tr("settings.autostart_hint"), ant.TextSecondary())
+			a.errorAlert(a.autostartErr)
 		})
 	})
 
