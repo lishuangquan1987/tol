@@ -1652,3 +1652,21 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **回归测试**：`go test -count=1 -v ./internal/platform -run 'TestWindowProbeSkipsOwnOverlayChild|TestWindowProbeSkipsCloakedWindow'` 通过且 `-count=2` 稳定性通过；`go test -count=5 ./ui -run 'TestShotDetectScheduler|TestShotDetectDuringWarmup|TestShotDetectIgnores|TestShotClick'` 通过。既有 `TestUIAWindowsControlLevelDetection`、`TestWindowRectAtPointFallbackOnProbeWindow`、`TestShotDetectFollowsMouse`、`TestShotDetectDirectCall` 保持通过。
 - **全量验证**：`gofmt -l .`、`git diff --check`、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过；Web `mygo build -platform web` 与 `tools/pages` 通过，最终 wasm gzip **6,961,721 字节（约 6.64 MB）**。
 - **保留边界 / 未实机复验**：本轮修复与原生回归针对 Windows（真实缺陷所在平台）；Linux / macOS 的窗口探测仍沿用既有 X11 / osascript 路径与单测，未在真实桌面复验；多显示器与混合 DPI 实机、Linux xdotool / reparenting WM、macOS Retina / System Events 仍待对应环境验证；UIA 下钻到控件级的既有设计不变（例如终端会选中其内容区域而非整条标题栏外框），Vue/Electron 等自绘界面的 UIA provider 质量由应用自身决定。`-race` 仍因本机无可用 cgo/gcc 未运行。
+
+## 4.53 开机启动（可配置，桌面端）
+
+**需求与决定**：用户要求增加可配置的开机启动功能；确认采用方案 A，且开机启动后**正常显示主窗口**（不做静默进托盘 / 最小化启动），默认关闭，仅桌面端提供，Web 端不显示该入口。设计规格：`docs/superpowers/specs/2026-12-22-autostart-design.md`。全部写入当前用户范围，**不申请管理员权限 / UAC**，不改 CLI 与 Web 设置页。
+
+**实现**
+
+- **`internal/platform`**：公共纯函数（`autostart.go`）生成 Windows 带双引号可执行文件命令行、Linux `.desktop` 的 `Exec` 转义（引号 / 反斜杠 / `$` / 反引号 / `%`）与 macOS plist（XML 转义，`.app/Contents/MacOS/` 内可执行文件用 `/usr/bin/open -a <bundle>` 保持正常应用启动）；登录项文件走同目录临时文件 + `0600` + `fsync` + 原子改名的 `writeAutostartFileAtomic`。平台后端：`autostart_windows.go` 在当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写 / 删 `TOL` 字符串值；`autostart_linux.go` 写 / 删 `$XDG_CONFIG_HOME/autostart/tol.desktop`；`autostart_darwin.go` 写 / 删 `~/Library/LaunchAgents/com.tol.app.plist`（启用不立即 bootstrap，避免刚打开开关就多开一个 TOL；禁用时尽力 `launchctl bootout`）；`autostart_js.go` 返回 `ErrUnsupported` 保持 Web 编译。`go.mod` 将已在依赖中的 `golang.org/x/sys v0.50.0` 从间接升为直接（`golang.org/x/sys/windows/registry`，纯 Go、无 cgo）。
+- **状态 / 持久化**：偏好键 `autostart.enabled`（`"true"` / `"false"`，默认 false），App 启动初始化 `autostart` / `autostartErr` 信号。`initDesktop` 调 `syncAutostartOnStartup`：偏好 true 时按当前 `os.Executable()` 幂等重写登录项（程序移动目录后自动修复旧路径）；写入失败则把开关信号与偏好都恢复为 false，并保存可重译 `autostartErrRaw`；偏好 false 时不创建登录项。用户切换由 `applyAutostart` 调平台写入并持久化，失败（含偏好写入失败）回滚开关到之前状态并显示 `settings.autostart_failed`，不假报成功。
+- **设置页**：`settingsBody` 托盘卡片后新增独立「开机启动」卡片：复选框 `登录系统后自动启动 TOL`（英文 `Start TOL automatically after you sign in`）、说明「默认关闭…正常打开主窗口…无需管理员权限」、`autostartErr` 错误 Alert。错误随语言切换在 `refreshDesktopUI` 重译。`resetAllSettings` 对原本开启的用户禁用登录项；只有快捷键恢复成功、开机启动禁用成功（无 `autostartErr`）时才显示「已恢复默认…」。中英文案位于 `internal/i18n/catalog_autostart.go`。
+- **测试注入**：`ui` 的 `setAutostart = platform.SetAutostart` 可替换；平台 `autostartExecutable` / `autostartRegistryRoot` / `autostartRegistryPath` 可替换，测试不会改写真实用户登录项。
+
+**测试与验证**
+
+- 平台：`autostart_test.go`（Windows 命令行、Linux desktop 转义、macOS `open -a` 参数 / plist XML 转义、路径与原子写入 / 临时文件清理）；`autostart_windows_test.go` 在临时 `HKCU\Software\TOLAutostartTest...` 键验证启用写带引号路径、重复启用幂等、禁用删除、禁用不存在值成功并清理临时键（本机确认真实 Run 的 `TOL` 未被测试改写）；`autostart_linux_test.go` 在临时 `XDG_CONFIG_HOME` 验证 `.desktop` 内容、`0600`、覆盖幂等、禁用删除 / 缺文件幂等，并在 WSL Ubuntu 24.04 实跑 linux/amd64 测试二进制通过。
+- UI：`ui/autostart_settings_test.go` 覆盖默认关闭、开启写偏好、禁用失败回滚并保留偏好和重译错误、启动同步成功与失败写回 false、重置关闭及失败不报成功；并用 `mgo.Tester` 实点设置页复选框验证真实 `OnChange` 会调用 `applyAutostart`；设置页渲染测试确认「开机启动」卡片出现。
+- 全量：`gofmt -l .`、`git diff --check`、`go vet ./...`、`go test -count=1 ./...`、`mygo vet .` 全绿；六端交叉编译（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64、js/wasm）通过；Web `mygo build -platform web` 与 `tools/pages` 通过，最终 wasm gzip **6,965,351 字节（约 6.64 MB）**。
+- **边界 / 未实机复验**：Windows 注册表后端用临时键测试而非真实重登录；Linux XDG 文件后端在 WSL 实测，但未实机重启图形登录；macOS LaunchAgent 的真实登录加载、路径迁移后重新登录与 `launchctl bootout` 行为仅经纯函数 / 交叉编译验证，需在 macOS 实机确认。系统策略禁止写 HKCU Run / 用户配置目录时通过设置页错误提示反馈，不强行提权。其他小节记录的 `-race` 与多屏环境限制不变。

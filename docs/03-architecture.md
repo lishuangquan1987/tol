@@ -79,6 +79,8 @@ internal/platform/         平台差异（web / desktop，build tag 隔离）
 
 > Round 7 平台边界补充（桌面截图窗口识别）：Windows 上 `WindowFromPoint` 在截图覆盖层打开时会命中本进程 `MyGoSurface` 子窗口，不能直接当目标应用；`windowUnderSkipping` 必须先 `GetAncestor(GA_ROOT)` 到覆盖层顶层根，再按顶层 z 序跳过 self / DWM cloaked / disabled / layered+transparent / `Progman` / `WorkerW`，与 `WindowFromPoint` 的可见性命中口径一致。`internal/platform` 的输出仍是屏幕物理像素 `Rect`，图像内坐标 ↔ 平台坐标统一走 `ProbeControlAtImagePoint` / `ProbeWindowAtImagePoint`；UIA 只负责控件筛选，不改变目标窗口归属。UI 侧 `detectWindowAt` 是异步单飞队列（只保留最新指针位置、结果回主线程提交），真实覆盖层的回归必须在原生测试夹具里模拟「本进程顶层子窗口覆盖外部进程窗口」，只调裸 `ControlRectAtPoint` 的旧 live 测试不足以覆盖此路径（见 `docs/04` §4.52）。
 
+> Round 8 平台能力补充（可配置开机启动）：仅桌面 `!js` 构建提供，Web 不显示入口；`internal/platform/autostart*.go` 负责系统登录项，`ui` 只经 `platform.SetAutostart` 写入 / 删除并保存 `autostart.enabled` 偏好。Windows 使用当前用户 `HKCU\...\Run` 的 `TOL` 值（`golang.org/x/sys/windows/registry`，不申请管理员权限），macOS 写当前用户 `LaunchAgents/com.tol.app.plist`（`.app` bundle 用 `/usr/bin/open -a` 启动并保持正常窗口行为，启用时不 bootstrap 以免重复启动），Linux 写 `$XDG_CONFIG_HOME/autostart/tol.desktop`；文件用原子写入，失败返回错误由 UI 回滚开关并本地化显示。桌面启动 `initDesktop` 按偏好幂等同步当前可执行文件路径；平台路径 / 注册表根 / 可执行文件在测试中可替换，不触碰真实登录项（见 `docs/04` §4.53）。
+
 ## 3.3 平台能力差异（前端要提前处理的降级）
 
 | 能力 | 桌面端 | Web 端 |

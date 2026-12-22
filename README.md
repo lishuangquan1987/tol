@@ -20,6 +20,8 @@
 
 **Round 7 桌面截图窗口识别修复（2026-12-22）**：修复真实截图覆盖层内 `WindowFromPoint` 命中本进程 `MyGoSurface` 子窗口后，`windowUnderSkipping` 从子窗口遍历 `GW_HWNDNEXT` 找不到下方应用，导致悬停应用始终没有白色高亮 / 点击选不中窗口的根因（先 `GA_ROOT` 到顶层根再枚举）；同时过滤 DWM cloaked UWP 幽灵窗口 / 禁用 / 鼠标穿透 / 桌面 `Progman`，异步探测改为最新位置必达，点击增加 `detectAt` 新鲜度校验与按下点同步 GDI 回退。新增原生覆盖层 / cloaked / 桌面回归与调度竞态测试；在真实 Windows 覆盖层验证了悬停高亮、点击选中与桌面清空，详见 [docs/04 §4.52](docs/04-feature-specs.md)。
 
+**Round 8 可配置开机启动（2026-12-22）**：桌面设置页新增「开机启动」卡片（默认关闭，启动后正常显示主窗口，无需管理员权限）：Windows 写当前用户 `HKCU\...\Run` 的带引号可执行路径，macOS 写用户 `LaunchAgents/com.tol.app.plist`（`.app` 用 `open -a`），Linux 写 `$XDG_CONFIG_HOME/autostart/tol.desktop`；切换失败回滚并显示可重译错误，启动时按偏好幂等修复路径，恢复默认设置会一并关闭。新增平台路径 / 转义 / 临时注册表 / 临时 XDG 文件与 UI 开关点击 / 启动同步 / 重置回归，WSL 实跑 Linux 测试通过；详见 [docs/04 §4.53](docs/04-feature-specs.md)。
+
 ## 文档索引
 
 | 文档 | 内容 |
