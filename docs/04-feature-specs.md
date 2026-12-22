@@ -1928,3 +1928,22 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 +- **实现**：`ui/window_bounds.go`（桌面专属）——偏好 `window.bounds.v1` 存 `x,y,w,h,max`；`AttachWindow` 后 `restoreWindowBounds` 恢复，`OnResize` / `OnMove` 300 ms 防抖保存。护栏：尺寸低于最小值（960×640）的记录视为无效；最小化 / 隐藏到托盘时不保存（Windows 最小化坐标是 -32000）；显示器布局变化后标题栏区域（左上角 +60 px）落在所有显示器工作区之外时放弃恢复，避免窗口开到屏幕外；拿不到工作区信息时不做该判断。
 +- **验证**：`TestWindowBoundsParseEncodeAndVisibility` 覆盖存取往返、非法记录、屏幕外不恢复 / 悬在边缘仍恢复 / 未知工作区不误判。Web 端无窗口概念，不编译此文件。
 +- **启动回到上次的工具**：同一轮里顺手补上 DevToys 的另一个习惯——没有 `?tool=` / `?recipe=` 深链接时，启动直接回到上次使用的工具页（偏好 `page.last`，`navigate` 到工具页时记录；首页 / 设置页不覆盖记录；记录的工具已不存在时回首页）。`TestRestoresLastToolOnLaunch` 覆盖。
+
+## 4.70 体验对标总结（2026-12-22，Round 10–22）
+
+以 DevToys / CyberChef / Raycast 为标杆，按 §2.7 逐项核对的结论与证据：
+
+| 维度 | 标杆做法 | TOL 现状 | 证据 |
+| --- | --- | --- | --- |
+| 首次进入 | 空状态有示例，不面对空表单 | 33 页都有用途说明 + 填入示例（或首次即出结果） | §4.64 审计、`TestSampleButtonsProduceResults` |
+| 粘贴即用 | 打开工具即聚焦输入框 | 切页即聚焦主输入，启动即聚焦 | `TestInputFocusesOnPageEnterOnly` |
+| 打开即处理（Raycast） | 热键呼出 + 剪贴板直达 | 唤醒热键直接识别剪贴板，首页提示热键 | `TestWakeFromHotkeyRecognizesClipboard` |
+| 搜索 | 模糊匹配、跨语言 | 中英文 / 拼音 / 别名跨语言命中 | `TestCommandPaletteFindsToolsByAliasAndPinyin` |
+| 布局节奏 | 一屏内输入 → 操作 → 结果 | 统一网格线、工具条两段式、宽屏分栏 | §4.60 渲染核对 |
+| 克制 | 不把实现细节摆给用户 | 按钮收敛为分段 + 更多，文案去实现细节 | §4.55 / §4.61 / §4.68 |
+| 错误 | 说人话、带位置 | JSON 两页报错带行列，零结果有明确说明 | §4.65、`TestDiffIdenticalSidesSaySo` |
+| 记住用户 | 窗口、上次工具、折叠状态 | 三者都持久化，带屏幕外 / 失效记录护栏 | §4.56 / §4.69 |
+| 一致性 | 同一动作同一样子 | 复制按钮、图标、动作命名统一 | §4.60.4 / §4.68 |
+| 手机 | 不横向溢出 | 24 页主输入与操作按钮都在视口内 | `TestMobileViewportKeepsMainInputsInside` |
+
+**未闭环（需真实机器）**：GPU 渲染下的整体观感（本机浏览器自动化不可用，布局以 `mgo.Tester` 渲染核对）；唤醒热键 + 剪贴板识别、窗口状态记忆、启动回到上次工具的实机手感。**有意不做**：设置页「自动执行」全局开关（会打断「填入示例」路径，§4.61）。
