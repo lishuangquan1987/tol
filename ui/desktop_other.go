@@ -25,6 +25,8 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		a.handleFileDrop(e.Paths[0])
 	})
 	a.initDesktop(win)
+	a.restoreWindowBounds()
+	a.trackWindowBounds()
 }
 
 // handleFileDrop 读取拖入的文件：图片切到图片工具，文本填入首页粘贴识别。
