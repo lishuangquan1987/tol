@@ -10,6 +10,7 @@ import (
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
+	"github.com/lishuangquan1987/tol/internal/platform"
 	"github.com/lishuangquan1987/tol/internal/registry"
 	"github.com/lishuangquan1987/tol/internal/tools/detect"
 	"github.com/lishuangquan1987/tol/internal/tools/escape"
@@ -63,6 +64,17 @@ func (a *App) homePage() {
 			ant.Button(tr("home.analyze"), ant.OnClick(a.runHomeAnalysis))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearHome))
 		})
+		// 桌面端：把唤醒热键写在输入框下方——「按一下热键就识别剪贴板」是首页最省事的入口，
+		// 不该只在设置页里才能发现。热键未绑定时不显示。
+		if platform.IsDesktop() {
+			mgo.Dynamic(func() {
+				k := a.wakeKeySig.Get()
+				if k.IsZero() {
+					return
+				}
+				ant.Paragraph(tr("home.wake_hint", k.Accelerator()), ant.TextSecondary())
+			})
+		}
 		mgo.Dynamic(func() {
 			if a.homeAutoPaused.Get() {
 				ant.Alert(tr("home.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("home.live_paused_desc")))
