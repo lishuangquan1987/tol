@@ -31,11 +31,7 @@ func (a *App) hashPage() {
 		ant.Title(tr("hash.title"), ant.H3)
 		ant.Paragraph(tr("hash.desc"))
 
-		textArea(a.hashIn,
-			6,
-			ant.Placeholder(tr("hash.placeholder")),
-			ant.AriaLabel(tr("hash.aria")),
-			ant.OnChange(a.scheduleHash))
+		textArea(a.hashIn, 6, tr("hash.placeholder"), tr("hash.aria"), a.scheduleHash)
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 			ant.Button(tr("hash.calc"), ant.Primary(), ant.OnClick(a.runHash))

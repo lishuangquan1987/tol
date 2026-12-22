@@ -15,7 +15,7 @@ var extraV04Zh = map[string]string{
 	"common.cmd_primary":     "执行当前工具的主操作",
 
 	"home.quick_title":   "快捷入口",
-	"home.quick_hint":    "收藏与最近使用的工具；在侧栏点击 ☆ 可收藏任意工具。",
+	"home.quick_hint":    "收藏与最近使用的工具；在顶栏点击 ★ 可收藏当前工具。",
 	"home.quick_suggest": "常用工具",
 }
 
@@ -32,7 +32,7 @@ var extraV04En = map[string]string{
 	"common.cmd_primary":     "Run current tool's primary action",
 
 	"home.quick_title":   "Quick access",
-	"home.quick_hint":    "Favorites and recently used tools; click ☆ in the sidebar to pin any tool.",
+	"home.quick_hint":    "Favorites and recently used tools; click ★ in the top bar to favorite the current tool.",
 	"home.quick_suggest": "Popular tools",
 }
 

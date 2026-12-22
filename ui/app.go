@@ -1016,6 +1016,7 @@ func NewApp(version string) *App {
 	a.recentTools = loadToolList(recentStoreKey, maxRecentTools)
 	a.initRecipe()
 	a.runID()
+	a.armFocusOnEnter(initialID)
 	if initialID != pageHome {
 		a.recordRecent(initialID)
 	}
@@ -1650,6 +1651,9 @@ func (a *App) openWithDiff(text string) {
 // navigate 切换页面并回到内容顶部，避免从长页面切换后停在中途。
 // Web 端同时把当前工具写入地址栏 ?tool=，刷新或分享链接可直接回到该工具。
 func (a *App) navigate(id string) {
+	if a.selected.Peek() != id {
+		a.armFocusOnEnter(id)
+	}
 	a.selected.Set(id)
 	a.recordRecent(id)
 	if id == pageHome || id == pageSettings {

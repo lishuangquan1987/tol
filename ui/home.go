@@ -53,11 +53,7 @@ func (a *App) homePage() {
 			}
 		})
 
-		textArea(a.homeIn,
-			8,
-			ant.Placeholder(tr("home.placeholder")),
-			ant.AriaLabel(tr("home.aria")),
-			ant.OnChange(a.scheduleHomeAnalysis))
+		textArea(a.homeIn, 8, tr("home.placeholder"), tr("home.aria"), a.scheduleHomeAnalysis)
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {

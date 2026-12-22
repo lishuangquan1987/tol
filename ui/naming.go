@@ -53,10 +53,7 @@ func (a *App) namingPage() {
 		ant.Title(tr("naming.title"), ant.H3)
 		ant.Paragraph(tr("naming.desc"))
 
-		ant.TextInput(a.nameIn,
-			ant.Placeholder(tr("naming.placeholder")),
-			ant.AriaLabel(tr("naming.aria")),
-			ant.OnChange(a.scheduleNaming))
+		mainTextInput(a.nameIn, tr("naming.placeholder"), tr("naming.aria"), a.scheduleNaming)
 
 		mgo.Dynamic(func() {
 			if a.nameAutoPaused.Get() {

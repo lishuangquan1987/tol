@@ -31,11 +31,7 @@ func (a *App) convertPage() {
 
 		// 宽窗左输入 + 方向、右结果；窄窗 / 手机上下堆叠。
 		a.toolPanes(t, func() {
-			textArea(a.convIn,
-				9,
-				ant.Placeholder(tr("convert.placeholder")),
-				ant.AriaLabel(tr("convert.aria")),
-				ant.OnChange(a.scheduleConvert))
+			textArea(a.convIn, 9, tr("convert.placeholder"), tr("convert.aria"), a.scheduleConvert)
 
 			// 方向行：3 个常用方向分段 + 「更多」下拉（其余 11 个方向），「运行」靠右；
 			// 当前段即当前方向，与输入后自动转换的方向一致。手机端四段放不下，用全量下拉。

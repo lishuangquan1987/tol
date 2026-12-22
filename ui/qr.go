@@ -84,11 +84,7 @@ func (a *App) qrPage() {
 		ant.Title(tr("qr.title"), ant.H3)
 		ant.Paragraph(tr("qr.desc"))
 
-		textArea(a.qrIn,
-			3,
-			ant.Placeholder(tr("qr.placeholder")),
-			ant.AriaLabel(tr("qr.aria")),
-			ant.OnChange(a.onQRContentChanged))
+		textArea(a.qrIn, 3, tr("qr.placeholder"), tr("qr.aria"), a.onQRContentChanged)
 
 		ant.Paragraph(tr("qr.batch_hint"), ant.TextSecondary())
 		mgo.Dynamic(func() {
@@ -253,11 +249,7 @@ func (a *App) qrPage() {
 		// 反向解码
 		a.section(tr("qr.decode_title"), func() {
 			ant.Paragraph(tr("qr.decode_desc", qrDecAutoMaxBytes/1024), ant.TextSecondary())
-			textArea(a.qrDecB64,
-				3,
-				ant.Placeholder(tr("qr.decode_placeholder")),
-				ant.AriaLabel(tr("qr.decode_placeholder")),
-				ant.OnChange(a.scheduleQRDecode))
+			textArea(a.qrDecB64, 3, tr("qr.decode_placeholder"), tr("qr.decode_placeholder"), a.scheduleQRDecode)
 			mgo.Dynamic(func() {
 				if a.qrDecAutoPaused.Get() {
 					ant.Alert(tr("qr.decode_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.decode_paused_desc", qrDecAutoMaxBytes/1024)))

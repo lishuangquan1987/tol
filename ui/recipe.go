@@ -105,11 +105,7 @@ func (a *App) recipePage() {
 		ant.Title(tr("recipe.title"), ant.H3)
 		ant.Paragraph(tr("recipe.desc"))
 
-		textArea(a.recipeIn,
-			5,
-			ant.Placeholder(tr("recipe.placeholder")),
-			ant.AriaLabel(tr("recipe.input_aria")),
-			ant.OnChange(a.scheduleRecipe))
+		textArea(a.recipeIn, 5, tr("recipe.placeholder"), tr("recipe.input_aria"), a.scheduleRecipe)
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("recipe.run"), ant.Primary(), ant.OnClick(func() { a.runRecipe(true) }))
@@ -165,10 +161,7 @@ func (a *App) recipePage() {
 
 		ant.Card(tr("recipe.share_title"), func() {
 			ant.Paragraph(tr("recipe.share_desc"), ant.TextSecondary())
-			textArea(a.recipeShare,
-				2,
-				ant.Placeholder(tr("recipe.share_placeholder")),
-				ant.AriaLabel(tr("recipe.share_aria")))
+			textArea(a.recipeShare, 2, tr("recipe.share_placeholder"), tr("recipe.share_aria"), nil)
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("recipe.export"), ant.OnClick(func() {
 					a.recipeShare.Set(recipe.Encode(a.recipeStepsNow()))

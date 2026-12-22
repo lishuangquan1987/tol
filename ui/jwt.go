@@ -46,18 +46,10 @@ func (a *App) jwtPage() {
 		a.toolPanes(t, func() {
 
 			ant.Paragraph(tr("jwt.token_label"), ant.TextStrong())
-			textArea(a.jwtIn,
-				4,
-				ant.Placeholder(tr("jwt.placeholder")),
-				ant.AriaLabel(tr("jwt.aria")),
-				ant.OnChange(a.scheduleJWT))
+			textArea(a.jwtIn, 4, tr("jwt.placeholder"), tr("jwt.aria"), a.scheduleJWT)
 
 			ant.Paragraph(tr("jwt.secret_label"), ant.TextStrong())
-			textArea(a.jwtSecret,
-				3,
-				ant.Placeholder(tr("jwt.secret_placeholder")),
-				ant.AriaLabel(tr("jwt.secret_aria")),
-				ant.OnChange(a.scheduleJWT))
+			textArea(a.jwtSecret, 3, tr("jwt.secret_placeholder"), tr("jwt.secret_aria"), a.scheduleJWT)
 
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Paragraph(tr("jwt.verify_alg"), ant.TextStrong())
@@ -123,10 +115,7 @@ func (a *App) jwtPage() {
 
 			a.section(tr("jwt.sign_title"), func() {
 				ant.Paragraph(tr("jwt.sign_desc"))
-				textArea(a.jwtClaims,
-					4,
-					ant.Placeholder(tr("jwt.claims_placeholder")),
-					ant.AriaLabel(tr("jwt.claims_aria")))
+				textArea(a.jwtClaims, 4, tr("jwt.claims_placeholder"), tr("jwt.claims_aria"), nil)
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					mgo.Dynamic(func() {
 						items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
@@ -139,10 +128,7 @@ func (a *App) jwtPage() {
 					ant.Button(tr("jwt.keygen"), ant.OnClick(a.runJWTKeygen))
 					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
 				})
-				textArea(a.jwtPriv,
-					6,
-					ant.Placeholder(tr("jwt.priv_placeholder")),
-					ant.AriaLabel(tr("jwt.priv_aria")))
+				textArea(a.jwtPriv, 6, tr("jwt.priv_placeholder"), tr("jwt.priv_aria"), nil)
 				a.errorAlert(a.jwtSignErr)
 				a.resultCard(tr("jwt.sign_result_title"), a.jwtSignOut)
 				ant.Paragraph(tr("jwt.keygen_note"))
@@ -173,10 +159,7 @@ func (a *App) jwtPage() {
 				})
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("jwt.f_extra"), ant.TextStrong())
-					textArea(a.jwtExtra,
-						2,
-						ant.Placeholder(`{"role":"admin","scope":["read","write"]}`),
-						ant.AriaLabel(tr("jwt.f_extra")))
+					textArea(a.jwtExtra, 2, `{"role":"admin","scope":["read","write"]}`, tr("jwt.f_extra"), nil)
 				})
 				ant.Button(tr("jwt.form_apply"), ant.OnClick(a.runJWTForm))
 			})

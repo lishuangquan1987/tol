@@ -20,10 +20,7 @@ func (a *App) urlParamsPage() {
 		ant.Title(tr("tool.urlparams.name"), ant.H3)
 		ant.Paragraph(tr("urlparams.desc"))
 		a.inlineFieldRow(t, func() {
-			ant.TextInput(a.escQueryIn,
-				ant.Placeholder(tr("escape.query_placeholder")),
-				ant.AriaLabel(tr("escape.query_aria")),
-				ant.OnChange(a.scheduleQueryParse)).Style(s.Width(s.Fill))
+			mainTextInput(a.escQueryIn, tr("escape.query_placeholder"), tr("escape.query_aria"), a.scheduleQueryParse)
 		}, func() {
 			ant.Button(tr("escape.query_parse"), ant.Primary(), ant.OnClick(a.parseQuery))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {

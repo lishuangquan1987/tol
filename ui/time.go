@@ -39,11 +39,7 @@ func (a *App) timePage() {
 		ant.Title(tr("time.title"), ant.H3)
 		ant.Paragraph(tr("time.desc"))
 
-		textArea(a.timeIn,
-			6,
-			ant.Placeholder(tr("time.placeholder")),
-			ant.AriaLabel(tr("time.aria")),
-			ant.OnChange(a.scheduleTime))
+		textArea(a.timeIn, 6, tr("time.placeholder"), tr("time.aria"), a.scheduleTime)
 
 		// 操作行：「左侧转换 + 填入当前时间戳，右侧示例 / 清空」，与结果小节共用同一条网格线。
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {

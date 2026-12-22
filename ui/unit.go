@@ -72,9 +72,7 @@ func (a *App) unitPage() {
 				})
 				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("unit.value"), ant.TextStrong())
-					ant.TextInput(a.unitValue,
-						ant.AriaLabel(tr("unit.value")),
-						ant.OnChange(a.scheduleUnit))
+					mainTextInput(a.unitValue, "", tr("unit.value"), a.scheduleUnit)
 				})
 			})
 			mgo.Dynamic(func() {

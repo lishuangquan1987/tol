@@ -105,3 +105,51 @@ func TestTextModeSelectorReplacesOperationGroups(t *testing.T) {
 		t.Fatal("text page should support the primary action (run the selected op)")
 	}
 }
+
+// 进入工具页时第一个主输入框自动获得焦点（粘贴即用）；主题 / 语言切换重建不抢焦点；
+// 手机端不自动弹键盘。
+func TestInputFocusesOnPageEnterOnly(t *testing.T) {
+	a := NewApp("ux-test")
+	a.lang.Set(i18n.ZhHans)
+	a.dark.Set(false)
+	a.selected.Set("home")
+	tt := mgo.NewTester(a.View, 1440, 1000)
+	defer tt.Close()
+	tr := func(key string, args ...any) string { return i18n.T(i18n.ZhHans, key, args...) }
+	tt.Frame()
+	// 启动即焦点在首页输入框；切到 JSON 页后焦点在 JSON 输入框。
+	if !tt.Focused(tr("home.aria")) {
+		t.Fatalf("home input should be focused on launch: %s", testerTexts(tt))
+	}
+	a.navigate("json")
+	tt.Frame()
+	if !tt.Focused(tr("json.aria")) {
+		t.Fatalf("json input should be focused after navigating: %s", testerTexts(tt))
+	}
+	// 焦点在 jq 字段时切换主题（整页重建）：不再把焦点抢回主输入框。
+	if err := tt.Focus(tr("json.jq_aria")); err != nil {
+		t.Fatalf("focus jq: %v", err)
+	}
+	// 通过顶栏按钮切换主题（toggleTheme 需要窗口上下文，不能在测试里直接调）。
+	if err := tt.Click(tr("common.theme_to_dark")); err != nil {
+		t.Fatalf("click theme toggle: %v", err)
+	}
+	tt.Frame()
+	if tt.Focused(tr("json.aria")) {
+		t.Fatalf("theme rebuild must not steal focus back to the main input: %s", testerTexts(tt))
+	}
+	// 手机端切页不自动聚焦。
+	tt.Resize(390, 844)
+	a.navigate("escape")
+	tt.Frame()
+	if tt.Focused(tr("escape.aria")) {
+		t.Fatalf("mobile must not auto-focus the input: %s", testerTexts(tt))
+	}
+	// 单行输入框的页面同样进入即聚焦。
+	tt.Resize(1440, 1000)
+	a.navigate("cidr")
+	tt.Frame()
+	if !tt.Focused(tr("net.cidr_aria")) {
+		t.Fatalf("cidr input should be focused after navigating: %s", testerTexts(tt))
+	}
+}

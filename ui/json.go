@@ -72,11 +72,7 @@ func (a *App) jsonPage() {
 
 		// 宽窗左输入右结果；窄窗 / 手机上下堆叠。
 		a.toolPanes(t, func() {
-			textArea(a.jsonIn,
-				inputRows,
-				ant.Placeholder(tr("json.placeholder")),
-				ant.AriaLabel(tr("json.aria")),
-				ant.OnChange(a.scheduleJSON))
+			textArea(a.jsonIn, inputRows, tr("json.placeholder"), tr("json.aria"), a.scheduleJSON)
 
 			// 模式行：分段选择器承载 3 个常用操作 + 「更多」（生成 / 流式 / 对比 / Schema 收进下拉），
 			// 当前段即当前操作，一眼可见；「运行」靠右与下一行的示例 / 清空同一条右边缘——
@@ -126,11 +122,7 @@ func (a *App) jsonPage() {
 			// 对比 / Schema 的 B 面板：对应操作在「更多」下拉里（次级），这里只放输入与示例，
 			// 避免同一操作出现两个入口。
 			a.section(tr("json.compare_label"), func() {
-				textArea(a.jsonInB,
-					otherRows,
-					ant.Placeholder(tr("json.b_placeholder")),
-					ant.AriaLabel(tr("json.b_aria")),
-					ant.OnChange(a.scheduleJSON))
+				textArea(a.jsonInB, otherRows, tr("json.b_placeholder"), tr("json.b_aria"), a.scheduleJSON)
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					a.linkButton(tr("json.schema_sample"), func() { a.jsonInB.Set(sampleSchema) })
 					a.linkButton(tr("common.fill_sample"), func() {

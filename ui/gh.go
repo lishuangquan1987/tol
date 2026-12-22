@@ -104,11 +104,7 @@ func (a *App) ghPageView() {
 
 		// 卡片 1：链接转换（完全离线）
 		a.section(tr("gh.mirrors_result"), func() {
-			textArea(a.ghIn,
-				3,
-				ant.Placeholder(tr("gh.placeholder")),
-				ant.AriaLabel(tr("gh.aria")),
-				ant.OnChange(a.scheduleGh))
+			textArea(a.ghIn, 3, tr("gh.placeholder"), tr("gh.aria"), a.scheduleGh)
 			prefixField := func() {
 				ant.TextInput(a.ghPrefix,
 					ant.Placeholder(tr("gh.custom_ph")),

@@ -93,19 +93,107 @@ func (a *App) pageColumn(t *mgo.Theme) mgo.Element {
 	return mgo.Column().Style(s.Width(s.Fill), s.Padding(t.Space(6)), s.Gap(t.Space(4)))
 }
 
-// textArea 渲染固定高度的多行输入：高度按行数一次定死，内容超出后在框内滚动。
-// ant.TextAreaRows 只给外层 MinHeight，内层 ui.TextArea 没有上界时会按段落数长高，
-// 粘一大段文本就把页面撑到数屏、结果被推到视口外。高度沿用 ant 的
-// Space(2) + 1.7rem × 行数 公式（与原 MinHeight 一致，不会跳动）；
-// 内层以 Stretch 撑满外层高度，点击多行输入框下方空白区域也能聚焦。
-func textArea(sig *mgo.Signal[string], rows int, opts ...ant.ControlOption) mgo.Element {
+// textArea 渲染固定高度的多行输入：高度按行数一次定死，内容超出后在框内滚动
+// （ant.TextAreaRows 只给外层 MinHeight，内层没有上界时会按段落数长高，粘一大段文本就把
+// 页面撑到数屏）。外观与 ant.TextArea 一致（描边 / 圆角 / 悬停与聚焦主色描边 + 光环），
+// 但自己持有内层 ui.TextArea：ant 的封装拿不到内层元素，而进入页面时的 AutoFocus
+// 必须落在可聚焦的输入框上（聚焦外层容器不会传给输入框）。
+func textArea(sig *mgo.Signal[string], rows int, ph, aria string, onChange func()) mgo.Element {
 	if rows < 2 {
 		rows = 2
 	}
-	t := mgo.Untrack(mgo.Current().Theme)
+	t := mgoUntrackTheme()
 	h := t.Space(2) + float32(rows)*float32(math.Round(float64(1.7*t.FontSize)))
-	opts = append(opts, ant.TextAreaRows(rows))
-	return ant.TextArea(sig, opts...).Style(s.Align(s.Stretch), s.Height(h))
+	hover := ant.HoverColor(t, t.Accent)
+	frame := mgo.Row().Style(
+		s.Width(s.Fill), s.Height(h), s.Align(s.Stretch),
+		s.Padding(t.Space(1), t.Space(3)-1),
+		s.Radius(t.Radius), s.Background(t.Surface),
+		s.BorderWidth(1), s.BorderColor(t.Border),
+		s.Hover(s.BorderColor(hover)),
+		s.FocusWithin(s.BorderColor(hover), s.Shadow(s.BoxShadow{Spread: 2, Color: hover.Alpha(0.1)})),
+	)
+	// 内层必须在 frame.Children 闭包里创建：MyGo 在构造时把元素挂到当前父容器，
+	// 在外面创建会挂到页面列上，文字就画到框外。
+	frame.Children(func() {
+		ta := mgo.TextArea(sig)
+		if ph != "" {
+			ta = ta.Placeholder(ph)
+		}
+		if onChange != nil {
+			ta = ta.OnChange(onChange)
+		}
+		var el mgo.Element = ta.Style(
+			s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
+			s.BorderWidth(0), s.BorderColor(s.Transparent), s.Padding(0), s.Radius(0),
+			s.Background(s.Palette.Surface), s.FontSize(t.FontSize),
+			s.PlaceholderColor(t.Text.Alpha(0.25)),
+		)
+		if aria != "" {
+			el = el.Label(aria)
+		}
+		focusOnEnter(el)
+	})
+	return frame
+}
+
+// mainTextInput 渲染页面的「主单行输入框」：外观与 ant.TextInput 一致（32 高、描边 / 圆角 /
+// 悬停与聚焦主色描边 + 光环），但自己持有内层 ui.TextInput，进入页面时能 AutoFocus。
+// 只给各页第一个主输入用；次要字段（jq 表达式、查找替换等）仍用 ant.TextInput。
+func mainTextInput(sig *mgo.Signal[string], ph, aria string, onChange func()) mgo.Element {
+	t := mgoUntrackTheme()
+	hover := ant.HoverColor(t, t.Accent)
+	frame := mgo.Row().Style(
+		s.Width(s.Fill), s.Height(t.Space(8)), s.Align(s.Stretch),
+		s.Padding(0, t.Space(3)-1),
+		s.Radius(t.Radius), s.Background(t.Surface),
+		s.BorderWidth(1), s.BorderColor(t.Border),
+		s.Hover(s.BorderColor(hover)),
+		s.FocusWithin(s.BorderColor(hover), s.Shadow(s.BoxShadow{Spread: 2, Color: hover.Alpha(0.1)})),
+	)
+	frame.Children(func() {
+		ti := mgo.TextInput(sig)
+		if ph != "" {
+			ti = ti.Placeholder(ph)
+		}
+		if onChange != nil {
+			ti = ti.OnChange(onChange)
+		}
+		var el mgo.Element = ti.Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+			s.FontSize(t.FontSize), s.BorderWidth(0), s.BorderColor(s.Transparent),
+			s.Padding(0), s.Radius(0), s.Background(s.Palette.Surface),
+			s.PlaceholderColor(t.Text.Alpha(0.25)),
+		)
+		if aria != "" {
+			el = el.Label(aria)
+		}
+		focusOnEnter(el)
+	})
+	return frame
+}
+
+// pendingFocus 记录刚切到的页面：该页下一次构建时第一个主输入框自动获得焦点。
+var pendingFocus struct {
+	page   string
+	mobile bool
+}
+
+// armFocusOnEnter 在切页时登记目标页（仅 UI 线程）。
+func (a *App) armFocusOnEnter(id string) {
+	pendingFocus.page, pendingFocus.mobile = id, a.isMobile()
+}
+
+// focusOnEnter 让「进入页面时第一个主输入框自动获得焦点」（§4.10 粘贴即用）：用户从侧栏 /
+// 命令面板 / 首页识别切到工具页后直接 Ctrl+V 即可，不用再点一下输入框。只在 navigate
+// 切页后的那次构建生效一次，主题 / 语言切换重建、输入过程中的重建都不抢焦点；手机端
+// 不自动弹键盘。
+func focusOnEnter(el mgo.Element) mgo.Element {
+	if pendingFocus.page == "" || pendingFocus.mobile {
+		return el
+	}
+	pendingFocus.page = ""
+	return el.AutoFocus()
 }
 
 // codeBlockMaxLines 是结果区代码块的最大显示行数：超过时限高内部滚动并提供「展开全部」，
@@ -203,6 +291,9 @@ func (a *App) shell(lang i18n.Lang) {
 		mgo.ScrollView().TrackScroll(a.scroll).Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
 			mgo.DynamicOn(a.selected.Get, func(id string) {
 				a.page(id)
+				// 页面静态部分已构建：主输入框若在其中有 focusOnEnter 已消费；没消费的
+				// （例如密码箱解锁页用 PasswordInput）就此作废，避免之后打开表单时乱抢焦点。
+				pendingFocus.page = ""
 			})
 		})
 	}

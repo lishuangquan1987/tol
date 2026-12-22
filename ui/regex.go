@@ -61,10 +61,7 @@ func (a *App) regexPage() {
 
 		// 宽窗左输入（模式 / 标志 / 测试文本 / 替换 / 常用预设）、右匹配反馈与代码；窄窗 / 手机上下堆叠。
 		a.toolPanes(t, func() {
-			ant.TextInput(a.rePattern,
-				ant.Placeholder(tr("regex.pattern_placeholder")),
-				ant.AriaLabel(tr("regex.pattern_aria")),
-				ant.OnChange(a.scheduleRegex))
+			mainTextInput(a.rePattern, tr("regex.pattern_placeholder"), tr("regex.pattern_aria"), a.scheduleRegex)
 
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ant.Checkbox(a.reIgnoreCase, tr("regex.flag_ignore_case"), ant.OnChange(a.scheduleRegex))
@@ -82,11 +79,7 @@ func (a *App) regexPage() {
 				}
 			})
 
-			textArea(a.reInput,
-				6,
-				ant.Placeholder(tr("regex.input_placeholder")),
-				ant.AriaLabel(tr("regex.input_aria")),
-				ant.OnChange(a.scheduleRegex))
+			textArea(a.reInput, 6, tr("regex.input_placeholder"), tr("regex.input_aria"), a.scheduleRegex)
 
 			a.inlineFieldRow(t, func() {
 				ant.TextInput(a.reRepl,

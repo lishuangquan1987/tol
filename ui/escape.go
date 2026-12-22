@@ -54,11 +54,7 @@ func (a *App) escapePage() {
 
 		// 宽窗左输入右结果；窄窗 / 手机上下堆叠。
 		a.toolPanes(t, func() {
-			textArea(a.escIn,
-				8,
-				ant.Placeholder(tr("escape.placeholder")),
-				ant.AriaLabel(tr("escape.aria")),
-				ant.OnChange(a.scheduleEscape))
+			textArea(a.escIn, 8, tr("escape.placeholder"), tr("escape.aria"), a.scheduleEscape)
 
 			// 模式行：桌面端 3 个常用操作分段 + 「更多」下拉，手机端单个下拉列出全部文字操作；
 			// 「运行」靠右与下一行的示例 / 清空同一条右边缘，是 > 256 KiB 暂停后的显式执行入口，

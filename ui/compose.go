@@ -29,11 +29,7 @@ func (a *App) composePage() {
 
 		// 宽窗左输入 + 方向、右结果；窄窗 / 手机上下堆叠。
 		a.toolPanes(t, func() {
-			textArea(a.compIn,
-				12,
-				ant.Placeholder(tr("compose.placeholder")),
-				ant.AriaLabel(tr("compose.input_aria")),
-				ant.OnChange(a.scheduleCompose))
+			textArea(a.compIn, 12, tr("compose.placeholder"), tr("compose.input_aria"), a.scheduleCompose)
 
 			// 方向按钮：当前生效方向用主色高亮；无方向时 Compose → docker run 为默认主按钮。
 			mgo.Dynamic(func() {

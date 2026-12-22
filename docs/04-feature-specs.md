@@ -1821,6 +1821,15 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **不做**：设置页「自动执行」全局开关——`deferAuto` 同时承担「输入变化自动执行」与「填入示例后自动出结果」两条路径，一刀切会让所有页面的「填入示例」点了没结果，需逐页拆分显式 / 自动路径后再做。
 - **验证**：`ui/simplify_round3_test.go`（转换：低频方向不可见、选段即执行并同步、更多下拉、清空复位、手机全量下拉；文本：低频操作不可见、选段即去重、更多下拉同步、清空复位、主操作可用）；`TestHasPrimaryAction` 补 text；`TestConvertSQLDialectLabelAndHint` 改为选中「更多 → SQL」后断言方言标签。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/ ./internal/i18n/`、js/wasm 编译通过。
 
+## 4.62 粘贴即用：进入工具页时主输入框自动获得焦点（2026-12-22）
+
+- **问题**：§4.10 要求「进入页面输入框即获得焦点」，此前未实现——从侧栏 / 命令面板 / 首页识别切到工具页后还要再点一下输入框才能 Ctrl+V，比 DevToys / CyberChef 多一步。
+- **实现**：`navigate()` 切页时登记目标页（`armFocusOnEnter`），该页下一次构建中第一个主输入框 `AutoFocus()`；页面静态部分构建完成后清掉登记（密码箱等没有多行输入的页面不会在之后打开表单时乱抢焦点）。主题 / 语言切换重建、输入过程中的重建都不抢焦点；手机端不自动弹键盘。启动时首页输入框即获得焦点。
+- **前提**：`ant.TextArea` / `ant.TextInput` 返回的是外层容器，而 MyGo 的 `AutoFocus` / `Focus` 只认可聚焦元素本身（聚焦容器不会传给内部输入框，已用探针验证），ant 封装又拿不到内层元素。因此 `textArea` / 新增的 `mainTextInput` 改为自绘与 ant 同款外观（`t.Border` 描边、`t.Radius`、`t.Surface`、悬停 `ant.HoverColor(t, t.Accent)`、`FocusWithin` 主色描边 + 10% 光环、内层占位符色 `t.Text.Alpha(0.25)`），自己持有内层 `ui.TextArea` / `ui.TextInput`。全部 26 处多行输入与 10 个单行主输入（base / cidr / color / cron / naming / net / regex / snowflake / unit / urlparams）改用新签名；jq、查找替换等次要字段仍用 `ant.TextInput`。
+- **踩坑记录**：MyGo 在构造时把元素挂到*当时*的父容器——内层输入必须在 `frame.Children` 闭包里创建，在外面创建会挂到页面列上，文字画到框外。
+- **顺带**：首页快捷入口提示改为「在顶栏点击 ★ 可收藏当前工具」（此前仍写「在侧栏点击 ☆」）。
+- **验证**：`TestInputFocusesOnPageEnterOnly`——启动时首页输入框聚焦；切到 JSON 后 JSON 输入框聚焦；焦点在 jq 字段时点顶栏切主题，焦点不被抢回主输入框；390×844 切页不自动聚焦；切到 CIDR 页单行主输入聚焦。渲染核对：进入转义 / CIDR 页时主输入框带主色聚焦描边。`gofmt`、`go vet`、`mygo vet`、`go test ./ui/`、js/wasm 编译通过。
+
 ## 4.59 密码箱导入与加密备份（2026-12-22）
 
 设计规格 `docs/superpowers/specs/2026-12-22-vault-import-export-design.md`（用户确认：来源 `ToggleGroup` 平铺默认 TOL 备份、只做加密备份不提供明文导出、导入合并 + 自动去重）。

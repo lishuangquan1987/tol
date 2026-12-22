@@ -30,11 +30,7 @@ func (a *App) certPage() {
 
 		// 宽窗左输入右结果；窄窗 / 手机上下堆叠。
 		a.toolPanes(t, func() {
-			textArea(a.certIn,
-				9,
-				ant.Placeholder(tr("cert.placeholder")),
-				ant.AriaLabel(tr("cert.aria")),
-				ant.OnChange(a.scheduleCert))
+			textArea(a.certIn, 9, tr("cert.placeholder"), tr("cert.aria"), a.scheduleCert)
 
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("cert.parse"), ant.Primary(), ant.OnClick(func() { a.runCert(true) }))

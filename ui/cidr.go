@@ -1,7 +1,6 @@
 package ui
 
 import (
-	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
@@ -20,10 +19,7 @@ func (a *App) cidrPage() {
 		ant.Title(tr("tool.cidr.name"), ant.H3)
 		ant.Paragraph(tr("cidr.desc"))
 		a.inlineFieldRow(t, func() {
-			ant.TextInput(a.cidrIn,
-				ant.Placeholder(tr("net.cidr_placeholder")),
-				ant.AriaLabel(tr("net.cidr_aria")),
-				ant.OnChange(a.scheduleCIDR)).Style(s.Width(s.Fill))
+			mainTextInput(a.cidrIn, tr("net.cidr_placeholder"), tr("net.cidr_aria"), a.scheduleCIDR)
 		}, func() {
 			ant.Button(tr("net.cidr_run"), ant.Primary(), ant.OnClick(a.runCIDR))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {

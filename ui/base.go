@@ -62,10 +62,7 @@ func (a *App) basePage() {
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
 			mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(24)), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr("base.input_label"), ant.TextStrong())
-				ant.TextInput(a.baseIn,
-					ant.Placeholder(tr("base.placeholder")),
-					ant.AriaLabel(tr("base.aria")),
-					ant.OnChange(a.scheduleBase))
+				mainTextInput(a.baseIn, tr("base.placeholder"), tr("base.aria"), a.scheduleBase)
 			})
 			selectStyle := s.Width(t.Space(36))
 			if a.isMobile() {

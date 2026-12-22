@@ -91,11 +91,7 @@ func (a *App) textPage() {
 		// 右栏内容在左栏构建时定义（两栏是兄弟闭包），先左后右构建保证它已被赋值。
 		var statsAndResult func()
 		a.toolPanes(t, func() {
-			textArea(a.textIn,
-				8,
-				ant.Placeholder(tr("text.placeholder")),
-				ant.AriaLabel(tr("text.aria")),
-				ant.OnChange(a.scheduleText))
+			textArea(a.textIn, 8, tr("text.placeholder"), tr("text.aria"), a.scheduleText)
 
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillTextSample))

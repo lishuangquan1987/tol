@@ -77,10 +77,7 @@ func (a *App) colorPage() {
 		})
 
 		a.inlineFieldRow(t, func() {
-			ant.TextInput(a.colorIn,
-				ant.Placeholder("#2563eb / rgb(37, 99, 235) / hsl(221, 83%, 53%) / hsv(…) / cmyk(…)"),
-				ant.AriaLabel(tr("color.input_aria")),
-				ant.OnChange(a.scheduleColor))
+			mainTextInput(a.colorIn, "#2563eb / rgb(37, 99, 235) / hsl(221, 83%, 53%) / hsv(…) / cmyk(…)", tr("color.input_aria"), a.scheduleColor)
 		}, func() {
 			ant.Button(tr("color.convert"), ant.Primary(), ant.OnClick(func() { a.runColor(true) }))
 			ant.Button(tr("color.random"), ant.OnClick(a.randomColor))

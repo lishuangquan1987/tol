@@ -385,10 +385,7 @@ func (a *App) vaultFormBody(tr func(string, ...any) string) {
 			textField(tr("vault.f_url"), tr("vault.f_url_ph"), tr("vault.f_url"), a.vaultFURL)
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr("vault.f_note"), ant.TextStrong())
-				textArea(a.vaultFNote,
-					3,
-					ant.Placeholder(tr("vault.f_note_ph")),
-					ant.AriaLabel(tr("vault.f_note")))
+				textArea(a.vaultFNote, 3, tr("vault.f_note_ph"), tr("vault.f_note"), nil)
 			})
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 				ant.Button(tr("vault.save"), ant.Primary(), ant.OnClick(a.vaultSaveEntry))

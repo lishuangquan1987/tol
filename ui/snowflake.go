@@ -1,7 +1,6 @@
 package ui
 
 import (
-	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
@@ -20,10 +19,7 @@ func (a *App) snowflakePage() {
 		ant.Title(tr("tool.snowflake.name"), ant.H3)
 		ant.Paragraph(tr("snowflake.desc"))
 		a.inlineFieldRow(t, func() {
-			ant.TextInput(a.snowIn,
-				ant.Placeholder(tr("time.snow_placeholder")),
-				ant.AriaLabel(tr("time.snow_aria")),
-				ant.OnChange(a.scheduleSnow)).Style(s.Width(s.Fill))
+			mainTextInput(a.snowIn, tr("time.snow_placeholder"), tr("time.snow_aria"), a.scheduleSnow)
 		}, func() {
 			ant.Button(tr("time.snow_btn"), ant.Primary(), ant.OnClick(a.runSnow))
 			ant.Button(tr("time.snow_gen"), ant.OnClick(a.genSnow))

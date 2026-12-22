@@ -22,11 +22,7 @@ func (a *App) md5CrackPage() {
 		ant.Paragraph(tr("md5crack.desc"))
 		ant.Paragraph(tr("hash.crack_desc"), ant.TextSecondary())
 
-		textArea(a.crackIn,
-			2,
-			ant.Placeholder(tr("hash.crack_ph")),
-			ant.AriaLabel(tr("hash.crack_aria")),
-			ant.OnChange(a.onCrackInputChanged))
+		textArea(a.crackIn, 2, tr("hash.crack_ph"), tr("hash.crack_aria"), a.onCrackInputChanged)
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Checkbox(a.crackDict, tr("hash.crack_dict"))
 			ant.Checkbox(a.crackDigits, tr("hash.crack_digits"))

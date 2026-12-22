@@ -29,10 +29,7 @@ func (a *App) netPage() {
 		ant.Paragraph(tr("net.desc"))
 
 		a.inlineFieldRow(t, func() {
-			ant.TextInput(a.urlIn,
-				ant.Placeholder(tr("net.url_placeholder")),
-				ant.AriaLabel(tr("net.url_aria")),
-				ant.OnChange(a.scheduleURL)).Style(s.Width(s.Fill))
+			mainTextInput(a.urlIn, tr("net.url_placeholder"), tr("net.url_aria"), a.scheduleURL)
 		}, func() {
 			ant.Button(tr("net.url_run"), ant.Primary(), ant.OnClick(a.runURL))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {

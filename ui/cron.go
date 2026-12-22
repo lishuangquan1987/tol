@@ -1,7 +1,6 @@
 package ui
 
 import (
-	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
@@ -19,10 +18,7 @@ func (a *App) cronPage() {
 		ant.Title(tr("tool.cron.name"), ant.H3)
 		ant.Paragraph(tr("cron.desc"))
 		a.inlineFieldRow(t, func() {
-			ant.TextInput(a.cronIn,
-				ant.Placeholder(tr("time.cron_placeholder")),
-				ant.AriaLabel(tr("time.cron_aria")),
-				ant.OnChange(a.scheduleCron)).Style(s.Width(s.Fill))
+			mainTextInput(a.cronIn, tr("time.cron_placeholder"), tr("time.cron_aria"), a.scheduleCron)
 		}, func() {
 			ant.Button(tr("time.cron_btn"), ant.Primary(), ant.OnClick(a.runCron))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
