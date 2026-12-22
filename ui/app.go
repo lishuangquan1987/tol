@@ -37,7 +37,8 @@ const pageHome = "home"
 const pageSettings = "settings"
 
 // lastToolKey 记住上次使用的工具页，下次启动（无深链接时）直接回到它。
-const lastToolKey = "tool.last"
+// 偏好名避开 tool.* 前缀：i18n 的 key 扫描会把该前缀的字符串当成文案 key。
+const lastToolKey = "page.last"
 
 // historyItem 是一条本次会话内的处理记录。
 type historyItem struct {
