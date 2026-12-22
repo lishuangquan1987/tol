@@ -34,6 +34,8 @@
 
 - Round 17 空状态补齐（`docs/04` §4.64）：逐页核对后给 HMAC / AES / 雪花 ID / MD5 反查补「填入示例」并立即出结果（反查示例为 `123456` 的 MD5，内置字典命中）。浏览器真实渲染核对因本机 agent-browser 守护进程无响应未能进行。
 
+- Round 18 错误恢复（`docs/04` §4.65）：转换页 JSON 语法错误改为带行列（`convertx.jsonErrAt`，`err.convert.json_pos`），与 JSON 工作台报错口径一致，所有 JSON→X 方向一并受益。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

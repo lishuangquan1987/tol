@@ -1844,6 +1844,12 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **验证**：`TestSampleButtonsProduceResults`——四个示例都立刻出结果，反查示例恢复出 `123456`。
 - **真实渲染核对的尝试**：Web 构建成功（`mygo build -platform web`，wasm 29.4 MB 未压缩），但本机 `agent-browser` 守护进程连 `data:` 页都无响应（环境问题，与本项目无关），浏览器截图核对未能进行；布局验证仍以 `mgo.Tester` 渲染为准。
 
+## 4.65 错误恢复：转换页的 JSON 语法错误带行列（2026-12-22）
+
+- **问题**：格式转换页默认方向是 JSON→YAML，粘错 JSON 时只显示「JSON 解析失败：invalid character '}' …」，没有位置；而 JSON 工作台早已能指到行列并给 `^` 上下文。同一份坏 JSON 在两页的报错口径不一致。
+- **实现**：`convertx.decodeJSON` 对 `*json.SyntaxError` 按字节偏移算出行列，报「JSON 解析失败：第 N 行第 M 列，<原因>」（`err.convert.json_pos`）；所有走 `decodeJSON` 的方向（YAML / CSV / XML / INI / ENV / TOML / SQL / query）一并受益。非语法错误（空输入、IO）保持原文案。
+- **验证**：`internal/tools/convertx/json_errpos_test.go`——第 2 行第 7 列 / 第 1 行 / 尾逗号三种坏 JSON 都带位置，空输入不误报位置。
+
 ## 4.59 密码箱导入与加密备份（2026-12-22）
 
 设计规格 `docs/superpowers/specs/2026-12-22-vault-import-export-design.md`（用户确认：来源 `ToggleGroup` 平铺默认 TOL 备份、只做加密备份不提供明文导出、导入合并 + 自动去重）。

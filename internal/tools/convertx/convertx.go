@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -24,7 +25,7 @@ func decodeJSON(src string) (any, error) {
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil {
-		return nil, i18n.E("err.convert.json", err)
+		return nil, jsonErrAt(trimmed, err)
 	}
 	// 只允许一个完整 JSON 值：拒绝尾随内容，避免 {"a":1} garbage 被静默接受。
 	var extra any
@@ -35,6 +36,24 @@ func decodeJSON(src string) (any, error) {
 		return nil, i18n.E("err.convert.json", err)
 	}
 	return v, nil
+}
+
+// jsonErrAt 把 JSON 语法错误定位到行列（json.Decoder 的 SyntaxError 只给字节偏移），
+// 与 JSON 工作台的报错口径一致：用户在转换页粘错 JSON 也能直接知道错在哪，而不是只有
+// 一句 "invalid character"。非语法错误（如 IO）保持原文。
+func jsonErrAt(src string, err error) error {
+	var se *json.SyntaxError
+	if !errors.As(err, &se) || se.Offset <= 0 {
+		return i18n.E("err.convert.json", err)
+	}
+	off := int(se.Offset) - 1
+	if off > len(src) {
+		off = len(src)
+	}
+	before := src[:off]
+	line := strings.Count(before, "\n") + 1
+	col := off - (strings.LastIndex(before, "\n") + 1) + 1
+	return i18n.E("err.convert.json_pos", line, col, err)
 }
 
 // yamlNode 把 JSON 值构造为 yaml.Node：json.Number 保留原始十进制写法并标记为
