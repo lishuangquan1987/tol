@@ -65,8 +65,9 @@ type App struct {
 	navOpen     *mgo.Signal[bool]
 
 	// 桌面端主窗口（截图“贴到 TOL 窗口”时显示并聚焦）
-	mainWin  *mygo.Window
-	shotOpen bool // 截图覆盖层是否已打开（只在 UI 线程读写）
+	mainWin     *mygo.Window
+	cloakedMain uintptr // 截图期间被 DWM cloaking 隐藏的主窗口句柄（仅 Windows）
+	shotOpen    bool    // 截图覆盖层是否已打开（只在 UI 线程读写）
 
 	// 桌面端设置：全局快捷键与托盘（Web 端不提供设置入口，信号仅用于共享页面编译）
 	shotKeySig        *mgo.Signal[mgo.KeyShortcut]

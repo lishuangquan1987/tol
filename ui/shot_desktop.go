@@ -94,6 +94,15 @@ type shotEditor struct {
 	detectWarmed     bool             // UIA 已预热（首次 CoCreateInstance 较慢，提前后台完成）
 	detectMu         sync.Mutex       // 保护探测状态与 Signal 更新的跨线程互斥
 	detectClosed     bool             // 覆盖层已关闭：在途结果与补测都不再写入界面
+	// Windows 快速吸附：每次指针移动先同步 GDI 窗口级预览（<1ms），
+	// 停顿后再异步 UIA 细化控件；detectGen 丢弃指针已移走后的迟到结果。
+	fastProbe        bool
+	detectGen        uint64
+	detectPendingGen uint64
+	detectRootRect   platform.Rect
+	detectRootTitle  string
+	controlGen       uint64
+	controlTimer     *time.Timer
 	// 测试注入：真实实现分别是 ed.probeControlAt 与 platform.WarmupUIA。
 	detectProbe  func(px, py int) (platform.Rect, string, bool)
 	detectWarmup func()
@@ -130,9 +139,17 @@ func (a *App) startShot() {
 	// 隐藏自身主窗口避免把 TOL 截进画面（微信式默认行为）；
 	// 用户可在设置里关闭"截图时隐藏主窗口"，关闭后直接抓屏不隐藏。
 	restoreMain := false
+	waitForFade := false
 	if a.shotHideMain.Peek() && a.mainWin != nil && a.mainWin.IsVisible() && !a.mainWin.IsMinimized() {
-		a.mainWin.Hide()
 		restoreMain = true
+		if runtime.GOOS == "windows" && a.cloakMainForCapture() {
+			a.mainWin.Hide()
+			// DWM 合成一帧即已无主窗口；不等 220ms 淡出动画，截图唤起更快。
+			platform.FlushWindowComposition()
+		} else {
+			a.mainWin.Hide()
+			waitForFade = true
+		}
 	}
 	target := platform.DisplayTarget{
 		Label:  disp.Label,
@@ -143,7 +160,7 @@ func (a *App) startShot() {
 		Scale:  sd.Scale,
 	}
 	go func() {
-		if restoreMain {
+		if waitForFade {
 			// 等主窗口真正从屏幕上消失再抓屏：Hide() 有 DWM 淡出动画，
 			// 固定 60ms 会抓到半透明残影（微信截图里出现半透明 TOL 的根因）。
 			// IsVisible 在淡出动画开始时就变 false，像素还要再合成约 200ms；
@@ -231,10 +248,35 @@ func (a *App) setShotMsg(key string) {
 
 // restoreMainAfterShot 在截屏失败时把主窗口带回前台，让用户看到错误提示。
 func (a *App) restoreMainAfterShot(restore bool) {
+	a.uncloakMainAfterCapture()
 	if restore && a.mainWin != nil {
 		a.mainWin.Show()
 		a.mainWin.Focus()
 	}
+}
+
+// cloakMainForCapture 在 Windows 把主窗口从 DWM 合成中立即隐藏（不播放淡出），
+// 保留 cloaked 状态直到覆盖层关闭，避免抓屏后再淡入淡出干扰界面。
+func (a *App) cloakMainForCapture() bool {
+	if runtime.GOOS != "windows" || a.mainWin == nil {
+		return false
+	}
+	hwnd := a.mainWin.NativeHandle()
+	if hwnd == 0 || platform.SetWindowCloaked(hwnd, true) != nil {
+		return false
+	}
+	a.cloakedMain = hwnd
+	return true
+}
+
+// uncloakMainAfterCapture 恢复主窗口的 DWM 合成状态；必须先于 Show / ShowInactive。
+func (a *App) uncloakMainAfterCapture() {
+	if a.cloakedMain == 0 {
+		return
+	}
+	hwnd := a.cloakedMain
+	a.cloakedMain = 0
+	_ = platform.SetWindowCloaked(hwnd, false)
 }
 
 func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) {
@@ -273,6 +315,7 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		rev:         mgo.NewSignal(0),
 		optRev:      mgo.NewSignal(0),
 		selRev:      mgo.NewSignal(0),
+		fastProbe:   platform.FastWindowProbe(),
 		status:      mgo.NewSignal(a.t("shot.overlay_hint")),
 		text:        mgo.NewSignal(""),
 		textEditing: mgo.NewSignal(false),
@@ -302,7 +345,13 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		}
 		// 初始窗口探测：覆盖层出现即高亮光标下的应用窗口。
 		// 光标是全局 DIP 坐标，先减去显示器 DIP 原点再换算成图像内物理像素。
-		ed.detectWindowAt(int(float64(cursor.X-sd.X)*scaleX), int(float64(cursor.Y-sd.Y)*scaleY))
+		px, py := int(float64(cursor.X-sd.X)*scaleX), int(float64(cursor.Y-sd.Y)*scaleY)
+		if ed.fastProbe {
+			ed.previewWindowAt(px, py)
+			ed.scheduleControlDetect(px, py)
+		} else {
+			ed.detectWindowAt(px, py)
+		}
 	}
 	ed.bm = mgo.NewBitmap(img)
 	pos := mygo.Point{X: sd.X, Y: sd.Y}
@@ -426,11 +475,91 @@ func (ed *shotEditor) commitPendingText() {
 	}
 }
 
+// shotControlDetectDelay 是指针停顿后做 UIA 控件级细化的等待时间。期间每次
+// 移动都同步走 GDI 窗口级预览，因此高亮即时跟手，又不会对每个移动事件发起
+// 跨进程 UIA 探测。
+var shotControlDetectDelay = 85 * time.Millisecond
+
+// cancelControlDetect 取消尚未触发的控件级细化，并使在途结果失效。
+func (ed *shotEditor) cancelControlDetect() {
+	ed.controlGen++
+	if ed.controlTimer != nil {
+		ed.controlTimer.Stop()
+		ed.controlTimer = nil
+	}
+}
+
+// previewWindowAt 在每次指针移动时同步做一次轻量 GDI 窗口级预览，让高亮
+// 不必等待 UIA 往返。同一窗口内指针仍在上一控件矩形内时保留控件级高亮，
+// 离开该控件才退回窗口矩形；停顿后的 scheduleControlDetect 再细化到新控件。
+func (ed *shotEditor) previewWindowAt(px, py int) {
+	if ed.detectRev == nil {
+		return
+	}
+	ed.detectMu.Lock()
+	closed := ed.detectClosed
+	ed.detectMu.Unlock()
+	if closed {
+		return
+	}
+	ed.detectGen++
+	rect, title, ok := ed.probeWindowAt(px, py)
+	if !ok {
+		had := ed.detectRootRect.W != 0 || ed.detectRootRect.H != 0 || ed.detectRootTitle != "" ||
+			ed.detectRect.W != 0 || ed.detectRect.H != 0 || ed.detectTitle != "" || ed.detectAt != [2]int{}
+		ed.detectRootRect, ed.detectRootTitle = platform.Rect{}, ""
+		ed.detectRect, ed.detectTitle, ed.detectAt = platform.Rect{}, "", [2]int{}
+		if had {
+			ed.detectRev.Set(ed.detectRev.Get() + 1)
+		}
+		return
+	}
+	rootChanged := rect != ed.detectRootRect || title != ed.detectRootTitle
+	ed.detectRootRect, ed.detectRootTitle = rect, title
+	r := ed.detectRect
+	inside := r.W > 0 && r.H > 0 && px >= r.X && py >= r.Y && px < r.X+r.W && py < r.Y+r.H
+	changed := false
+	if rootChanged || !inside {
+		if ed.detectRect != rect || ed.detectTitle != title {
+			ed.detectRect, ed.detectTitle = rect, title
+			changed = true
+		}
+	}
+	ed.detectAt = [2]int{px, py}
+	if changed {
+		ed.detectRev.Set(ed.detectRev.Get() + 1)
+	}
+}
+
+// scheduleControlDetect 在指针停顿 shotControlDetectDelay 后发起 UIA 控件级
+// 细化。快速移动只重置计时器并刷新最后的 GDI 预览，不排队大量跨进程探测。
+func (ed *shotEditor) scheduleControlDetect(px, py int) {
+	if !ed.fastProbe || ed.detectRev == nil || ed.app == nil {
+		return
+	}
+	ed.cancelControlDetect()
+	gen := ed.controlGen
+	ed.controlTimer = time.AfterFunc(shotControlDetectDelay, func() {
+		ed.app.postUI(func() {
+			if gen != ed.controlGen {
+				return
+			}
+			ed.controlTimer = nil
+			ed.detectMu.Lock()
+			closed := ed.detectClosed
+			ed.detectMu.Unlock()
+			if closed || ed.hasSel || ed.dragging != 0 {
+				return
+			}
+			ed.detectWindowAt(px, py)
+		})
+	})
+}
+
 // detectWindowAt 在屏幕物理坐标点探测应用窗口，结果变化时更新高亮。
 // 未框选状态下才生效（微信式：一旦开始框选就不再跟随窗口）。
-// UIA 探测是跨进程 COM 调用（单次 20–150ms），必须异步 + 节流，
-// 否则鼠标每 16ms 一次 move 全量探测会把 UI 线程卡死——这正是
-// "移动到其他应用没有吸附效果"的根因（探测排队阻塞了渲染与事件）。
+// UIA 探测是跨进程 COM 调用（单次 20–150ms），必须异步；Windows 每次移动的
+// 即时反馈由 previewWindowAt 的 GDI 预览提供，移动期间只保留最后一次待测位置。
 func (ed *shotEditor) detectWindowAt(px, py int) {
 	if ed.detectRev == nil {
 		return
@@ -444,25 +573,28 @@ func (ed *shotEditor) detectWindowAt(px, py int) {
 	// 用最新位置再测，保证用户停下时高亮必然与光标下窗口一致。旧实现按
 	// 90ms 节流把位置存进 pending 却不安排重试，快速移动后停下会永久停留在
 	// 旧窗口高亮上。
+	reqGen := ed.detectGen
 	ed.detectPending = [2]int{px, py}
+	ed.detectPendingGen = reqGen
 	ed.detectHasPending = true
 	if ed.detectBusy {
 		ed.detectMu.Unlock()
 		return
 	}
 	px, py = ed.detectPending[0], ed.detectPending[1]
+	reqGen = ed.detectPendingGen
 	ed.detectHasPending = false
 	ed.detectBusy = true
 	warm := !ed.detectWarmed
 	ed.detectWarmed = true
 	ed.detectMu.Unlock()
-	ed.launchDetect(px, py, warm)
+	ed.launchDetect(px, py, warm, reqGen)
 }
 
 // launchDetect 启动一次后台探测。调用方已设置 detectBusy 并清掉本次位置。
 // 首次探测前先预热 UIA；完成后经 postUI 回主线程提交结果并补测最新位置。
-func (ed *shotEditor) launchDetect(px, py int, warm bool) {
-	go func(px, py int, warm bool) {
+func (ed *shotEditor) launchDetect(px, py int, warm bool, gen uint64) {
+	go func(px, py int, warm bool, gen uint64) {
 		if warm {
 			if ed.detectWarmup != nil {
 				ed.detectWarmup()
@@ -480,13 +612,13 @@ func (ed *shotEditor) launchDetect(px, py int, warm bool) {
 		}
 		// 信号只能在主线程写（mygo vet）：统一 postUI 回主线程提交结果 /
 		// 清 busy / 消费 pending，补测也在主线程侧发起。
-		ed.app.postUI(func() { ed.finishDetect(px, py, rect, title, ok) })
-	}(px, py, warm)
+		ed.app.postUI(func() { ed.finishDetect(px, py, rect, title, ok, gen) })
+	}(px, py, warm, gen)
 }
 
 // finishDetect 在主线程提交一次探测结果；无论结果命中还是空白桌面，
 // 都要继续消费期间积累的最后位置，不能提前 return 丢掉待测点。
-func (ed *shotEditor) finishDetect(px, py int, rect platform.Rect, title string, ok bool) {
+func (ed *shotEditor) finishDetect(px, py int, rect platform.Rect, title string, ok bool, gen uint64) {
 	ed.detectMu.Lock()
 	ed.detectBusy = false
 	if ed.detectClosed {
@@ -495,18 +627,22 @@ func (ed *shotEditor) finishDetect(px, py int, rect platform.Rect, title string,
 		return
 	}
 	changed := false
-	if ok {
-		// 即使矩形与旧结果相同，也要记录它对应的最新探测点；点击时据此判断
-		// 异步高亮是否确实属于指针位置。
-		ed.detectAt = [2]int{px, py}
-		if rect != ed.detectRect || title != ed.detectTitle {
-			ed.detectRect, ed.detectTitle = rect, title
+	// 指针已在本结果返回前继续移动：即时 GDI 预览已更新到新位置，旧 UIA
+	// 结果不能覆盖它（否则高亮会跳回上一个窗口并产生回弹）。
+	if gen == ed.detectGen {
+		if ok {
+			// 即使矩形与旧结果相同，也要记录它对应的最新探测点；点击时据此判断
+			// 异步高亮是否确实属于指针位置。
+			ed.detectAt = [2]int{px, py}
+			if rect != ed.detectRect || title != ed.detectTitle {
+				ed.detectRect, ed.detectTitle = rect, title
+				changed = true
+			}
+		} else if ed.detectRect.W != 0 || ed.detectRect.H != 0 || ed.detectTitle != "" {
+			ed.detectRect, ed.detectTitle = platform.Rect{}, ""
+			ed.detectAt = [2]int{}
 			changed = true
 		}
-	} else if ed.detectRect.W != 0 || ed.detectRect.H != 0 || ed.detectTitle != "" {
-		ed.detectRect, ed.detectTitle = platform.Rect{}, ""
-		ed.detectAt = [2]int{}
-		changed = true
 	}
 	if !ed.detectHasPending {
 		ed.detectMu.Unlock()
@@ -516,13 +652,14 @@ func (ed *shotEditor) finishDetect(px, py int, rect platform.Rect, title string,
 		return
 	}
 	npx, npy := ed.detectPending[0], ed.detectPending[1]
+	ngen := ed.detectPendingGen
 	ed.detectHasPending = false
 	ed.detectBusy = true
 	ed.detectMu.Unlock()
 	if changed {
 		ed.detectRev.Set(ed.detectRev.Get() + 1)
 	}
-	ed.launchDetect(npx, npy, false)
+	ed.launchDetect(npx, npy, false, ngen)
 }
 
 // probeControlAt 在图像内物理像素点 (px, py) 做 UIA 控件级探测，返回同样
@@ -590,11 +727,13 @@ func (ed *shotEditor) close() {
 // afterWindowClosed 幂等清理窗口生命周期状态；系统关闭与 ed.close 都走这里。
 func (ed *shotEditor) afterWindowClosed() {
 	ed.win = nil
+	ed.cancelControlDetect()
 	ed.detectMu.Lock()
 	ed.detectClosed = true
 	ed.detectHasPending = false
 	ed.detectMu.Unlock()
 	ed.app.shotOpen = false
+	ed.app.uncloakMainAfterCapture()
 	if ed.restoreMain {
 		ed.restoreMain = false
 		if ed.app.mainWin != nil {
@@ -608,7 +747,7 @@ func (ed *shotEditor) afterWindowClosed() {
 func (ed *shotEditor) refreshBar() {
 	show := ed.hasSel && ed.dragging == 0
 	if show && ed.dispW > 0 && ed.dispH > 0 {
-		ed.barW = math.Min(760, float64(ed.dispW)-16)
+		ed.barW = math.Min(shotBarWidth, float64(ed.dispW)-16)
 		if ed.barW < 200 {
 			ed.barW = math.Max(120, float64(ed.dispW)-16)
 		}
@@ -626,10 +765,14 @@ func (ed *shotEditor) refreshBar() {
 	}
 }
 
-// shotBarHeight 是微信式单行工具栏的估计高度（DIP），用于决定贴选区下方还是上方。
-const shotBarHeight = 44
+// shotBarWidth / shotBarHeight 是单行浮动工具栏的宽度与估计高度（DIP），
+// 宽度覆盖工具、色板、线宽与带标签的主次操作；高度用于决定贴选区下方还是上方。
+const (
+	shotBarWidth  = 880
+	shotBarHeight = 48
+)
 
-// shotBarLayout 计算微信式浮动工具栏的左上角位置：优先贴在选区下方居中，
+// shotBarLayout 计算浮动工具栏的左上角位置：优先贴在选区下方居中，
 // 下方空间不足时放到选区上方；上下都放不下则贴到屏幕底部；水平方向夹在屏幕内。
 func shotBarLayout(x1, y1, x2, y2, scaleX, scaleY float64, dispW, dispH int, barW, barH, topInset float64) (float64, float64) {
 	if scaleX <= 0 {
@@ -685,6 +828,9 @@ func (ed *shotEditor) selRect() (float64, float64, float64, float64) {
 }
 
 func (ed *shotEditor) beginSelect(x, y float64) {
+	// 开始框选 / 点选窗口后不再需要停顿细化；同时丢弃在途 UIA 的迟到结果。
+	ed.cancelControlDetect()
+	ed.detectGen++
 	ed.hasSel = false
 	ed.dragging = 1
 	ed.anns = nil
@@ -1036,7 +1182,13 @@ func (ed *shotEditor) move(x, y float64, shift bool) {
 	case 0:
 		if !ed.hasSel {
 			// 微信式窗口探测：未框选时悬停高亮光标下的应用窗口。
-			ed.detectWindowAt(int(x), int(y))
+			px, py := int(x), int(y)
+			if ed.fastProbe {
+				ed.previewWindowAt(px, py)
+				ed.scheduleControlDetect(px, py)
+			} else {
+				ed.detectWindowAt(px, py)
+			}
 			ed.redraw()
 		}
 	case 1:
@@ -1434,17 +1586,17 @@ func (ed *shotEditor) view() {
 			canvas.Repaint()
 		})
 
-		// 浮动工具栏：微信式，紧贴选区下方（空间不足时放上方），
-		// 未框选或正在拖动选区时隐藏，把画面留给框选与放大镜取色。
+		// 浮动工具栏：圆角阴影卡片 + 分段工具 / 色板 / 线宽 / 带标签主次操作，
+		// 紧贴选区下方（空间不足时放上方）；未框选或拖动选区时隐藏。
 		mgo.Dynamic(func() {
 			_ = ed.selRev.Get()
 			if !ed.barShow {
 				return
 			}
 			sep := func() {
-				mgo.Box().Style(s.Width(1), s.Height(t.Space(4)), s.Background(t.Border), s.Margin(0, t.Space(0.25)))
+				mgo.Box().Style(s.Width(1), s.Height(t.Space(4)), s.Background(t.Border))
 			}
-			bar := mgo.Column().Style(
+			bar := mgo.Row().Style(
 				s.Position(s.Absolute),
 				s.Left(ed.barX),
 				s.Top(ed.barY),
@@ -1452,61 +1604,78 @@ func (ed *shotEditor) view() {
 				s.Background(t.Surface),
 				s.BorderWidth(1),
 				s.BorderColor(t.Border),
-				s.Radius(t.Radius),
-				s.Padding(t.Space(0.25), t.Space(0.75)),
-				s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.35)}),
+				s.Radius(t.Space(2.5)),
+				s.Padding(t.Space(1), t.Space(1.75)),
+				s.Gap(t.Space(1.5)),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: s.RGBA(0, 0, 0, 0.24)}),
 			)
-			// iconBox 是工具栏图标按钮的公共构造：active 时 accent 背景 + 白色图标。
+			// 分段工具栏里的图标按钮：32×32 命中区、圆角、选中用主题强调色，
+			// 非选中悬停只变表面色，保持安静且不出现对比度不足的图标。
 			iconBox := func(id, label string, active bool, onClick func()) {
+				bg := s.Transparent
+				icoColor := t.Text
+				hoverBg := t.SurfacePressed
+				if active {
+					bg, icoColor, hoverBg = t.Accent, t.AccentText, t.AccentHover
+				}
 				ant.Tooltip(label, func() {
-					bg := s.Transparent
-					if active {
-						bg = t.Accent
-					}
-					icoColor := t.Text
-					if active {
-						icoColor = s.RGB(255, 255, 255)
-					}
 					mgo.Box().Style(
-						s.Width(t.Space(7)), s.Height(t.Space(7)),
+						s.Width(t.Space(8)), s.Height(t.Space(8)),
 						s.Background(bg),
-						s.Radius(t.Radius),
+						s.Radius(t.Space(1.5)),
 						s.Align(s.Center), s.Justify(s.Center),
-						s.Hover(s.Background(t.Accent)),
+						s.Hover(s.Background(hoverBg)),
 					).OnClick(onClick).Children(func() {
 						ant.Icon(shotToolIcons[id], ant.IconSizeDIP(16), ant.IconColor(icoColor))
 					})
 				})
 			}
+			rail := func(children func()) {
+				mgo.Row().Style(
+					s.Height(t.Space(8)),
+					s.Background(t.SurfaceHover),
+					s.Radius(t.Space(1.75)),
+					s.Align(s.Center),
+				).Children(children)
+			}
 			bar.Children(func() {
-				// 微信式单行工具栏：图标按钮紧排（无间隙，微信视觉），
-				// 分组间用细分隔线；色板 / 线宽内联；钉图 / 贴图在最右侧。
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(0), s.Align(s.Center), s.Justify(s.Center), s.Wrap(false)).Children(func() {
-					mgo.Dynamic(func() {
-						_ = ed.optRev.Get()
-						// 标注工具按钮：点击激活（toggle），再次点击取消回平移。
-						toolBtn := func(id, label string) {
-							iconBox(id, label, ed.tool == id, func() { ed.setTool(id) })
+				// 专业截图工具布局：左侧工具 / 撤销重做 → 中部颜色与线宽 →
+				// 右侧完成动作（复制 / 保存为带标签主次按钮，贴图 / 钉图 / 关闭为图标）。
+				mgo.Dynamic(func() {
+					_ = ed.optRev.Get()
+					rail(func() {
+						tools := []struct{ id, label string }{
+							{"ellipse", tr("shot.tool.ellipse")},
+							{"rect", tr("shot.tool.rect")},
+							{"arrow", tr("shot.tool.arrow")},
+							{"pen", tr("shot.tool.pen")},
+							{"mosaic", tr("shot.tool.mosaic")},
+							{"text", tr("shot.tool.text")},
+							{"number", tr("shot.tool.number")},
 						}
-						// 动作按钮（撤销 / 重做 / 完成动作）：无激活态，纯触发。
-						iconBtn := func(id, label string, onClick func()) {
-							iconBox(id, label, false, onClick)
+						for _, tb := range tools {
+							tb := tb
+							iconBox(tb.id, tb.label, ed.tool == tb.id, func() { ed.setTool(tb.id) })
 						}
-						// 微信顺序：椭圆、矩形、箭头、画笔、马赛克、文字、序号、撤销/重做。
-						toolBtn("ellipse", tr("shot.tool.ellipse"))
-						toolBtn("rect", tr("shot.tool.rect"))
-						toolBtn("arrow", tr("shot.tool.arrow"))
-						toolBtn("pen", tr("shot.tool.pen"))
-						toolBtn("mosaic", tr("shot.tool.mosaic"))
-						toolBtn("text", tr("shot.tool.text"))
-						toolBtn("number", tr("shot.tool.number"))
-						iconBtn("undo", tr("shot.tool.undo"), ed.undo)
-						iconBtn("redo", tr("shot.tool.redo"), ed.redoLast)
+						mgo.Box().Style(s.Width(1), s.Height(t.Space(4)), s.Background(t.Border), s.Margin(0, t.Space(0.5)))
+						iconBox("undo", tr("shot.tool.undo"), false, ed.undo)
+						iconBox("redo", tr("shot.tool.redo"), false, ed.redoLast)
 					})
-					sep()
-					// 色板 6 色内联（微信式）。
-					mgo.Dynamic(func() {
-						_ = ed.optRev.Get()
+				})
+				sep()
+				// 颜色：圆形色板带选中环，悬停用主题强调色描边。
+				mgo.Dynamic(func() {
+					_ = ed.optRev.Get()
+					mgo.Row().Style(
+						s.Height(t.Space(8)),
+						s.Padding(0, t.Space(1.5)),
+						s.Gap(t.Space(1)),
+						s.Background(t.SurfaceHover),
+						s.Radius(t.Space(1.75)),
+						s.Align(s.Center),
+					).Children(func() {
 						for _, col := range shotColors {
 							col := col
 							c := shotx.ParseColor(col)
@@ -1516,20 +1685,26 @@ func (ed *shotEditor) view() {
 								bw, bc = 2, t.Accent
 							}
 							mgo.Box().Style(
-								s.Width(14), s.Height(14),
-								s.Background(s.RGB(c.R, c.G, c.B)),
-								s.Radius(3),
+								s.Width(t.Space(5.5)), s.Height(t.Space(5.5)),
+								s.Radius(t.Space(2.75)),
 								s.BorderWidth(bw),
 								s.BorderColor(bc),
+								s.Align(s.Center), s.Justify(s.Center),
 								s.Hover(s.BorderColor(t.Accent)),
-							).OnClick(func() { ed.setColor(col) })
+							).OnClick(func() { ed.setColor(col) }).Children(func() {
+								mgo.Box().Style(
+									s.Width(t.Space(3.5)), s.Height(t.Space(3.5)),
+									s.Radius(t.Space(1.75)),
+									s.Background(s.RGB(c.R, c.G, c.B)),
+								)
+							})
 						}
 					})
-					sep()
-					// 线宽三档：线条粗细图标（细 / 中 / 粗），选中态 accent 背景，
-					// 替代误导性的数字 1/3/6。
-					mgo.Dynamic(func() {
-						_ = ed.optRev.Get()
+				})
+				// 线宽三档：细 / 中 / 粗线条图标，选中态用同一强调色背景。
+				mgo.Dynamic(func() {
+					_ = ed.optRev.Get()
+					rail(func() {
 						for _, wk := range []struct {
 							id string
 							w  float64
@@ -1538,40 +1713,41 @@ func (ed *shotEditor) view() {
 							iconBox(wk.id, tr(shotWidthLabel(wk.w)), ed.width == wk.w, func() { ed.setWidth(wk.w) })
 						}
 					})
-					sep()
-					// 完成动作：复制（微信"完成"默认复制，主色强调）、保存、贴图、钉图、取消。
-					iconBtn := func(id, label string, onClick func()) {
-						ant.Tooltip(label, func() {
-							mgo.Box().Style(
-								s.Width(t.Space(7)), s.Height(t.Space(7)),
-								s.Background(s.Transparent),
-								s.Radius(t.Radius),
-								s.Align(s.Center), s.Justify(s.Center),
-								s.Hover(s.Background(t.Accent)),
-							).OnClick(onClick).Children(func() {
-								ant.Icon(shotToolIcons[id], ant.IconSizeDIP(16), ant.IconColor(t.Text))
-							})
-						})
-					}
-					// 复制是主操作：微信"完成"为绿色实心，用 accent 背景强调。
-					ant.Tooltip(tr("shot.copy_tip"), func() {
-						mgo.Box().Style(
-							s.Height(t.Space(7)), s.Padding(0, t.Space(1.5)),
-							s.Background(t.Accent),
-							s.Radius(t.Radius),
-							s.Align(s.Center), s.Justify(s.Center),
-						).OnClick(func() { ed.confirm(false) }).Children(func() {
-							mgo.Row().Style(s.Gap(t.Space(0.5)), s.Align(s.Center)).Children(func() {
-								ant.Icon(shotToolIcons["copy"], ant.IconSizeDIP(14), ant.IconColor(s.RGB(255, 255, 255)))
-								mgo.Text(tr("shot.copy")).Style(s.FontSize(12), s.TextColor(s.RGB(255, 255, 255)))
-							})
-						})
-					})
-					iconBtn("save", tr("shot.save"), func() { ed.confirm(true) })
-					iconBtn("attach", tr("shot.attach"), ed.attach)
-					iconBtn("pin", tr("shot.pin"), ed.pinDesktop)
-					iconBtn("cancel", tr("shot.cancel"), ed.close)
 				})
+				sep()
+				// 复制（主操作）：实心 accent + 图标 + 文本；保存为次级带边框按钮。
+				ant.Tooltip(tr("shot.copy_tip"), func() {
+					mgo.Row().Style(
+						s.Height(t.Space(8)), s.Padding(0, t.Space(2.25)), s.Gap(t.Space(0.75)),
+						s.Background(t.Accent),
+						s.Radius(t.Space(1.75)),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Hover(s.Background(t.AccentHover)),
+					).OnClick(func() { ed.confirm(false) }).Children(func() {
+						ant.Icon(shotToolIcons["copy"], ant.IconSizeDIP(15), ant.IconColor(t.AccentText))
+						mgo.Text(tr("shot.copy")).Style(
+							s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(t.AccentText),
+						)
+					})
+				})
+				ant.Tooltip(tr("shot.save"), func() {
+					mgo.Row().Style(
+						s.Height(t.Space(8)), s.Padding(0, t.Space(2)), s.Gap(t.Space(0.75)),
+						s.Background(s.Transparent),
+						s.BorderWidth(1), s.BorderColor(t.Border),
+						s.Radius(t.Space(1.75)),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Hover(s.Background(t.SurfacePressed)),
+					).OnClick(func() { ed.confirm(true) }).Children(func() {
+						ant.Icon(shotToolIcons["save"], ant.IconSizeDIP(15), ant.IconColor(t.Text))
+						mgo.Text(tr("shot.save")).Style(
+							s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(t.Text),
+						)
+					})
+				})
+				iconBox("attach", tr("shot.attach"), false, ed.attach)
+				iconBox("pin", tr("shot.pin"), false, ed.pinDesktop)
+				iconBox("cancel", tr("shot.cancel"), false, ed.close)
 			})
 		})
 
