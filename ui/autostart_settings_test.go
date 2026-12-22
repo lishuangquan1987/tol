@@ -61,6 +61,24 @@ func TestSettingsAutostartCheckboxClick(t *testing.T) {
 	}
 }
 
+// 登记到临时构建目录（go run 产物 / 系统 Temp）时设置页要提示开机启动会无效。
+func TestAutostartLooksTemporary(t *testing.T) {
+	for _, c := range []struct {
+		cmd  string
+		want bool
+	}{
+		{`"C:\Users\me\AppData\Local\Temp\go-build123\b001\exe\tol.exe"`, true},
+		{`"C:\Users\me\AppData\Local\Temp\tol.exe"`, true},
+		{`/tmp/go-build/b001/exe/tol`, true},
+		{`"E:\Project2026\tol\dist\desktop\windows-amd64\TOL.exe"`, false},
+		{`/home/me/.local/bin/tol`, false},
+	} {
+		if got := autostartLooksTemporary(c.cmd); got != c.want {
+			t.Errorf("autostartLooksTemporary(%q) = %v, want %v", c.cmd, got, c.want)
+		}
+	}
+}
+
 func TestAutostartTogglePersistsAndRevertsOnFailure(t *testing.T) {
 	setupTempHomeAppData(t)
 	oldSet := setAutostart

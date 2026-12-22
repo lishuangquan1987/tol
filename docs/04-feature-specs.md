@@ -1803,7 +1803,7 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 ### 4.58.1 `toolPanes` 助手（`ui/responsive.go`）
 
-- `paneBreakpoint = 1100` DIP。`a.toolPanes(t, left, right)`：手机单栏始终先左后右堆叠；桌面用 `mgo.DynamicOn` 监听窗口宽度，≥1100 时 `Row` + 两列 `Grow(1) / MinWidth(0)` 左右并排，低于它 `Column` 先左后右；跨过断点才重建，拖动窗口不反复销毁页面。标题与简介由页面在调用前满宽渲染。
+- `paneBreakpoint = 1100` DIP（§4.60 起改为 1800：1440–1700 分栏会把两行工具条挤成两三行）。`a.toolPanes(t, left, right)`：手机单栏始终先左后右堆叠；桌面用 `mgo.DynamicOn` 监听窗口宽度，达到阈值时 `Row` + 两列 `Grow(1) / MinWidth(0)` 左右并排，低于它 `Column` 先左后右；跨过断点才重建，拖动窗口不反复销毁页面。标题与简介由页面在调用前满宽渲染。
 - 8 个「单输入 + 单结果」页接入：JSON / 转义 / 格式转换 / 证书 / Compose 左 = 输入框 + 模式 / 方向行 + 选项 + 附属输入（jq、对比 B 面板），右 = 暂停提示 + 错误 + 结果卡；文本处理左 = 输入 + 行操作 / 查找替换，右 = 统计小卡 + 结果；JWT 左 = 令牌 / 密钥 / 模式 + 签发与 Payload 表单，右 = 状态 + 结果卡；正则左 = 模式 / 标志 / 测试文本 / 替换 / 常用预设，右 = 匹配反馈 + 代码生成卡。右栏内容受 §4.56.1 的 24 行限高约束，不会被长结果撑长。
 - 文本处理与 JWT 的右栏闭包在左栏构建时赋值给外层 `var`（两栏是兄弟闭包），先左后右构建保证已赋值。
 
@@ -1836,3 +1836,27 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - `internal/tools/vaultx/import_test.go`：Chrome（含 / 不含 note）、Firefox、Bitwarden CSV（新旧表头 + `type` 过滤 + totp 计数）、KeePass、1Password、LastPass、Dashlane、Proton Pass、Apple 密码 的夹具；UTF-8 BOM + CRLF + 密码含逗号 / 换行；空行 / 短行跳过；标题回退三级；字段超限跳过与备注截断；Bitwarden JSON 登录 / 安全笔记 / 无 login / 卡片；`import_format` / `import_empty` 两类错误；`Merge` 去重（末尾 `/`、空白差异）与 500 条上限溢出。
 - `ui/vault_import_test.go`（`mgo.Tester` + 隔离临时目录，文件对话框与保存框为内存桩）：创建密码箱 → 空库迁移提示 → 打开导入卡片默认 TOL → 切 Chrome / Edge（主口令字段消失、过滤器 `csv`）→ 选文件显示文件名 → 导入 2 条并写入加密文件、汇总提示 → 再导入全部去重 → 备份写出可被 `Decode` 解开且不含明文、提示路径 → 导入备份口令错误留在卡片、正确口令合并 → 读文件失败 / 取消 → 锁定清空导入状态与提示。
 - `gofmt -l .`、`go vet ./...`、`mygo vet .`、`go test ./...`、js/wasm 编译通过。
+
+## 4.60 排版对齐：统一网格线、工具条两段式、分栏阈值 1800；开机启动回显（2026-12-22）
+
+### 4.60.1 问题（用户实机截图，1912×1031，JSON 页）
+
+- 同一列两套左边缘：输入框贴列边缘，`ant.Card` 里的内容却内缩 24 DIP——「对比 JSON」的 B 输入框比上方输入框右移 26 DIP，右栏「流式模式…」说明贴边而结果卡里的文字内缩。
+- 工具条节奏不一致：模式行靠左堆叠，选项行却用 spacer 把示例 / 清空推到最右。
+- 分栏阈值 1100 DIP 过低：1440 宽窗口分栏后每列约 567 DIP，「分段 + 更多下拉 + 运行」「选项 + 示例 + 清空」被挤成两三行。
+- 开机启动：注册表 Run 值与偏好都正确，但设置页只显示开关，用户无法印证「系统会在登录时启动」，也分不清「尚未经过一次登录」「被系统启动应用禁用」「登记到 go run 临时路径」。
+
+### 4.60.2 修复
+
+- `ui/responsive.go` 新增 `a.section(title, body)` 替代工具页里的 `ant.Card`（25 个文件 76 处）：小节标题贴列左边缘，内容紧随其后，与同列的输入框 / 代码块共用一条网格线。设置页卡片、密码箱条目卡、Recipe 步骤卡保留卡片——它们本身是语义上的「卡」。
+- `resultCard` 改为小节样式；小节下靠左的文字按钮用 `linkButton`（去掉水平内边距，文字与标题 / 代码块对齐），靠右的按钮保持盒子边缘对齐。
+- JSON / 转义工具条改为两段式：左侧选项，右侧「运行」靠右，与下一行的示例 / 清空共用同一条右边缘；时间页操作行同样处理（左转换 / 填入当前时间戳，右示例 / 清空）。
+- `paneBreakpoint` 1100 → **1800 DIP**：最宽的 JSON 选项行约 790 DIP，1912 宽窗口分栏后每列约 804 DIP 刚好放下；1440–1700 的窗口堆叠比挤成两三行更整齐。
+- 开机启动回显：`platform.AutostartRegistered()`（Windows 读 Run 值、macOS 看 LaunchAgent、Linux 看 `.desktop`）与 `platform.AutostartBlocked()`（Windows `StartupApproved\Run` 首字节 `03` 为系统「启动应用」里禁用）；设置页开关开启后显示「已登记：<命令行>」，登记丢失 / 被系统禁用 / 登记到临时目录（`go run` 构建产物、系统 Temp）三种情况分别给出提示（`catalog_v42`）。
+- 排查记录：用户机器上 HKCU Run 已有 `"…\dist\desktop\windows-amd64\TOL.exe"`、偏好 `autostart.enabled=true`、`StartupApproved\Run` 没有 TOL 条目——Windows 在登录时才处理并记录 Run 项，说明开关是在本次登录之后打开的，尚未经历过一次注销 / 重启；需要重启或注销后验证。
+
+### 4.60.3 验证
+
+- `TestToolPanesSideBySideWhenWideStackedWhenNarrow` 改为 1900 并排、1600 堆叠、390 手机堆叠；`TestAutostartRegisteredAndBlocked`（临时注册表键，不碰真实 Run / StartupApproved）、`TestAutostartLooksTemporary`。
+- Tester 渲染核对（临时脚本，不入库）：JSON 1912 两栏所有块共用列左边缘，「运行」与示例 / 清空右对齐；转义 1440 堆叠后工具条不换行；时间页所有小节落在 264 / 1416 两条网格线上。
+- 全量 `gofmt -l .`、`go vet ./...`、`mygo vet .`、`go test ./...`、六端交叉编译通过。

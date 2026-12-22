@@ -26,3 +26,15 @@ func SetAutostart(enabled bool) error {
 	}
 	return writeAutostartFileAtomic(dest, []byte(linuxAutostartEntry(exe)))
 }
+
+func autostartRegistered() (string, bool) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", false
+	}
+	dest := linuxAutostartPath(dir)
+	if _, err := os.Stat(dest); err != nil {
+		return "", false
+	}
+	return dest, true
+}

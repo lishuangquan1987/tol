@@ -18,6 +18,15 @@ const (
 // autostartExecutable 是当前程序路径；单测可替换，平台后端统一通过它取值。
 var autostartExecutable = os.Executable
 
+// AutostartRegistered 返回系统里当前登记的 TOL 登录项（Windows 为 Run 值命令行，
+// macOS / Linux 为登录项文件路径）与是否存在，供设置页回显「已登记：…」并在登记到
+// 临时目录（go run）时提示。
+func AutostartRegistered() (string, bool) { return autostartRegistered() }
+
+// AutostartBlocked 报告系统「启动应用」是否已把 TOL 登录项禁用（仅 Windows 有此状态）；
+// 此时注册表 Run 值仍在但系统不会启动，设置页要指引用户去系统设置里开启。
+func AutostartBlocked() bool { return autostartBlocked() }
+
 // windowsAutostartCommand 生成 HKCU Run 值中的命令行。Windows 路径不允许包含
 // 双引号，用双引号包住可执行文件路径即可正确启动含空格 / 中文的路径。
 func windowsAutostartCommand(exe string) string {

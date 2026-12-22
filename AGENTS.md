@@ -24,6 +24,8 @@
 
 - Round 12 密码箱导入与加密备份（`docs/04` §4.59；规格 `docs/superpowers/specs/2026-12-22-vault-import-export-design.md`）：`internal/tools/vaultx/import.go` 纯函数 `ParseImport`（Bitwarden 明文 JSON + 按 11 家表头别名对列的 CSV：Chrome / Edge / Firefox / Bitwarden / KeePass / 1Password / LastPass / Dashlane / Proton Pass / Apple 密码，BOM / CRLF / 引号字段，两步验证只计数并提示）与 `Merge`（账号 + 密码 + 网址去重，500 条上限溢出计数）；桌面密码箱工具栏新增「导入」「备份」：导入卡片 `ToggleGroup` 选来源（默认 TOL 备份、记住上次选择，TOL 来源多一行备份主口令，导入按钮未就绪置灰），绿色 Alert 汇总，错误留卡片内；备份 = `vaultx.Encode` + `SaveFile`（`tol-vault-YYYYMMDD-HHMM.enc`），不做明文导出。新增 `catalog_v41`，Web 端为 5 个新方法补桩。测试 `vaultx/import_test.go`、`ui/vault_import_test.go`（文件对话框为内存桩）。
 
+- Round 13 排版对齐与开机启动回显（`docs/04` §4.60；用户实机截图指出「基本的审美对齐都没有」）：① `a.section(title, body)` 替代工具页里的 `ant.Card`（25 文件 76 处；设置页 / 密码箱条目 / Recipe 步骤仍用卡片），`resultCard` 改小节样式，靠左文字按钮用 `linkButton` 去水平内边距，让同一列的标题 / 输入框 / 代码块 / 文字共用一条网格线；② JSON / 转义 / 时间页工具条两段式（左选项、右「运行」/ 示例 / 清空靠同一右边缘）；③ `paneBreakpoint` 1100 → 1800 DIP；④ 开机启动：新增 `platform.AutostartRegistered()` / `AutostartBlocked()`，设置页开启后回显「已登记：<命令行>」并对登记丢失 / 被系统「启动应用」禁用 / `go run` 临时目录三种情况提示（`catalog_v42`）。排查记录：用户机器 Run 值与偏好正确、`StartupApproved` 尚无 TOL 条目，说明开关在本次登录之后打开，需注销 / 重启后才会被 Windows 处理。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

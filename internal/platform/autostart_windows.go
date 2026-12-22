@@ -41,3 +41,33 @@ func SetAutostart(enabled bool) error {
 	}
 	return nil
 }
+
+func autostartRegistered() (string, bool) {
+	k, err := registry.OpenKey(autostartRegistryRoot, autostartRegistryPath, registry.QUERY_VALUE)
+	if err != nil {
+		return "", false
+	}
+	defer k.Close()
+	s, _, err := k.GetStringValue(autostartValueName)
+	if err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// StartupApproved\Run 由资源管理器在登录时写入：首字节 02 为启用、03 为用户在
+// 「启动应用」里禁用。没有条目视为启用（尚未经历过登录）。
+var startupApprovedRunPath = `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
+
+func autostartBlocked() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, startupApprovedRunPath, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	b, _, err := k.GetBinaryValue(autostartValueName)
+	if err != nil || len(b) == 0 {
+		return false
+	}
+	return b[0] == 3
+}

@@ -42,3 +42,15 @@ func SetAutostart(enabled bool) error {
 	plist := darwinAutostartPlist(darwinAutostartProgramArgs(exe))
 	return writeAutostartFileAtomic(dest, []byte(plist))
 }
+
+func autostartRegistered() (string, bool) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false
+	}
+	dest := darwinAutostartPath(home)
+	if _, err := os.Stat(dest); err != nil {
+		return "", false
+	}
+	return dest, true
+}

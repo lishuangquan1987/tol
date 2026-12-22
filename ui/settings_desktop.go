@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"runtime"
+	"strings"
 
 	mygo "github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -182,6 +183,14 @@ func (a *App) setAutostartError(err error) {
 		return
 	}
 	a.autostartErr.Set(a.errText(err))
+}
+
+// autostartLooksTemporary 报告登记的命令行是否指向临时构建目录（go run 的 go-build
+// 临时可执行文件、系统 Temp）；这类路径在重启后不存在，开机启动必然无效。
+func autostartLooksTemporary(cmd string) bool {
+	lower := strings.ToLower(cmd)
+	return strings.Contains(lower, `\temp\`) || strings.Contains(lower, `\go-build`) ||
+		strings.Contains(lower, "/tmp/") || strings.Contains(lower, "/go-build")
 }
 
 // syncAutostartOnStartup 在启动时按已保存偏好幂等写入登录项，修复程序移动后的路径。
@@ -519,6 +528,25 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 				a.applyAutostart(a.autostart.Peek())
 			}))
 			ant.Paragraph(tr("settings.autostart_hint"), ant.TextSecondary())
+			// 回显系统里实际登记的登录项，让「开关已开」和「系统会启动」可以互相印证；
+			// 被系统「启动应用」禁用、登记丢失、程序位于临时目录三种情况都在这里说清楚。
+			mgo.Dynamic(func() {
+				if !a.autostart.Get() {
+					return
+				}
+				if platform.AutostartBlocked() {
+					ant.Alert(tr("settings.autostart_blocked"), ant.AlertType(ant.StatusWarning))
+				}
+				cmd, ok := platform.AutostartRegistered()
+				if !ok {
+					ant.Alert(tr("settings.autostart_missing"), ant.AlertType(ant.StatusWarning))
+					return
+				}
+				ant.Paragraph(tr("settings.autostart_registered", cmd), ant.TextSecondary())
+				if autostartLooksTemporary(cmd) {
+					ant.Paragraph(tr("settings.autostart_temp_hint"), ant.TextSecondary())
+				}
+			})
 			a.errorAlert(a.autostartErr)
 		})
 	})
