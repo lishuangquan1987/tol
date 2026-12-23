@@ -89,3 +89,32 @@ func TestWorkbenchToolbarAboveAndPanesAligned(t *testing.T) {
 		}
 	}
 }
+
+// 空结果不是右栏一片空白：空态写在有描边的结果面板里（与左输入框同形），位于右半栏并
+// 在输入框的纵向范围里居中，不再出现「结果」标题下悬着一块无框空地与图标的情况。
+func TestEmptyResultStateSitsInRightPane(t *testing.T) {
+	a := NewApp("ux-test")
+	a.lang.Set(i18n.ZhHans)
+	a.dark.Set(false)
+	a.suppressHis = true
+	a.selected.Set("convert")
+	a.clearConvert()
+	tt := mgo.NewTester(a.View, 1184, 801)
+	defer tt.Close()
+	tt.Frame()
+	tr := func(key string, args ...any) string { return i18n.T(i18n.ZhHans, key, args...) }
+	hint, ok := tt.Find(tr("convert.empty_hint"))
+	if !ok {
+		t.Fatalf("empty hint not found: %s", testerTexts(tt))
+	}
+	in, ok := tt.Find(tr("convert.aria"))
+	if !ok {
+		t.Fatal("convert input not found")
+	}
+	if hint.X <= in.X+in.W/2 {
+		t.Fatalf("empty hint should sit in the right pane: input=%v hint=%v", in, hint)
+	}
+	if hint.Y <= in.Y || hint.Y+hint.H >= in.Y+in.H {
+		t.Fatalf("empty hint should be vertically inside the aligned result panel range: input=%v hint=%v", in, hint)
+	}
+}

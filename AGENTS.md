@@ -56,6 +56,8 @@
 
 - Round 28 铺满页布局统一（`docs/04` §4.76；用户截图指出工具栏压在输入框下方、左右两框高低不齐）：新增 `ui/workbench.go` 的 `workbench(tools, leftHead, rightHead, left, right)` 骨架并接入 json / escape / convert / text / regex / jwt / cert / compose 8 页——工具区（模式 / 选项 / 次要输入 / 示例清空运行 / 暂停与错误提示）整行上移到标题下；中间同一 Row 放左右栏头（左栏名 + 右栏 tab 与结果标题 / 动作），底部同一 Row 两个等宽列、两框同顶同底各在框内滚动；手机端工具在上、输入 / 结果上下各半。`resultTabs` 拆成 `resultTabBar` + `resultTabBody`（保留 `resultTabs` 包装给 diff），删 `toolPanes`、`convertResultCard`、`composeResultCard`，`certResultCard` 去掉内嵌标题 / 底部按钮并移入右栏头；新增文案 `workbench.input`（输入内容 / Input text）、`workbench.test_text`（测试内容 / Text under test，避开 aria 重名）与 `catalog_v51.go`；英文 `regex.presets_title` 缩短为 `Regex presets` 修复截断；新增 `ui/workbench_layout_test.go` 的 `TestWorkbenchToolbarAboveAndPanesAligned`（8 页控件在主输入上方；5 页结果框与输入框同顶同高且在右半）。渲染核对 1186×836 / 1600×900 / 390×844、中英、亮暗；`go test ./...`、`go vet`、`mygo vet`、六端交叉编译通过。
 
+- Round 29 空态与结果面板统一（`docs/04` §4.77；用户空态截图指出「结果」标题下是一块无框空白 + 居中空态，并问是否 mygo-antdesign 样式问题）：按 1184×801 复现，两个 `ant.Paragraph` 栏名位置一致（同为 `{256/718, 137, 450, 22}`），归因为自身 `emptyHint` 没有像 `editorFrame` / `codeViewer` 一样套面板，非 ant 缺陷（未提 issue）。`ui/workbench.go` 的 `emptyHint` 改为 Surface 背景 + 圆角 + 1px Border + 撑满高度的列容器居中放 `ant.Empty`，所有空态自动同形；桌面 `workbench` 主轴间距 Space(2)→Space(3)；新增 `TestEmptyResultStateSitsInRightPane`。重新渲染 convert 与 8 页空态通过；`go test ./...`、`go vet`、`mygo vet`、六端交叉编译通过。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

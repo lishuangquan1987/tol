@@ -276,7 +276,7 @@ func (a *App) workbench(t *ui.Theme, tools, leftHead, rightHead, left, right fun
 		})
 		return
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(3))).Children(func() {
 		tools()
 		// 栏头 Row：左右两列等宽，Align(End) 把左栏名压到与右栏标题 / 动作同一基线（贴着框顶）。
 		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
@@ -322,11 +322,15 @@ func (a *App) resultHeader(title, note string, actions ...func()) {
 }
 
 // emptyHint 是结果区没有内容时的空状态：在剩余空间里居中放 ant.Empty（浅灰线性图标 +
-// 一句引导），比留一块空白或一行孤零零的灰字更像「设计过的空」。
+// 一句引导）。空状态同样放在与输入 / 结果编辑器一致的描边面板里（Surface 背景、圆角、
+// 细边框、撑满剩余高度），这样空结果时右栏不是一片空白背景，左右两块面板仍顶底对齐。
 func (a *App) emptyHint(text string) {
+	t := mgoUntrackTheme()
 	ui.Column().Style(
 		s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0),
 		s.Align(s.Center), s.Justify(s.Center),
+		s.Radius(t.Radius), s.Background(t.Surface),
+		s.BorderWidth(1), s.BorderColor(t.Border),
 	).Children(func() {
 		ant.Empty(ant.EmptyDescription(text))
 	})
