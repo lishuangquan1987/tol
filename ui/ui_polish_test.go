@@ -108,6 +108,13 @@ func TestResultTabsUseShortLabelsOnMobile(t *testing.T) {
 				t.Fatalf("%s mobile: missing short tab %q", page, s)
 			}
 		}
+		// 手机上不再渲染桌面版的长标签（短标签替换生效，而不是两套并存）。
+		for _, s := range desktopWant {
+			if tt.HasText(s) {
+				tt.Close()
+				t.Fatalf("%s mobile: long desktop tab label %q should be replaced by its short form", page, s)
+			}
+		}
 		tt.Close()
 	}
 	check("diff", []string{i18n.T(i18n.En, "diff.visual_short"), i18n.T(i18n.En, "diff.lines_short")},
