@@ -62,11 +62,15 @@ func TestAuditHomeFileDropSchedulesDetectionAndPause(t *testing.T) {
 func TestAuditSettingsResetOnlyReportsSuccessWhenRegistrationWorks(t *testing.T) {
 	setupTempHomeAppData(t)
 	oldReg, oldUnreg := registerGlobalHotkey, unregisterGlobalHotkey
+	oldSetAutostart := setAutostart
 	defer func() {
 		registerGlobalHotkey = oldReg
 		unregisterGlobalHotkey = oldUnreg
+		setAutostart = oldSetAutostart
 	}()
 	unregisterGlobalHotkey = func(acc string) {}
+	// resetAllSettings 可能关闭开机启动：桩掉，避免动到用户真实注册表。
+	setAutostart = func(bool) error { return nil }
 	shotAcc := mustShotShortcut(t, defaultShotHotkey).Accelerator()
 	registerGlobalHotkey = func(acc string, opts mygo.GlobalShortcutOptions, fn func()) error {
 		if acc == shotAcc {

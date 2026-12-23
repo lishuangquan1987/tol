@@ -9,3 +9,6 @@ func (a *App) settingsBody(*mgo.Theme, func(string, ...any) string) {}
 
 // refreshDesktopUI 在 Web 端没有桌面专属文案需要刷新。
 func (a *App) refreshDesktopUI() {}
+
+// ensureAutostartRegistered 在 Web 端没有开机启动登记可修复。
+func (a *App) ensureAutostartRegistered() {}

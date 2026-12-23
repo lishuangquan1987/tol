@@ -1682,6 +1682,10 @@ func (a *App) navigate(id string) {
 	if a.selected.Peek() != id {
 		a.armFocusOnEnter(id)
 	}
+	if id == pageSettings {
+		// 设置页显示登记状态前先自愈：开关开着但 Run 值被外部删掉时补写，避免只看到「未登记」。
+		a.ensureAutostartRegistered()
+	}
 	a.selected.Set(id)
 	a.recordRecent(id)
 	if _, ok := registry.Get(id); ok {

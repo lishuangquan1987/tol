@@ -51,7 +51,8 @@
 - Round 25 铺满布局密度修正（`docs/04` §4.73）：主轴容器去掉 `Height(Fill)`（与 `Grow` 叠加会溢出顶栏 + 标题的高度）；工具条统一 `fillToolbar`（小一号控件，示例 / 清空并入模式行）；次要说明改为按操作上下文显示；结果标题行合并（`resultHeader`）；JWT 密钥框固定 3 行；手机标题行只留标题。
 
 - Round 26 UI 打磨（`docs/04` §4.74，按 `ui-taste` polish 流程）：9 个铺满页结果区空状态统一为居中的 `ant.Empty`（`emptyHint`；错误 / 暂停时不叠空状态）；桌面顶栏命令面板入口改为放大镜图标 + 浅色胶囊；首页「多个视角」的复制按钮右对齐；手机端 JSON 改用全量下拉（`jsonOpAll`），diff / 正则 / JSON 的 tab 在窄屏用短标签；英文 PCRE 标签缩短。`internal/i18n/catalog_v50.go`、`ui/ui_polish_test.go`。
-*** End Patch
+
+- Round 27 Windows 开机启动排查（`docs/04` §4.75）：偏好 `autostart.enabled=true` 但 HKCU `Run\TOL` 缺失。实测 `platform.SetAutostart(true)` 写入有效；删值后重新启动 `TOL.exe`，启动同步 1 秒内写回正确命令。真凶：UI 测试隔离缺陷——`TestResetAllSettingsDisablesAutostartAndHonorsFailure` 把共享临时偏好留成 `true`，随后 `TestSettingsHotkeyStatusResetAndMD5Persistence` 的 `resetAllSettings` 未桩 `setAutostart`，真实删除用户 `Run\TOL`；对照实验可复现，修复后全量 `go test ./...` 不再删。修复：新增 `ui/autostart_test_isolation_test.go`（`init` 内存桩 `setAutostart`/`autostartRegistered`），相关用例显式桩并恢复、偏好复位 `false`。加固：`SetAutostart(true)` 写后读回校验（`err.platform.autostart_unverified`，`catalog_v51.go`）；`ensureAutostartRegistered` 在窗口 `OnFocus` / 进入设置页时对「开关开但登记缺失」自愈；新增 `TestEnsureAutostartRegisteredSelfHealsMissingEntry`；清理 `AGENTS.md` 误留的 `*** End Patch` 行。
 
 ## 2. 必须遵守的硬规则
 

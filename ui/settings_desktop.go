@@ -29,12 +29,16 @@ var (
 	unregisterGlobalHotkey = func(acc string) { mygo.GlobalShortcut.Unregister(acc) }
 	// setAutostart 可在单测中替换，避免修改真实系统登录项。
 	setAutostart = platform.SetAutostart
+	// autostartRegistered 读取当前 Run 键登记（单测可替换，避免依赖真实系统注册表）。
+	autostartRegistered = platform.AutostartRegistered
 )
 
 // initDesktop 注册桌面端专属能力：托盘、主窗口关闭/最小化到托盘、全局快捷键。
 func (a *App) initDesktop(win *mygo.Window) {
 	a.loadHotkeySettings()
 	a.syncAutostartOnStartup()
+	// 运行期间登录项被外部删除时，回到窗口即补写（见 ensureAutostartRegistered）。
+	win.OnFocus(func() { a.ensureAutostartRegistered() })
 
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
@@ -230,6 +234,19 @@ func (a *App) syncAutostartOnStartup() {
 		a.autostart.Set(false)
 		_ = platform.StoreSet("autostart.enabled", "false")
 	}
+}
+
+// ensureAutostartRegistered 在开关为开、但系统登录项已不存在时自动补写：安全软件 /
+// 清理工具可能删掉 HKCU Run 值，而内存里的开关仍是开的。回到窗口、进入设置页时调用；
+// 已有登记或开关关闭时不写注册表。
+func (a *App) ensureAutostartRegistered() {
+	if a.autostart == nil || !a.autostart.Peek() {
+		return
+	}
+	if _, ok := autostartRegistered(); ok {
+		return
+	}
+	_ = a.applyAutostart(true)
 }
 
 // applyAutostart 写入 / 删除系统登录项并持久化；失败时把开关恢复到之前状态并显示错误。

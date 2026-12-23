@@ -6,6 +6,8 @@ import (
 	"errors"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
 // 注册表根与路径是变量，便于单测重定向到临时键；生产值固定为当前用户 Run 键。
@@ -26,7 +28,16 @@ func SetAutostart(enabled bool) error {
 			return err
 		}
 		defer k.Close()
-		return k.SetStringValue(autostartValueName, windowsAutostartCommand(exe))
+		want := windowsAutostartCommand(exe)
+		if err := k.SetStringValue(autostartValueName, want); err != nil {
+			return err
+		}
+		// 写入后立即读回校验：安全软件 / 注册表虚拟化偶尔会让写入看起来成功、值却没落下，
+		// 或命令与预期不符；此时必须报失败，让设置页回滚开关，不能假装已登记。
+		if got, _, err := k.GetStringValue(autostartValueName); err != nil || got != want {
+			return i18n.E("err.platform.autostart_unverified")
+		}
+		return nil
 	}
 	k, err := registry.OpenKey(autostartRegistryRoot, autostartRegistryPath, registry.QUERY_VALUE|registry.SET_VALUE)
 	if errors.Is(err, registry.ErrNotExist) {

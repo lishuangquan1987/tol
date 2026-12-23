@@ -169,6 +169,8 @@ func TestAutostartStartupSyncRepairsAndResetsOnFailure(t *testing.T) {
 
 func TestResetAllSettingsDisablesAutostartAndHonorsFailure(t *testing.T) {
 	setupTempHomeAppData(t)
+	// 结束时把共享临时偏好复位为关闭，避免后续用例的 NewApp 继承「开关为开」。
+	defer func() { _ = platform.StoreSet("autostart.enabled", "false") }()
 	oldSet, oldReg, oldUnreg := setAutostart, registerGlobalHotkey, unregisterGlobalHotkey
 	defer func() { setAutostart, registerGlobalHotkey, unregisterGlobalHotkey = oldSet, oldReg, oldUnreg }()
 	registerGlobalHotkey = func(string, mygo.GlobalShortcutOptions, func()) error { return nil }
@@ -198,5 +200,57 @@ func TestResetAllSettingsDisablesAutostartAndHonorsFailure(t *testing.T) {
 	}
 	if v, _ := platform.StoreGet("autostart.enabled"); v != "true" {
 		t.Fatalf("failed reset should keep stored true, got %q", v)
+	}
+}
+
+// 开关开着但 Run 值被外部删除（安全软件 / 清理工具）时，回到窗口或进入设置页要自动补写；
+// 已有登记或开关关闭时不碰注册表。
+func TestEnsureAutostartRegisteredSelfHealsMissingEntry(t *testing.T) {
+	setupTempHomeAppData(t)
+	defer func() { _ = platform.StoreSet("autostart.enabled", "false") }()
+	oldSet, oldReg := setAutostart, autostartRegistered
+	defer func() { setAutostart, autostartRegistered = oldSet, oldReg }()
+	var calls []bool
+	setAutostart = func(enabled bool) error {
+		calls = append(calls, enabled)
+		return nil
+	}
+	present := false
+	autostartRegistered = func() (string, bool) {
+		if present {
+			return `"C:\Apps\TOL.exe"`, true
+		}
+		return "", false
+	}
+	a := NewApp("ux-test")
+	a.lang.Set(i18n.ZhHans)
+	// 同一测试进程的临时偏好可能被前一个用例置为开启；这里明确从「关闭」开始。
+	a.autostart.Set(false)
+
+	// 开关关闭：从不写注册表。
+	a.ensureAutostartRegistered()
+	if len(calls) != 0 {
+		t.Fatalf("autostart off: unexpected setAutostart calls %v", calls)
+	}
+
+	// 开关开、登记缺失 → 补写一次。
+	a.autostart.Set(true)
+	a.ensureAutostartRegistered()
+	if len(calls) != 1 || !calls[0] || !a.autostart.Peek() || a.autostartErr.Peek() != "" {
+		t.Fatalf("missing entry should be re-registered: calls=%v enabled=%v err=%q", calls, a.autostart.Peek(), a.autostartErr.Peek())
+	}
+
+	// 已有登记 → 幂等，不再写。
+	present = true
+	a.ensureAutostartRegistered()
+	if len(calls) != 1 {
+		t.Fatalf("existing entry must not be rewritten: calls=%v", calls)
+	}
+
+	// 进入设置页时同样自愈（丢失 → 补写）。
+	present = false
+	a.navigate(pageSettings)
+	if len(calls) != 2 || !calls[1] {
+		t.Fatalf("entering settings should self-heal the missing entry: calls=%v", calls)
 	}
 }

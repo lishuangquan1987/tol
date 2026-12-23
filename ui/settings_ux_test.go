@@ -16,10 +16,14 @@ import (
 func TestSettingsHotkeyStatusResetAndMD5Persistence(t *testing.T) {
 	setupTempHomeAppData(t)
 	oldReg, oldUnreg := registerGlobalHotkey, unregisterGlobalHotkey
+	oldSetAutostart := setAutostart
 	defer func() {
 		registerGlobalHotkey = oldReg
 		unregisterGlobalHotkey = oldUnreg
+		setAutostart = oldSetAutostart
 	}()
+	// resetAllSettings 会尝试关闭开机启动：必须用桩，不能改用户真实的系统登录项。
+	setAutostart = func(bool) error { return nil }
 	regCalls := []string{}
 	unregCalls := []string{}
 	registerGlobalHotkey = func(acc string, opts mygo.GlobalShortcutOptions, fn func()) error {

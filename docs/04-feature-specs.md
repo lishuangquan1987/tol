@@ -1992,3 +1992,20 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **手机端短标签**：diff（着色对比 / 行级差异 / unified diff）、正则（结果 / 代码 / 预设）、JSON（结果 / 对比 / Schema）在手机窄屏用短标签，三个 tab 不再被截断；桌面仍用完整说明文字。正则 PCRE 复选框的英文文案缩短，390 宽下不再被裁切。
 - **文案**（`internal/i18n/catalog_v50.go` 中英各 9 条）：`convert / cert / compose / jwt.empty_hint`、`diff.visual_short / diff.lines_short`、`regex.code_short / regex.presets_short`、`json.compare_short`；`regex.pcre` 英文改为短句。
 - **验证**：`ui/ui_polish_test.go` 新增 `TestFillPagesShowCenteredEmptyState`（9 页 × 中英都有空状态文案）、`TestJSONMobileUsesAllOpsSelect`（手机下拉选「压缩」即执行并同步、清空复位）、`TestResultTabsUseShortLabelsOnMobile`（diff / 正则 / JSON 桌面完整标签、手机短标签）。渲染核对 1440×900 与 390×844、明暗与中英：空状态居中、无横向截断、tab 完整；`go test ./internal/i18n/ ./ui/ -count=1`、`go vet ./...`、`mygo vet .`、js/wasm 编译通过。真实桌面窗口的观感仍需以用户本机重新构建后的实机为准。
+
+### 4.75 Windows 开机启动「没有生效」实机排查：UI 测试误删真实 Run 项（2026-12-23）
+
+- **实机状态**：用户偏好文件 `%APPDATA%\TOL\preferences.json` 里 `store.autostart.enabled = "true"`，用户正在运行 `E:\Project2026\tol\dist\desktop\windows-amd64\TOL.exe`（Owner 为同一用户、由 explorer 启动），但 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`（64 / 32 位视图都查过）里没有 `TOL` 值，`StartupApproved\Run` 也没有 TOL 条目（不是被系统「启动应用」禁用）。系统里没有登录项，开机自然不会启动 TOL。
+- **写入与启动同步本身有效**：
+  - 用临时探针测试调用 `platform.SetAutostart(true)`（exe 路径指向真实 TOL.exe）对实际 Run 键写入：`AutostartRegistered()` 立即读到 `"E:\Project2026\tol\dist\desktop\windows-amd64\TOL.exe"` 并持续存在；探针文件已删除。
+  - 删掉该值后，用与原 Run 命令相同的路径重新启动一份 `TOL.exe`（完成后已结束探测实例）：启动同步 `syncAutostartOnStartup → applyAutostart(true)` 在 1 秒内把 `TOL` 值写回、命令正确，偏好文件同时更新；只保留用户原来的进程。
+- **真凶（实证）——UI 测试删除真实开机启动项**：后台观察发现 Run 值再次于 15:20:26 丢失。对照实验：手工写回 `TOL` 值 → 只运行 `go test ./ui/ -run 'TestResetAllSettingsDisablesAutostartAndHonorsFailure|TestSettingsHotkeyStatusResetAndMD5Persistence'` → 值随即消失。原因链：
+  1. `ui/autostart_settings_test.go` 的 `TestResetAllSettingsDisablesAutostartAndHonorsFailure` 失败分支把共享临时偏好里的 `autostart.enabled` 留成 `"true"`；
+  2. 同一测试进程里 `ui/settings_ux_test.go` 的 `TestSettingsHotkeyStatusResetAndMD5Persistence` 随后 `NewApp` 读到了开启状态；
+  3. 它的 `a.resetAllSettings()` 走 `applyAutostart(false)`，而该用例没有把包级 `setAutostart` 换成桩 → 直接调用真实 `platform.SetAutostart(false)`，**删掉用户 HKCU `Run\TOL`**。
+  - 因此每次运行 `go test ./ui`（包括 `go test ./...`）都可能把用户真实开机启动项删掉——这正是「开关明明开着、重启后不启动」的原因，而非应用写入逻辑或外部安全软件。`audit_desktop_regressions_test.go` 的 reset 用例同样缺少 `setAutostart` 桩。
+- **修复**：
+  - 新增 `ui/autostart_test_isolation_test.go`（`//go:build !js`）：`init()` 在 ui 测试进程启动时把 `setAutostart` 与 `autostartRegistered` 换成内存桩，任何 UI 用例都碰不到真实注册表；需要断言调用参数的用例仍自行替换并恢复。
+  - `settings_ux_test.go`、`audit_desktop_regressions_test.go` 的相关用例显式桩掉 `setAutostart` 并 defer 恢复；`TestResetAllSettingsDisablesAutostartAndHonorsFailure` 与新增自愈用例结束时把共享临时偏好复位为 `"false"`。
+  - 顺带加固：`internal/platform/autostart_windows.go` 的 `SetAutostart(true)` 写入后立即 `GetStringValue` 读回校验，不一致或读不到时报 `err.platform.autostart_unverified`（`internal/i18n/catalog_v51.go`）；`ui/settings_desktop.go` 新增 `ensureAutostartRegistered()`，开关为开但登记缺失时在窗口 `OnFocus` 与进入设置页时自动补写（`autostartRegistered` 可注入）；Web 端 `settings_js.go` 补空实现；`ui/autostart_settings_test.go` 新增 `TestEnsureAutostartRegisteredSelfHealsMissingEntry`。
+- **验证**：修复前对照实验 Run 值消失；修复后同样的两条用例以及全量 `go test ./... -count=1` 跑完，真实 `Run\TOL` 值仍在（指向 `E:\Project2026\tol\dist\desktop\windows-amd64\TOL.exe`）。`go vet ./...`、`mygo vet .`、六端交叉编译通过。已为用户写回真实 Run 值、偏好保持 `true`、`StartupApproved` 无禁用项；请用户在下次登录 / 重启时实机确认 TOL 自动打开。用户当前运行的 exe 是本次加固前构建的，重新构建后才有运行时自愈；不过启动同步写回在任何版本上都有效，且此后测试不会再删它。
