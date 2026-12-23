@@ -42,35 +42,34 @@ func (a *App) jwtPage() {
 		// 右栏内容在左栏构建时定义（两块是兄弟闭包），先左后右构建保证它已被赋值。
 		var resultsAndStatus, signBody func()
 		a.toolPanes(t, func() {
-			ant.Paragraph(tr("jwt.token_label"), ant.TextStrong())
 			a.editorInput(a.jwtIn, tr("jwt.placeholder"), tr("jwt.aria"), a.scheduleJWT).Style(s.Grow(3))
 
-			ant.Paragraph(tr("jwt.secret_label"), ant.TextStrong())
-			a.editorInput(a.jwtSecret, tr("jwt.secret_placeholder"), tr("jwt.secret_aria"), a.scheduleJWT).Style(s.Grow(2))
+			// 密钥框固定约 3 行高：它是附属输入，把高度让给令牌编辑器。
+			a.editorInput(a.jwtSecret, tr("jwt.secret_placeholder"), tr("jwt.secret_aria"), a.scheduleJWT).Style(s.Grow(0), s.Height(t.Space(19)))
 
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Paragraph(tr("jwt.verify_alg"), ant.TextStrong())
+			a.fillToolbar(func() {
 				mgo.Dynamic(func() {
 					items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
 					for i, alg := range jwtx.Algs {
 						items = append(items, ant.SelectItem[int]{Label: alg, Value: i})
 					}
-					ant.SelectOf[int](a.jwtVerifyAlg, items, ant.AriaLabel(tr("jwt.verify_alg_aria")), ant.OnChange(a.scheduleJWT))
+					ant.SelectOf[int](a.jwtVerifyAlg, items, ant.Size(ant.Small), ant.AriaLabel(tr("jwt.verify_alg_aria")), ant.OnChange(a.scheduleJWT))
 				})
 				mgo.Dynamic(func() {
 					if a.jwtMode.Get() == "verify" {
-						ant.Button(tr("jwt.decode"), ant.OnClick(func() { a.runJWT("decode") }))
-						ant.Button(tr("jwt.verify"), ant.Primary(), ant.OnClick(func() { a.runJWT("verify") }))
+						ant.Button(tr("jwt.decode"), ant.Size(ant.Small), ant.OnClick(func() { a.runJWT("decode") }))
+						ant.Button(tr("jwt.verify"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runJWT("verify") }))
 					} else {
-						ant.Button(tr("jwt.decode"), ant.Primary(), ant.OnClick(func() { a.runJWT("decode") }))
-						ant.Button(tr("jwt.verify"), ant.OnClick(func() { a.runJWT("verify") }))
+						ant.Button(tr("jwt.decode"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runJWT("decode") }))
+						ant.Button(tr("jwt.verify"), ant.Size(ant.Small), ant.OnClick(func() { a.runJWT("verify") }))
 					}
 				})
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+			}, func() {
+				a.smallText(tr("common.fill_sample"), func() {
 					a.jwtIn.Set(tr("jwt.sample"))
 					a.runJWT("decode")
-				}))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearJWT))
+				})
+				a.smallText(tr("common.clear"), a.clearJWT)
 			})
 
 			resultsAndStatus = func() {
@@ -166,10 +165,10 @@ func (a *App) jwtPage() {
 			a.resultTabs("jwt",
 				[]string{tr("jwt.result_title"), tr("jwt.sign_title")},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(resultsAndStatus)
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(resultsAndStatus)
 				},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(signBody)
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(signBody)
 				},
 			)
 		})

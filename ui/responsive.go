@@ -21,7 +21,7 @@ const mobileBreakpoint float32 = 900
 // 整页不出滚动条。标题与简介由页面在调用前用 fillHeader 渲染。
 func (a *App) toolPanes(t *mgo.Theme, left, right func()) {
 	a.fillSplit(t, left, func() {
-		mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(right)
+		mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(right)
 	})
 }
 

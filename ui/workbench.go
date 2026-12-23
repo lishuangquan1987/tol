@@ -20,30 +20,32 @@ var fillPages = map[string]bool{
 // tSpace 是主题间距度量的简写：tSpace(n) == mgoUntrackTheme().Space(n)。
 func tSpace(n float32) float32 { return mgoUntrackTheme().Space(n) }
 
-// fillPageColumn 是铺满页的根列：撑满外壳给的高度，内边距比普通页收紧，把空间留给内容。
+// fillPageColumn 是铺满页的根列：吃掉外壳剩余高度（Grow，而不是 Height(Fill)——后者是
+// 父容器的 100%，加上顶栏就会溢出窗口），内边距比普通页收紧，把空间留给内容。
 func (a *App) fillPageColumn(t *ui.Theme) ui.Element {
 	pad := t.Space(4)
 	gap := t.Space(2)
 	if a.isMobile() {
 		pad = t.Space(3)
 	}
-	return ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(pad), s.Gap(gap))
+	return ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(pad), s.Gap(gap))
 }
 
 // fillSplit 把页面剩余高度（或宽度）对半分给两块区域：桌面左右、手机上下。
-// 每块内部自己滚动；MinHeight(0) / MinWidth(0) 让 Grow 的一块真的能缩到一半。
+// 每块内部自己滚动；主轴上只用 Grow + Shrink + MinHeight(0)（不用 Height(Fill)，它会让
+// 两块各占 100% 而溢出）；桌面左右时高度是交叉轴，Height(Fill) 才是对的。
 func (a *App) fillSplit(t *ui.Theme, first, second func()) {
 	half := func() ui.Element {
 		return ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2)))
 	}
 	if a.isMobile() {
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Gap(t.Space(2))).Children(func() {
-			half().Style(s.Height(s.Fill), s.MinHeight(0)).Children(first)
-			half().Style(s.Height(s.Fill), s.MinHeight(0)).Children(second)
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
+			half().Children(first)
+			half().Children(second)
 		})
 		return
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Gap(t.Space(3))).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(3))).Children(func() {
 		half().Style(s.Height(s.Fill), s.MinWidth(0)).Children(first)
 		half().Style(s.Height(s.Fill), s.MinWidth(0)).Children(second)
 	})
@@ -52,17 +54,18 @@ func (a *App) fillSplit(t *ui.Theme, first, second func()) {
 // fillSplitVertical 把剩余高度对半分给上下两块（桌面与手机相同），用于「两个输入 + 结果」
 // 这类需要横向空间的页（如文本对比的左右对齐视图）。
 func (a *App) fillSplitVertical(t *ui.Theme, first, second func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Gap(t.Space(2))).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(first)
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(second)
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(first)
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(second)
 	})
 }
 
-// fillHeader 是铺满页的标题行：标题与一行简介并排（窄时简介换到下一行），把高度让给内容。
+// fillHeader 是铺满页的标题行：标题与一行简介并排（窄时简介换到下一行），把高度让给内容；
+// 手机上只留标题——简介会折成三四行，把上半屏的编辑器挤得只剩几行。
 func (a *App) fillHeader(t *ui.Theme, title, desc string) {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		ant.Title(title, ant.H4)
-		if desc != "" {
+		if desc != "" && !a.isMobile() {
 			ant.Paragraph(desc, ant.TextSecondary())
 		}
 	})
@@ -176,21 +179,19 @@ func (a *App) tabState(key string) *ui.Signal[int] {
 	return sel
 }
 
-// fillResultCard 是铺满页的结果卡：标题点明操作、「复制结果」与可选的附加按钮，
-// 下方是撑满剩余高度的只读带行号视图。读信号，随信号变化重建；结果为空时不渲染。
-func (a *App) fillResultCard(key, title string, out *ui.Signal[string], extra ...func()) {
+// fillResultCard 是铺满页的结果卡：标题行（标题点明操作，可带一行上下文说明）+「复制结果」
+// 与可选的附加按钮，下方是撑满剩余高度的只读带行号视图。读信号，随信号变化重建；
+// 结果为空时不渲染。
+func (a *App) fillResultCard(key, title, note string, out *ui.Signal[string], extra ...func()) {
 	ui.Dynamic(func() {
 		val := out.Get()
 		if strings.TrimSpace(val) == "" {
 			return
 		}
-		ant.Paragraph(title, ant.TextStrong())
-		ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			a.linkButton(a.t("common.copy_result"), func() { a.copyText(out.Peek()) })
-			for _, fn := range extra {
-				fn()
-			}
-		})
+		actions := make([]func(), 0, len(extra)+1)
+		actions = append(actions, func() { a.linkButton(a.t("common.copy_result"), func() { a.copyText(out.Peek()) }) })
+		actions = append(actions, extra...)
+		a.resultHeader(title, note, actions...)
 		a.codeViewer(key, a.clip(val))
 	})
 }
@@ -217,5 +218,35 @@ func (a *App) resultTabs(key string, labels []string, bodies ...func()) {
 			i = 0
 		}
 		bodies[i]()
+	})
+}
+
+// fillToolbar 是铺满页的工具条：左侧是模式 / 选项（小一号控件， editors 才是主角），
+// 右侧是动作（示例 / 清空 / 运行），窄时自动换行。
+func (a *App) fillToolbar(left func(), right func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		left()
+		ui.Box().Style(s.Grow(1))
+		right()
+	})
+}
+
+// smallText 是工具条里的次要文字按钮（示例 / 清空）：小一号、去内边距，视觉上不与主按钮争。
+func (a *App) smallText(label string, fn func()) ui.Element {
+	return ant.Button(label, ant.ButtonText(), ant.Size(ant.Small), ant.OnClick(fn)).Style(s.Padding(0, tSpace(1)))
+}
+
+// resultHeader 是结果区的标题行：左侧「结果 · <操作>」（可带一行上下文说明），右侧是
+// 动作按钮；与下方的只读视图共用一条左网格线。
+func (a *App) resultHeader(title, note string, actions ...func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		ant.Paragraph(title, ant.TextStrong())
+		if note != "" {
+			ant.Paragraph(note, ant.TextSecondary())
+		}
+		ui.Box().Style(s.Grow(1))
+		for _, fn := range actions {
+			fn()
+		}
 	})
 }

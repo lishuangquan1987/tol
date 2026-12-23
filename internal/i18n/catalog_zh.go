@@ -278,7 +278,7 @@ var zhHans = map[string]string{
 	"regex.pattern_aria":         "正则表达式",
 	"regex.pattern_placeholder":  "(\\w+)=(\\w+)",
 	"regex.repl_aria":            "替换表达式",
-	"regex.repl_placeholder":     "替换为（可空）；支持 $1、${name}",
+	"regex.repl_placeholder":     "替换为（可空）",
 	"regex.replace":              "替换",
 	"regex.result_title":         "结果",
 	"regex.title":                "正则测试",

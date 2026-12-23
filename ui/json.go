@@ -67,13 +67,12 @@ func (a *App) jsonPage() {
 		a.toolPanes(t, func() {
 			a.editorInput(a.jsonIn, tr("json.placeholder"), tr("json.aria"), a.scheduleJSON)
 
-			// 模式行：分段选择器承载 3 个常用操作 + 「更多」（生成 / 流式 / 对比 / Schema 收进下拉），
-			// 当前段即当前操作，一眼可见；「运行」靠右与下一行的示例 / 清空同一条右边缘——
-			// 自动执行已覆盖日常刷新，它是 > 256 KiB 暂停后唯一的显式执行入口，
-			// 也是页面唯一的主按钮。两行工具条都是「左侧选项 + 右侧动作」的节奏。
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			// 工具条只有两行，把高度留给编辑器：第一行「分段（3 个常用操作 + 更多）… 示例 清空 运行」，
+			// 第二行是格式选项 + jq；控件小一号。自动执行已覆盖日常刷新，「运行」是 > 256 KiB
+			// 暂停后唯一的显式执行入口，也是页面唯一的主按钮。
+			a.fillToolbar(func() {
 				ant.Segmented(a.jsonMode, []string{tr("json.format"), tr("json.minify"), tr("json.validate"), tr("common.more")},
-					ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonCurrentOp()) }))
+					ant.Size(ant.Small), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonCurrentOp()) }))
 				mgo.Dynamic(func() {
 					if a.jsonMode.Get() != jsonModeMore {
 						return
@@ -82,34 +81,30 @@ func (a *App) jsonPage() {
 					for _, op := range jsonMoreOps {
 						items = append(items, ant.SelectItem[string]{Label: tr(jsonOpLabelKey(op)), Value: op})
 					}
-					ant.SelectOf(a.jsonMore, items, ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runJSON(a.jsonMore.Peek()) }))
+					ant.SelectOf(a.jsonMore, items, ant.Size(ant.Small), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runJSON(a.jsonMore.Peek()) }))
 				})
-				mgo.Box().Style(s.Grow(1))
-				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runJSON(a.jsonCurrentOp()) }))
-			})
-
-			// 输入选项一行：缩进风格 / 键排序 / 非 ASCII 转义，填充示例靠右。
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				mgo.Dynamic(func() {
-					ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")}, ant.OnChange(a.scheduleJSON))
-					ant.Checkbox(a.jsonSort, tr("json.sort"), ant.OnChange(a.scheduleJSON))
-				})
-				ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"), ant.OnChange(a.scheduleJSON))
-				mgo.Box().Style(s.Grow(1))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+			}, func() {
+				a.smallText(tr("common.fill_sample"), func() {
 					a.jsonIn.Set(sampleJSON)
 					a.runJSON("format")
-				}))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearJSON))
+				})
+				a.smallText(tr("common.clear"), a.clearJSON)
+				ant.Button(tr("common.run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runJSON(a.jsonCurrentOp()) }))
+			})
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")}, ant.Size(ant.Small), ant.OnChange(a.scheduleJSON))
+				ant.Checkbox(a.jsonSort, tr("json.sort"), ant.Size(ant.Small), ant.OnChange(a.scheduleJSON))
+				ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"), ant.Size(ant.Small), ant.OnChange(a.scheduleJSON))
 			})
 
 			a.inlineFieldRow(t, func() {
 				ant.TextInput(a.jsonJQ,
+					ant.Size(ant.Small),
 					ant.Placeholder(tr("json.jq_placeholder")),
 					ant.AriaLabel(tr("json.jq_aria")),
 					ant.OnChange(a.scheduleJSONJQ))
 			}, func() {
-				ant.Button(tr("json.jq_run"), ant.OnClick(func() { a.runJSON("jq") }))
+				ant.Button(tr("json.jq_run"), ant.Size(ant.Small), ant.OnClick(func() { a.runJSON("jq") }))
 			})
 		}, func() {
 			mgo.Dynamic(func() {
@@ -134,9 +129,13 @@ func (a *App) jsonPage() {
 							ant.Paragraph(tr("json.empty_hint"), ant.TextSecondary())
 							return
 						}
-						// 结果标题点明当前操作，与模式选择器互相印证。
-						ant.Paragraph(tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp))), ant.TextStrong())
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						// 标题行：左侧「结果 · <操作>」（流式操作附一句说明），右侧动作。
+						note := ""
+						switch a.lastJSONOp {
+						case "stream_format", "stream_minify", "ndjson":
+							note = tr("json.stream_note")
+						}
+						a.resultHeader(tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp))), note, func() {
 							a.linkButton(tr("common.copy_result"), func() { a.copyText(a.jsonOut.Peek()) })
 							if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
 								a.linkButton(tr("json.use_result"), a.applyJSONResult)
@@ -144,10 +143,9 @@ func (a *App) jsonPage() {
 						})
 						a.codeViewer("json_out", a.clip(out))
 					})
-					ant.Paragraph(tr("json.stream_note"), ant.TextSecondary())
 				},
 				func() {
-					mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
+					mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 							a.linkButton(tr("json.schema_sample"), func() { a.jsonInB.Set(sampleSchema) })
 							a.linkButton(tr("common.fill_sample"), func() {

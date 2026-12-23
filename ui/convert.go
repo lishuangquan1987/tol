@@ -39,37 +39,24 @@ func (a *App) convertPage() {
 					return
 				}
 				ant.Segmented(a.convMode, []string{tr(convertOpLabelKey(convertPrimary[0])), tr(convertOpLabelKey(convertPrimary[1])), tr(convertOpLabelKey(convertPrimary[2])), tr("common.more")},
-					ant.AriaLabel(tr("convert.mode_aria")), ant.OnChange(func() { a.runConvert(a.convCurrentOp()) }))
+					ant.Size(ant.Small), ant.AriaLabel(tr("convert.mode_aria")), ant.OnChange(func() { a.runConvert(a.convCurrentOp()) }))
 				mgo.Dynamic(func() {
 					if a.convMode.Get() != convModeMore {
 						return
 					}
-					ant.SelectOf(a.convMore, convertSelectItems(tr, convertMoreOps), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runConvert(a.convMore.Peek()) }))
+					ant.SelectOf(a.convMore, convertSelectItems(tr, convertMoreOps), ant.Size(ant.Small), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runConvert(a.convMore.Peek()) }))
 				})
 			}
-			runButton := func() {
-				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runConvert(a.convCurrentOp()) }))
-			}
-			if a.isMobile() {
-				a.inlineFieldRow(t, modePicker, runButton)
-			} else {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-					modePicker()
-					mgo.Box().Style(s.Grow(1))
-					runButton()
-				})
-			}
-
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				mgo.Box().Style(s.Grow(1))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+			// 一行工具条：方向 … 示例 清空 运行；SQL 方言说明只在导出 SQL 时显示在结果标题旁。
+			a.fillToolbar(modePicker, func() {
+				a.smallText(tr("common.fill_sample"), func() {
 					a.convAutoGen++
 					a.convIn.Set(tr("convert.sample"))
 					a.runConvert("to_yaml")
-				}))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearConvert))
+				})
+				a.smallText(tr("common.clear"), a.clearConvert)
+				ant.Button(tr("common.run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runConvert(a.convCurrentOp()) }))
 			})
-			ant.Paragraph(tr("convert.sql_dialect_hint"), ant.TextSecondary())
 		}, func() {
 			mgo.Dynamic(func() {
 				if a.convAutoPaused.Get() {
@@ -312,10 +299,14 @@ func (a *App) convertResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		_ = a.convMore.Get()
 		// 结果标题点明当前方向，与分段选择器互相印证。
 		title := tr("convert.result_title")
+		note := ""
 		if a.lastConvOp != "" {
 			title = tr("common.result_op", tr(convertOpLabelKey(a.lastConvOp)))
+			if a.lastConvOp == "to_sql" {
+				note = tr("convert.sql_dialect_hint")
+			}
 		}
-		a.fillResultCard("convert_out", title, a.convOut, func() {
+		a.fillResultCard("convert_out", title, note, a.convOut, func() {
 			ant.Button(tr("convert.apply_input"), ant.ButtonText(), ant.OnClick(a.applyConvertResult))
 		})
 	})

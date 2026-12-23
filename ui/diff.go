@@ -56,15 +56,15 @@ func (a *App) diffPage() {
 		})
 		a.errorAlert(a.diffNote)
 
-		// 工具条：左侧选项、右侧按钮，窄时自动换行。
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.scheduleDiff))
-			ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.scheduleDiff))
-			mgo.Box().Style(s.Grow(1))
-			ant.Button(tr("diff.swap"), ant.ButtonText(), ant.OnClick(a.swapDiff))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(fillSample))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearDiff))
-			ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
+		// 工具条：左侧选项、右侧按钮（小一号），窄时自动换行。
+		a.fillToolbar(func() {
+			ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.Size(ant.Small), ant.OnChange(a.scheduleDiff))
+			ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.Size(ant.Small), ant.OnChange(a.scheduleDiff))
+		}, func() {
+			a.smallText(tr("diff.swap"), a.swapDiff)
+			a.smallText(tr("common.fill_sample"), fillSample)
+			a.smallText(tr("common.clear"), a.clearDiff)
+			ant.Button(tr("diff.run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(a.runDiff))
 		})
 
 		// 上半：两个带行号的输入左右各半；下半：结果（tab 收纳多个段落），各自框内滚动。
@@ -98,7 +98,7 @@ func (a *App) diffPage() {
 
 // diffPane 是一侧输入：小标题 + 带行号的编辑器（撑满所在区域）。
 func (a *App) diffPane(label, ph, aria string, sig *mgo.Signal[string]) {
-	mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(tSpace(1))).Children(func() {
+	mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(tSpace(1))).Children(func() {
 		ant.Paragraph(label, ant.TextStrong())
 		a.editorInput(sig, ph, aria, a.scheduleDiff)
 	})
@@ -106,7 +106,7 @@ func (a *App) diffPane(label, ph, aria string, sig *mgo.Signal[string]) {
 
 // diffTextResult 是可复制的文本结果（行级 / unified）：复制按钮 + 只读带行号视图。
 func (a *App) diffTextResult(key string, sig *mgo.Signal[string]) {
-	mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(tSpace(1))).Children(func() {
+	mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(tSpace(1))).Children(func() {
 		mgo.Dynamic(func() {
 			out := sig.Get()
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Align(s.Center)).Children(func() {
@@ -159,7 +159,7 @@ func (a *App) diffViewEditor() {
 		if a.diffVS.New.String() != newText {
 			a.diffVS.New.Set(newText)
 		}
-		editor.DiffView(a.diffVS).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
+		editor.DiffView(a.diffVS).Style(s.Grow(1), s.Shrink(1), s.Width(s.Fill), s.MinHeight(0))
 	})
 }
 

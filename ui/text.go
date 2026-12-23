@@ -89,10 +89,6 @@ func (a *App) textPage() {
 		a.toolPanes(t, func() {
 			a.editorInput(a.textIn, tr("text.placeholder"), tr("text.aria"), a.scheduleText)
 
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillTextSample))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearText))
-			})
 			modePicker := func() {
 				if a.isMobile() {
 					ant.SelectOf(a.textOpAll, textSelectItems(tr, textAllOps), ant.AriaLabel(tr("text.mode_aria")), ant.OnChange(func() { a.applyText(a.textOpAll.Peek()) })).
@@ -100,26 +96,20 @@ func (a *App) textPage() {
 					return
 				}
 				ant.Segmented(a.textMode, []string{tr(textOpLabelKey(textPrimary[0])), tr(textOpLabelKey(textPrimary[1])), tr(textOpLabelKey(textPrimary[2])), tr("common.more")},
-					ant.AriaLabel(tr("text.mode_aria")), ant.OnChange(func() { a.applyText(a.textCurrentOp()) }))
+					ant.Size(ant.Small), ant.AriaLabel(tr("text.mode_aria")), ant.OnChange(func() { a.applyText(a.textCurrentOp()) }))
 				mgo.Dynamic(func() {
 					if a.textMode.Get() != textModeMore {
 						return
 					}
-					ant.SelectOf(a.textMore, textSelectItems(tr, textMoreOps), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.applyText(a.textMore.Peek()) }))
+					ant.SelectOf(a.textMore, textSelectItems(tr, textMoreOps), ant.Size(ant.Small), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.applyText(a.textMore.Peek()) }))
 				})
 			}
-			runButton := func() {
-				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.applyText(a.textCurrentOp()) }))
-			}
-			if a.isMobile() {
-				a.inlineFieldRow(t, modePicker, runButton)
-			} else {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-					modePicker()
-					mgo.Box().Style(s.Grow(1))
-					runButton()
-				})
-			}
+			// 一行工具条：「分段（3 个常用操作 + 更多）… 示例 清空 运行」，控件小一号。
+			a.fillToolbar(modePicker, func() {
+				a.smallText(tr("common.fill_sample"), a.fillTextSample)
+				a.smallText(tr("common.clear"), a.clearText)
+				ant.Button(tr("common.run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.applyText(a.textCurrentOp()) }))
+			})
 			a.section(tr("text.replace_title"), func() {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
 					field := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
@@ -181,7 +171,7 @@ func (a *App) textPage() {
 					})
 				},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
 						a.textStatsTiles(tr)
 					})
 				},

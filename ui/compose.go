@@ -29,25 +29,21 @@ func (a *App) composePage() {
 		a.toolPanes(t, func() {
 			a.editorInput(a.compIn, tr("compose.placeholder"), tr("compose.input_aria"), a.scheduleCompose)
 
-			// 方向按钮：当前生效方向用主色高亮；无方向时 Compose → docker run 为默认主按钮。
-			mgo.Dynamic(func() {
-				active := a.compDir.Get()
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					if active == "to_run" || active == "" {
-						ant.Button(tr("compose.to_run"), ant.Primary(), ant.OnClick(func() { a.runCompose("to_run") }))
-					} else {
-						ant.Button(tr("compose.to_run"), ant.OnClick(func() { a.runCompose("to_run") }))
-					}
+			// 一行工具条：方向按钮（当前生效方向主色高亮）… 示例 清空；无方向时 Compose → docker run 为默认主按钮。
+			direction := func() {
+				mgo.Dynamic(func() {
+					active := a.compDir.Get()
 					if active == "from_run" {
-						ant.Button(tr("compose.from_run"), ant.Primary(), ant.OnClick(func() { a.runCompose("from_run") }))
-					} else {
-						ant.Button(tr("compose.from_run"), ant.OnClick(func() { a.runCompose("from_run") }))
+						ant.Button(tr("compose.from_run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runCompose("from_run") }))
+						ant.Button(tr("compose.to_run"), ant.Size(ant.Small), ant.OnClick(func() { a.runCompose("to_run") }))
+						return
 					}
+					ant.Button(tr("compose.to_run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runCompose("to_run") }))
+					ant.Button(tr("compose.from_run"), ant.Size(ant.Small), ant.OnClick(func() { a.runCompose("from_run") }))
 				})
-			})
-
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+			}
+			a.fillToolbar(direction, func() {
+				a.smallText(tr("common.fill_sample"), func() {
 					if a.lastCompOp == "from_run" {
 						a.compIn.Set(tr("compose.sample_run"))
 						a.runCompose("from_run")
@@ -55,8 +51,8 @@ func (a *App) composePage() {
 						a.compIn.Set(tr("compose.sample_compose"))
 						a.runCompose("to_run")
 					}
-				}))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCompose))
+				})
+				a.smallText(tr("common.clear"), a.clearCompose)
 			})
 		}, func() {
 			mgo.Dynamic(func() {

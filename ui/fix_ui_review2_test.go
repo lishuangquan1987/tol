@@ -157,13 +157,17 @@ func TestDiffGuardWithoutFallbackShowsNoResultNotice(t *testing.T) {
 }
 
 // TestConvertSQLDialectLabelAndHint 覆盖 Round 2：SQL 转换按钮明确标注 MySQL 方言，
-// 页面上有方言说明，中英文均可见；SQL 方向收在「更多」下拉里，选中后下拉显示方言标签。
+// 页面上有方言说明，中英文均可见；SQL 方向收在「更多」下拉里，选中后下拉显示方言标签，
+// 方言说明只在导出 SQL 的结果标题旁显示（不再常驻占用一行）。
 func TestConvertSQLDialectLabelAndHint(t *testing.T) {
 	a := NewApp("ux-test")
 	a.dark.Set(false)
+	a.suppressHis = true
 	a.selected.Set("convert")
 	a.convMode.Set(convModeMore)
 	a.convMore.Set("to_sql")
+	a.convIn.Set(`[{"id":1,"name":"a"}]`)
+	a.runConvert("to_sql")
 
 	a.lang.Set(i18n.ZhHans)
 	tt := mgo.NewTester(a.View, 1440, 1000)

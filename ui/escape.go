@@ -52,11 +52,10 @@ func (a *App) escapePage() {
 		// 左（上）：输入 + 模式行；右（下）：结果。各占一半，框内滚动。
 		a.toolPanes(t, func() {
 			a.editorInput(a.escIn, tr("escape.placeholder"), tr("escape.aria"), a.scheduleEscape)
-			ant.Paragraph(tr("escape.gbk_hint"), ant.TextSecondary())
 
-			// 模式行：桌面端 3 个常用操作分段 + 「更多」下拉，手机端单个下拉列出全部文字操作；
-			// 「运行」靠右与下一行的示例 / 清空同一条右边缘，是 > 256 KiB 暂停后的显式执行入口，
-			// 当前段即当前操作。两行工具条都是「左侧选项 + 右侧动作」的节奏。
+			// 工具条两行，把高度留给编辑器：第一行「分段（3 个常用操作 + 更多）… 示例 清空 运行」，
+			// 第二行是 URL / Base64 口径与「图片 → Data URI」。GBK 用法只在选了 GBK 操作时
+			// 显示在结果标题旁，不常驻占一行。控件小一号。
 			modePicker := func() {
 				if a.isMobile() {
 					ant.SelectOf(a.escOpAll, escapeSelectItems(tr, escapeTextOps), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escOpAll.Peek()) })).
@@ -64,41 +63,32 @@ func (a *App) escapePage() {
 					return
 				}
 				ant.Segmented(a.escMode, []string{tr("escape.unescape"), tr("escape.b64_enc"), tr("escape.b64_dec"), tr("common.more")},
-					ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escModeOp()) }))
+					ant.Size(ant.Small), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escModeOp()) }))
 				mgo.Dynamic(func() {
 					if a.escMode.Get() != escModeMore {
 						return
 					}
-					ant.SelectOf(a.escMore, escapeSelectItems(tr, escMoreOps), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runEscape(a.escMore.Peek()) }))
-				})
-				mgo.Box().Style(s.Grow(1))
-			}
-			runButton := func() {
-				ant.Button(tr("common.run"), ant.Primary(), ant.OnClick(func() { a.runEscape(a.escCurrentOp()) }))
-			}
-			if a.isMobile() {
-				a.inlineFieldRow(t, modePicker, runButton)
-			} else {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-					modePicker()
-					runButton()
+					ant.SelectOf(a.escMore, escapeSelectItems(tr, escMoreOps), ant.Size(ant.Small), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runEscape(a.escMore.Peek()) }))
 				})
 			}
-
-			// 选项行：URL / Base64 口径；右侧是文件型操作「图片转 Data URI」与示例 / 清空。
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Checkbox(a.escURLComp, tr("escape.url_comp"), ant.OnChange(a.scheduleEscape))
-				ant.Checkbox(a.escB64URL, tr("escape.b64_url"), ant.OnChange(a.scheduleEscape))
-				mgo.Box().Style(s.Grow(1))
-				ant.Button(tr("escape.image_uri"), ant.ButtonText(), ant.OnClick(a.pickImageDataURI))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+			a.fillToolbar(modePicker, func() {
+				a.smallText(tr("common.fill_sample"), func() {
 					a.escAutoGen++
 					a.escIn.Set(sampleEscaped)
 					a.lastEscOp = ""
 					a.refreshEscapeSmartNow()
 					a.runEscape("unescape")
-				}))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearEscape))
+				})
+				a.smallText(tr("common.clear"), a.clearEscape)
+				ant.Button(tr("common.run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runEscape(a.escCurrentOp()) }))
+			})
+
+			// 选项行：URL / Base64 口径；右侧是文件型操作「图片 → Data URI」。
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Checkbox(a.escURLComp, tr("escape.url_comp"), ant.Size(ant.Small), ant.OnChange(a.scheduleEscape))
+				ant.Checkbox(a.escB64URL, tr("escape.b64_url"), ant.Size(ant.Small), ant.OnChange(a.scheduleEscape))
+				mgo.Box().Style(s.Grow(1))
+				a.smallText(tr("escape.image_uri"), a.pickImageDataURI)
 			})
 		}, func() {
 			a.errorAlert(a.escErr)
@@ -122,15 +112,19 @@ func (a *App) escapePage() {
 							ant.Paragraph(tr("escape.empty_hint"), ant.TextSecondary())
 							return
 						}
-						ant.Paragraph(title, ant.TextStrong())
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						// GBK 操作的用法只在选中它时显示在标题旁。
+						note := ""
+						if op := a.lastEscOp; op == "gbk2utf8" || op == "utf82gbk" {
+							note = tr("escape.gbk_hint")
+						}
+						a.resultHeader(title, note, func() {
 							a.linkButton(tr("common.copy_result"), func() { a.copyText(a.escOut.Peek()) })
 						})
 						a.codeViewer("escape_out", a.clip(a.escOut.Get()))
 					})
 				},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
 						a.escapeSmartCard(t, tr)
 					})
 				},

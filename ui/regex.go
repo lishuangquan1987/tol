@@ -62,19 +62,18 @@ func (a *App) regexPage() {
 		a.toolPanes(t, func() {
 			mainTextInput(a.rePattern, tr("regex.pattern_placeholder"), tr("regex.pattern_aria"), a.scheduleRegex)
 
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ant.Checkbox(a.reIgnoreCase, tr("regex.flag_ignore_case"), ant.OnChange(a.scheduleRegex))
-				ant.Checkbox(a.reMultiline, tr("regex.flag_multiline"), ant.OnChange(a.scheduleRegex))
-				ant.Checkbox(a.reDotAll, tr("regex.flag_dotall"), ant.OnChange(a.scheduleRegex))
+			// 标志一行（小一号）：i / m / s / PCRE；PCRE 的说明只在勾选时显示。
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				ant.Checkbox(a.reIgnoreCase, tr("regex.flag_ignore_case"), ant.Size(ant.Small), ant.OnChange(a.scheduleRegex))
+				ant.Checkbox(a.reMultiline, tr("regex.flag_multiline"), ant.Size(ant.Small), ant.OnChange(a.scheduleRegex))
+				ant.Checkbox(a.reDotAll, tr("regex.flag_dotall"), ant.Size(ant.Small), ant.OnChange(a.scheduleRegex))
 				mgo.Dynamic(func() {
-					ant.Checkbox(a.rePCRE, tr("regex.pcre"), ant.OnChange(a.scheduleRegex))
+					ant.Checkbox(a.rePCRE, tr("regex.pcre"), ant.Size(ant.Small), ant.OnChange(a.scheduleRegex))
 				})
 			})
 			mgo.Dynamic(func() {
 				if a.rePCRE.Get() {
 					ant.Paragraph(tr("regex.pcre_on_hint"), ant.TextSecondary())
-				} else {
-					ant.Paragraph(tr("regex.pcre_off_hint"), ant.TextSecondary())
 				}
 			})
 
@@ -82,18 +81,19 @@ func (a *App) regexPage() {
 
 			a.inlineFieldRow(t, func() {
 				ant.TextInput(a.reRepl,
+					ant.Size(ant.Small),
 					ant.Placeholder(tr("regex.repl_placeholder")),
 					ant.AriaLabel(tr("regex.repl_aria")),
 					ant.OnChange(a.scheduleRegex))
 			}, func() {
-				ant.Button(tr("regex.find"), ant.Primary(), ant.OnClick(func() { a.runRegex("find") }))
-				ant.Button(tr("regex.replace"), ant.OnClick(func() { a.runRegex("replace") }))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+				ant.Button(tr("regex.find"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runRegex("find") }))
+				ant.Button(tr("regex.replace"), ant.Size(ant.Small), ant.OnClick(func() { a.runRegex("replace") }))
+				a.smallText(tr("common.fill_sample"), func() {
 					a.rePattern.Set(sampleRegexPattern)
 					a.reInput.Set(sampleRegexInput)
 					a.runRegex("find")
-				}))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearRegex))
+				})
+				a.smallText(tr("common.clear"), a.clearRegex)
 			})
 
 		}, func() {
@@ -101,12 +101,12 @@ func (a *App) regexPage() {
 			a.resultTabs("regex",
 				[]string{tr("regex.result_title"), tr("regex.code_title"), tr("regex.presets_title")},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
 						a.regexFeedback(t, tr)
 					})
 				},
 				func() {
-					mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
+					mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 							ant.Button(tr("regex.code_go"), ant.OnClick(func() { a.genRegexCode("go") }))
 							ant.Button(tr("regex.code_js"), ant.OnClick(func() { a.genRegexCode("js") }))
@@ -123,7 +123,7 @@ func (a *App) regexPage() {
 					})
 				},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
 						ant.Paragraph(tr("regex.presets_hint"), ant.TextSecondary())
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 							for _, p := range regexx.Presets {
