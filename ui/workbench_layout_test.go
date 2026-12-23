@@ -118,3 +118,66 @@ func TestEmptyResultStateSitsInRightPane(t *testing.T) {
 		t.Fatalf("empty hint should be vertically inside the aligned result panel range: input=%v hint=%v", in, hint)
 	}
 }
+
+// 结果区二级 tab 的语言按钮 / 对比示例按钮放进右栏头后，代码面板与对比 B 编辑器仍与左侧
+// 输入框同顶同高；此前这些按钮在内容区顶部，把右框顶边压得比左框低一截（2026-12-23 巡检）。
+func TestTabbedResultPanelsStayAlignedWithInput(t *testing.T) {
+	a := NewApp("ux-test")
+	a.lang.Set(i18n.ZhHans)
+	a.dark.Set(false)
+	a.suppressHis = true
+	tt := mgo.NewTester(a.View, 1186, 836)
+	defer tt.Close()
+	tr := func(key string, args ...any) string { return i18n.T(i18n.ZhHans, key, args...) }
+
+	// 正则：生成代码片段 tab（语言按钮在上方栏头，下面整块是代码面板）。
+	a.selected.Set("regex")
+	a.rePattern.Set(`(\w+)@(\w+)\.com`)
+	a.reInput.Set("a@example.com")
+	a.runRegex("find")
+	a.genRegexCode("go")
+	tt.Frame()
+	if err := tt.Click(tr("regex.code_title")); err != nil {
+		t.Fatalf("switch to regex code tab: %v", err)
+	}
+	tt.Frame()
+	in, ok := tt.Find(tr("regex.input_aria"))
+	if !ok {
+		t.Fatal("regex input not found")
+	}
+	code, ok := tt.Find(tr("common.result_region"))
+	if !ok {
+		t.Fatal("regex code viewer not found")
+	}
+	if math.Abs(float64(code.Y-in.Y)) > 1 || math.Abs(float64(code.H-in.H)) > 1 {
+		t.Fatalf("regex code viewer should align with the input editor: input=%v code=%v", in, code)
+	}
+	if _, ok := tt.Find(tr("regex.code_go")); !ok {
+		t.Fatal("regex language buttons should stay in the pane header on the code tab")
+	}
+
+	// JSON：对比 / Schema tab 的 B 输入框与左侧 A 输入框同顶同高。
+	a.selected.Set("json")
+	a.jsonIn.Set(`{"a":1}`)
+	a.runJSON("format")
+	tt.Frame()
+	if err := tt.Click(tr("json.compare_label")); err != nil {
+		t.Fatalf("switch to json compare tab: %v", err)
+	}
+	a.jsonInB.Set(`{"a":2}`)
+	tt.Frame()
+	aIn, ok := tt.Find(tr("json.aria"))
+	if !ok {
+		t.Fatal("json A editor not found")
+	}
+	bIn, ok := tt.Find(tr("json.b_aria"))
+	if !ok {
+		t.Fatal("json B editor not found")
+	}
+	if math.Abs(float64(bIn.Y-aIn.Y)) > 1 || math.Abs(float64(bIn.H-aIn.H)) > 1 {
+		t.Fatalf("json compare A/B editors should align: A=%v B=%v", aIn, bIn)
+	}
+	if _, ok := tt.Find(tr("json.schema_sample")); !ok {
+		t.Fatal("json compare sample actions should stay in the pane header")
+	}
+}

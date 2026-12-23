@@ -175,11 +175,15 @@ func (a *App) jwtPage() {
 							a.emptyHint(tr("jwt.empty_hint"))
 							return
 						}
-						mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(resultsAndStatus)
+						a.resultPanel(func() {
+							mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(resultsAndStatus)
+						})
 					})
 				},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(signBody)
+					a.resultPanel(func() {
+						mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(signBody)
+					})
 				},
 			)
 		})

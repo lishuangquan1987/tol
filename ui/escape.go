@@ -138,8 +138,10 @@ func (a *App) escapePage() {
 					})
 				},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-						a.escapeSmartCard(t, tr)
+					a.resultPanel(func() {
+						mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+							a.escapeSmartCard(t, tr)
+						})
 					})
 				},
 			)

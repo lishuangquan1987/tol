@@ -156,6 +156,21 @@ func (a *App) jsonPage() {
 					}
 				})
 			})
+			// 对比 / Schema tab 的示例按钮放在右栏头（与结果标题 / 动作同一行），下面只留 B
+			// 输入面板，B 框顶边才能和左侧 A 编辑器对齐。
+			mgo.Dynamic(func() {
+				if a.tabState("json").Get() != 1 {
+					return
+				}
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					a.linkButton(tr("json.schema_sample"), func() { a.jsonInB.Set(sampleSchema) })
+					a.linkButton(tr("common.fill_sample"), func() {
+						a.jsonIn.Set(sampleJSON)
+						a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
+						a.runJSON("struct_diff")
+					})
+				})
+			})
 		}, func() {
 			a.editorInput(a.jsonIn, tr("json.placeholder"), tr("json.aria"), a.scheduleJSON)
 		}, func() {
@@ -177,17 +192,7 @@ func (a *App) jsonPage() {
 					})
 				},
 				func() {
-					mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-							a.linkButton(tr("json.schema_sample"), func() { a.jsonInB.Set(sampleSchema) })
-							a.linkButton(tr("common.fill_sample"), func() {
-								a.jsonIn.Set(sampleJSON)
-								a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
-								a.runJSON("struct_diff")
-							})
-						})
-						a.editorInput(a.jsonInB, tr("json.b_placeholder"), tr("json.b_aria"), a.scheduleJSON)
-					})
+					a.editorInput(a.jsonInB, tr("json.b_placeholder"), tr("json.b_aria"), a.scheduleJSON)
 				},
 			)
 		})

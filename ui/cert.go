@@ -69,8 +69,10 @@ func (a *App) certPage() {
 				if ptr == nil || len(*ptr) == 0 {
 					return
 				}
-				mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-					mgo.Dynamic(func() { a.certResultCard(t, tr) })
+				a.resultPanel(func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+						mgo.Dynamic(func() { a.certResultCard(t, tr) })
+					})
 				})
 			})
 		})

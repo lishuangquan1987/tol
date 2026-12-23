@@ -194,8 +194,10 @@ func (a *App) textPage() {
 							a.emptyHint(tr("text.stats_empty"))
 							return
 						}
-						mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-							a.textStatsTiles(tr)
+						a.resultPanel(func() {
+							mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+								a.textStatsTiles(tr)
+							})
 						})
 					})
 				},

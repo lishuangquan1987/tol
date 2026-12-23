@@ -58,6 +58,8 @@
 
 - Round 29 空态与结果面板统一（`docs/04` §4.77；用户空态截图指出「结果」标题下是一块无框空白 + 居中空态，并问是否 mygo-antdesign 样式问题）：按 1184×801 复现，两个 `ant.Paragraph` 栏名位置一致（同为 `{256/718, 137, 450, 22}`），归因为自身 `emptyHint` 没有像 `editorFrame` / `codeViewer` 一样套面板，非 ant 缺陷（未提 issue）。`ui/workbench.go` 的 `emptyHint` 改为 Surface 背景 + 圆角 + 1px Border + 撑满高度的列容器居中放 `ant.Empty`，所有空态自动同形；桌面 `workbench` 主轴间距 Space(2)→Space(3)；新增 `TestEmptyResultStateSitsInRightPane`。重新渲染 convert 与 8 页空态通过；`go test ./...`、`go vet`、`mygo vet`、六端交叉编译通过。
 
+- Round 30 全站巡检类似空框问题（`docs/04` §4.78）：渲染 home / settings / 33 个工具页默认态 + 铺满页非默认 tab。非铺满页是单栏布局，无左右双框问题；同类问题在铺满页的自定义结果 tab：regex 结果 / 常用正则、jwt 解析 / 签发、cert 列表、escape 智能识别、text 统计没有描边面板；regex 代码生成按钮与 json 对比示例按钮放在内容区顶部，把右框顶边压到左框之下。修复：新增 `resultPanel`（Surface + 圆角 + 1px Border + Padding + 撑满高度）套住上述自定义结果；regex 语言按钮与 json 对比示例按钮移入右栏头；新增 `TestTabbedResultPanelsStayAlignedWithInput`。渲染复核填充态 + 空态 + 默认态；`go test ./...`、`go vet`、`mygo vet`、六端交叉编译通过（隔离 worktree 验证，未混入并行 OCR 未完成文件）。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

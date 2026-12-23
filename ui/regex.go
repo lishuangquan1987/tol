@@ -103,6 +103,18 @@ func (a *App) regexPage() {
 			a.paneTitle(tr("workbench.test_text"))
 		}, func() {
 			a.resultTabBar("regex", regexLabels)
+			// 生成代码 tab 的语言按钮放在右栏头（与结果标题 / 动作同一行），下面只留代码面板，
+			// 这样切换 tab 时右框顶边仍与左侧测试文本编辑器对齐。
+			mgo.Dynamic(func() {
+				if a.tabState("regex").Get() != 1 {
+					return
+				}
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Button(tr("regex.code_go"), ant.Size(ant.Small), ant.OnClick(func() { a.genRegexCode("go") }))
+					ant.Button(tr("regex.code_js"), ant.Size(ant.Small), ant.OnClick(func() { a.genRegexCode("js") }))
+					ant.Button(tr("regex.code_python"), ant.Size(ant.Small), ant.OnClick(func() { a.genRegexCode("python") }))
+				})
+			})
 		}, func() {
 			a.editorInput(a.reInput, tr("regex.input_placeholder"), tr("regex.input_aria"), a.scheduleRegex)
 		}, func() {
@@ -116,40 +128,37 @@ func (a *App) regexPage() {
 							}
 							return
 						}
+						a.resultPanel(func() {
+							mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+								a.regexFeedback(t, tr)
+							})
+						})
+					})
+				},
+				func() {
+					mgo.Dynamic(func() {
+						code := a.reCode.Get()
+						if strings.TrimSpace(code) == "" {
+							a.emptyHint(tr("regex.code_empty"))
+							return
+						}
+						a.codeViewer("regex_code", a.clip(code))
+					})
+				},
+				func() {
+					a.resultPanel(func() {
 						mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-							a.regexFeedback(t, tr)
-						})
-					})
-				},
-				func() {
-					mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-							ant.Button(tr("regex.code_go"), ant.OnClick(func() { a.genRegexCode("go") }))
-							ant.Button(tr("regex.code_js"), ant.OnClick(func() { a.genRegexCode("js") }))
-							ant.Button(tr("regex.code_python"), ant.OnClick(func() { a.genRegexCode("python") }))
-						})
-						mgo.Dynamic(func() {
-							code := a.reCode.Get()
-							if strings.TrimSpace(code) == "" {
-								a.emptyHint(tr("regex.code_empty"))
-								return
-							}
-							a.codeViewer("regex_code", a.clip(code))
-						})
-					})
-				},
-				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-						ant.Paragraph(tr("regex.presets_hint"), ant.TextSecondary())
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-							for _, p := range regexx.Presets {
-								p := p
-								ant.Button(tr("regex.preset."+p.Key), ant.OnClick(func() {
-									a.rePattern.Set(p.Pattern)
-									a.reInput.Set(p.Sample)
-									a.runRegex("find")
-								}))
-							}
+							ant.Paragraph(tr("regex.presets_hint"), ant.TextSecondary())
+							mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+								for _, p := range regexx.Presets {
+									p := p
+									ant.Button(tr("regex.preset."+p.Key), ant.OnClick(func() {
+										a.rePattern.Set(p.Pattern)
+										a.reInput.Set(p.Sample)
+										a.runRegex("find")
+									}))
+								}
+							})
 						})
 					})
 				},

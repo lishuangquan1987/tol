@@ -335,3 +335,17 @@ func (a *App) emptyHint(text string) {
 		ant.Empty(ant.EmptyDescription(text))
 	})
 }
+
+// resultPanel 给「自定义内容」的结果区（文本统计小卡、智能识别候选、正则反馈 / 预设、
+// JWT 解析 / 签发、证书列表）套上与输入编辑器同形的描边面板：Surface 背景、圆角、
+// 1px Border、内边距，撑满右栏剩余高度并与左输入框同顶同底。只读视图 codeViewer /
+// editorFrame 与空状态 emptyHint 自己已经带同样面板，不再套这一层。
+func (a *App) resultPanel(children func()) {
+	t := mgoUntrackTheme()
+	ui.Column().Style(
+		s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0),
+		s.Padding(t.Space(3)), s.Gap(t.Space(2)),
+		s.Radius(t.Radius), s.Background(t.Surface),
+		s.BorderWidth(1), s.BorderColor(t.Border),
+	).Children(children)
+}

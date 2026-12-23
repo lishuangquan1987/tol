@@ -2038,3 +2038,14 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **复现与归因**：按 1184×801 渲染同一空态并用几何数据核对：`workbench.input`「输入内容」与 `common.result`「结果」两个 `ant.Paragraph` 的位置 / 高度完全一致（同为 `{256/718, 137, 450, 22}`，修复前为 133，`ant.Paragraph` 未错位）；左输入编辑器 `{257, 172, 448, 612}`；唯一的不对称来自**我们的** `emptyHint` —— 它直接在三栏背景上居中画 `ant.Empty`，没有像 `editorFrame` / `codeViewer` 那样套 Surface 背景 + 圆角 + 细边框 + 撑满高度的面板，所以空结果时右栏缺少一个与左输入框同形的「框」，看起来像悬空的标题 + 空白。`ant.Empty`、`ant.Paragraph`、`ant.Segmented` 等控件本身样式没有发现缺陷，**不需要向 mygo-antdesign 提 issue**（未提）。
 - **修复**：`ui/workbench.go` 的 `emptyHint` 改为画在带 `Surface` 背景、圆角、1px `Border`、`Grow/Shrink/MinHeight(0)` 撑满剩余高度的列容器里（`Align(Center)` + `Justify(Center)` 居中 `ant.Empty`），与输入编辑器 / 只读结果视图同形同高同顶边；所有使用 `emptyHint` 的空态（json / escape / convert / text / regex / jwt / cert / compose 及 diff 的空结果、正则代码空态、文本统计空态）自动获得同形面板。桌面 `workbench` 主轴间距由 `Space(2)` 调到 `Space(3)`，让栏名 / 结果标题与框顶之间多 4 DIP 呼吸空间；手机端保持紧凑间距。
 - **验证**：重新渲染 1184×801 的 convert 空态与 8 个铺满页空态：左右两块同形面板顶底对齐，「结果」标题不再悬空；填充态（escape / json 等）间距更松但几何不变。新增 `ui/workbench_layout_test.go` 的 `TestEmptyResultStateSitsInRightPane`（convert 空态提示位于右半栏且在输入框纵向范围内居中）。`gofmt -l .` 为空，`go vet ./...`、`mygo vet .`、`go test ./... -count=1`、六端交叉编译通过。临时渲染探针已删除。
+
+### 4.78 全站巡检「类似问题」：其余 tab 的自定义结果面板与内嵌工具栏（2026-12-23）
+
+- **巡检范围**：按用户追问「其他页面是否也有类似问题？」，用临时渲染探针（已删除）在 1184×801 下渲染了 `home`、`settings` 与全部 33 个注册工具页的默认状态，再渲染 8 个铺满页的**非默认 tab / 非空结果**：regex 结果 / 生成代码 / 常用正则，jwt 解析 / 签发，cert 有结果，escape 智能识别，text 文本统计，json 对比（B 已填），diff 有结果。另用 `go test ./...` 全量回归。
+- **非铺满页（hash / md5crack / snowflake / cron / datecalc / urlparams / cidr / base / naming / net / time / qr / barcode / image / recipe / crypto / unit / color / id / password / mock / vault / github / shot 等）**：都是单栏纵向页面，没有「左侧输入框 + 右侧结果框」的一对面板，因此不存在右框无边框 / 高度不齐这一类问题；输入前下方留白是既有单栏布局（本次未改其结构）。
+- **同类问题（已修）**：铺满页里用自定义内容渲染右栏的 tab 没有套 `editorFrame` 式的描边面板，和左输入框不对应；其中 3 个 tab 还把操作按钮放在内容区顶部，把右侧框的顶边压到左框下面：
+  - 新 helper `a.resultPanel(children)`（`ui/workbench.go`）：与 `emptyHint` 同形的 Surface 背景 + 圆角 + 1px Border + `Padding(Space(3))` + `Grow/Shrink/MinHeight(0)` 右栏面板。已套到：regex 结果（反馈列表）与常用正则（预设按钮）、jwt 解析结果与签发 tab、cert 证书列表、escape 智能识别候选、text 文本统计小卡。`codeViewer` / `editorInput` / `emptyHint` 自带面板，不再重复套。
+  - regex「生成代码片段」tab 的 Go / JavaScript / Python 按钮从内容区移到右栏头（tab 下方、与结果标题同一行），tab 内容只留代码面板，代码视图顶边与左编辑框对齐。
+  - json「对比 / JSON Schema」tab 的「填入 Schema 示例」「填入示例」移到右栏头，tab 内容只留 B 编辑器，B 框与左侧 A 编辑器同顶同高。
+  - 空态、填充态、切换 tab 后右栏都保持同一块描边面板，与左输入框顶底对齐。
+- **验证**：重新渲染上述 10 个填充态与全部默认页核对；新增 `TestTabbedResultPanelsStayAlignedWithInput`（regex 代码 tab 的 code viewer 与测试文本编辑器同顶同高、语言按钮在栏头；json 对比 tab 的 A/B 编辑器同顶同高、示例动作在栏头）。`go test ./... -count=1` 全绿、`go vet ./...`、`mygo vet .`、六端交叉编译通过（在隔离 worktree 中验证，避免与并行 OCR 开发中的未完成代码互相干扰；本次只提交本任务文件）。
