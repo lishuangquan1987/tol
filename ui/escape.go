@@ -49,13 +49,12 @@ func (a *App) escapePage() {
 	col.Children(func() {
 		a.fillHeader(t, tr("escape.title"), tr("escape.desc"))
 
-		// 左（上）：输入 + 模式行；右（下）：结果。各占一半，框内滚动。
-		a.toolPanes(t, func() {
-			a.editorInput(a.escIn, tr("escape.placeholder"), tr("escape.aria"), a.scheduleEscape)
-
-			// 工具条两行，把高度留给编辑器：第一行「分段（3 个常用操作 + 更多）… 示例 清空 运行」，
-			// 第二行是 URL / Base64 口径与「图片 → Data URI」。GBK 用法只在选了 GBK 操作时
-			// 显示在结果标题旁，不常驻占一行。控件小一号。
+		tabLabels := []string{tr("escape.result"), tr("escape.smart_title")}
+		// 统一骨架：模式 / 示例 / 清空 / 运行 / URL 与 Base64 口径 / 文件型操作 / 提示都在
+		// 上方整行工具区；下方左输入框、右结果区顶底对齐。GBK 用法只在选了 GBK 操作时显示
+		// 在右栏标题旁，不常驻占一行。控件小一号。
+		a.workbench(t, func() {
+			// 工具条第一行「分段（3 个常用操作 + 更多）… 示例 清空 运行」，第二行口径与图片。
 			modePicker := func() {
 				if a.isMobile() {
 					ant.SelectOf(a.escOpAll, escapeSelectItems(tr, escapeTextOps), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escOpAll.Peek()) })).
@@ -90,38 +89,51 @@ func (a *App) escapePage() {
 				mgo.Box().Style(s.Grow(1))
 				a.smallText(tr("escape.image_uri"), a.pickImageDataURI)
 			})
-		}, func() {
 			a.errorAlert(a.escErr)
 			mgo.Dynamic(func() {
 				if a.escAutoPaused.Get() {
 					ant.Alert(tr("escape.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("escape.live_paused_desc", escapeAutoMaxBytes/1024)))
 				}
 			})
-			// 结果与「智能识别」候选两个 tab：结果是当前操作的输出（撑满的只读带行号视图）。
-			a.resultTabs("escape",
-				[]string{tr("escape.result"), tr("escape.smart_title")},
+		}, func() {
+			a.paneTitle(tr("workbench.input"))
+		}, func() {
+			a.resultTabBar("escape", tabLabels)
+			// 结果 tab 有输出时，右栏头显示点明当前操作的标题与复制（图片 Data URI 等文件型
+			// 结果没有对应操作，只显示「结果」）；GBK 操作的用法提示只在选中它时出现。
+			mgo.Dynamic(func() {
+				if a.tabState("escape").Get() != 0 {
+					return
+				}
+				_ = a.escRev.Get()
+				out := a.escOut.Get()
+				if strings.TrimSpace(out) == "" {
+					return
+				}
+				title := tr("escape.result")
+				if op := a.lastEscOp; slices.Contains(escapeTextOps, op) {
+					title = tr("common.result_op", tr(escapeOpLabelKey(op)))
+				}
+				note := ""
+				if op := a.lastEscOp; op == "gbk2utf8" || op == "utf82gbk" {
+					note = tr("escape.gbk_hint")
+				}
+				a.resultHeader(title, note, func() {
+					a.linkButton(tr("common.copy_result"), func() { a.copyText(a.escOut.Peek()) })
+				})
+			})
+		}, func() {
+			a.editorInput(a.escIn, tr("escape.placeholder"), tr("escape.aria"), a.scheduleEscape)
+		}, func() {
+			a.resultTabBody("escape", tabLabels,
 				func() {
 					mgo.Dynamic(func() {
-						// 结果卡标题点明当前操作；图片 Data URI 等文件型结果没有对应操作，只显示「结果」。
-						_ = a.escRev.Get()
-						title := tr("escape.result")
-						if op := a.lastEscOp; slices.Contains(escapeTextOps, op) {
-							title = tr("common.result_op", tr(escapeOpLabelKey(op)))
-						}
-						if strings.TrimSpace(a.escOut.Peek()) == "" {
+						if strings.TrimSpace(a.escOut.Get()) == "" {
 							if a.escErr.Get() == "" && !a.escAutoPaused.Get() {
 								a.emptyHint(tr("escape.empty_hint"))
 							}
 							return
 						}
-						// GBK 操作的用法只在选中它时显示在标题旁。
-						note := ""
-						if op := a.lastEscOp; op == "gbk2utf8" || op == "utf82gbk" {
-							note = tr("escape.gbk_hint")
-						}
-						a.resultHeader(title, note, func() {
-							a.linkButton(tr("common.copy_result"), func() { a.copyText(a.escOut.Peek()) })
-						})
 						a.codeViewer("escape_out", a.clip(a.escOut.Get()))
 					})
 				},

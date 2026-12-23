@@ -54,6 +54,8 @@
 
 - Round 27 Windows 开机启动排查（`docs/04` §4.75）：偏好 `autostart.enabled=true` 但 HKCU `Run\TOL` 缺失。实测 `platform.SetAutostart(true)` 写入有效；删值后重新启动 `TOL.exe`，启动同步 1 秒内写回正确命令。真凶：UI 测试隔离缺陷——`TestResetAllSettingsDisablesAutostartAndHonorsFailure` 把共享临时偏好留成 `true`，随后 `TestSettingsHotkeyStatusResetAndMD5Persistence` 的 `resetAllSettings` 未桩 `setAutostart`，真实删除用户 `Run\TOL`；对照实验可复现，修复后全量 `go test ./...` 不再删。修复：新增 `ui/autostart_test_isolation_test.go`（`init` 内存桩 `setAutostart`/`autostartRegistered`），相关用例显式桩并恢复、偏好复位 `false`。加固：`SetAutostart(true)` 写后读回校验（`err.platform.autostart_unverified`，`catalog_v51.go`）；`ensureAutostartRegistered` 在窗口 `OnFocus` / 进入设置页时对「开关开但登记缺失」自愈；新增 `TestEnsureAutostartRegisteredSelfHealsMissingEntry`；清理 `AGENTS.md` 误留的 `*** End Patch` 行。
 
+- Round 28 铺满页布局统一（`docs/04` §4.76；用户截图指出工具栏压在输入框下方、左右两框高低不齐）：新增 `ui/workbench.go` 的 `workbench(tools, leftHead, rightHead, left, right)` 骨架并接入 json / escape / convert / text / regex / jwt / cert / compose 8 页——工具区（模式 / 选项 / 次要输入 / 示例清空运行 / 暂停与错误提示）整行上移到标题下；中间同一 Row 放左右栏头（左栏名 + 右栏 tab 与结果标题 / 动作），底部同一 Row 两个等宽列、两框同顶同底各在框内滚动；手机端工具在上、输入 / 结果上下各半。`resultTabs` 拆成 `resultTabBar` + `resultTabBody`（保留 `resultTabs` 包装给 diff），删 `toolPanes`、`convertResultCard`、`composeResultCard`，`certResultCard` 去掉内嵌标题 / 底部按钮并移入右栏头；新增文案 `workbench.input`（输入内容 / Input text）、`workbench.test_text`（测试内容 / Text under test，避开 aria 重名）与 `catalog_v51.go`；英文 `regex.presets_title` 缩短为 `Regex presets` 修复截断；新增 `ui/workbench_layout_test.go` 的 `TestWorkbenchToolbarAboveAndPanesAligned`（8 页控件在主输入上方；5 页结果框与输入框同顶同高且在右半）。渲染核对 1186×836 / 1600×900 / 390×844、中英、亮暗；`go test ./...`、`go vet`、`mygo vet`、六端交叉编译通过。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

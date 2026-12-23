@@ -26,10 +26,9 @@ func (a *App) convertPage() {
 	col.Children(func() {
 		a.fillHeader(t, tr("convert.title"), tr("convert.desc"))
 
-		// 左（上）：输入 + 方向行；右（下）：结果。各占一半，框内滚动。
-		a.toolPanes(t, func() {
-			a.editorInput(a.convIn, tr("convert.placeholder"), tr("convert.aria"), a.scheduleConvert)
-
+		// 统一骨架：方向选择 / 示例 / 清空 / 运行 / 暂停与错误提示在上方整行工具区；
+		// 下方左输入框、右结果框顶底对齐。SQL 方言说明只在导出 SQL 时显示在右栏标题旁。
+		a.workbench(t, func() {
 			// 方向行：3 个常用方向分段 + 「更多」下拉（其余 11 个方向），「运行」靠右；
 			// 当前段即当前方向，与输入后自动转换的方向一致。手机端四段放不下，用全量下拉。
 			modePicker := func() {
@@ -47,7 +46,6 @@ func (a *App) convertPage() {
 					ant.SelectOf(a.convMore, convertSelectItems(tr, convertMoreOps), ant.Size(ant.Small), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runConvert(a.convMore.Peek()) }))
 				})
 			}
-			// 一行工具条：方向 … 示例 清空 运行；SQL 方言说明只在导出 SQL 时显示在结果标题旁。
 			a.fillToolbar(modePicker, func() {
 				a.smallText(tr("common.fill_sample"), func() {
 					a.convAutoGen++
@@ -57,14 +55,51 @@ func (a *App) convertPage() {
 				a.smallText(tr("common.clear"), a.clearConvert)
 				ant.Button(tr("common.run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runConvert(a.convCurrentOp()) }))
 			})
-		}, func() {
 			mgo.Dynamic(func() {
 				if a.convAutoPaused.Get() {
 					ant.Alert(tr("convert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("convert.live_paused_desc", convertAutoMaxBytes/1024)))
 				}
 			})
 			a.errorAlert(a.convErr)
-			a.convertResultCard(t, tr)
+		}, func() {
+			a.paneTitle(tr("workbench.input"))
+		}, func() {
+			// 右栏头：结果为空时只显示「结果」栏名；有结果后换成「结果 · <方向>」与复制 /
+			// 用作输入，与左栏「输入」同处一行，下面两个框的顶边对齐。
+			mgo.Dynamic(func() {
+				out := a.convOut.Get()
+				_ = a.convMode.Get()
+				_ = a.convMore.Get()
+				if strings.TrimSpace(out) == "" {
+					ant.Paragraph(tr("common.result"), ant.TextStrong())
+					return
+				}
+				title := tr("convert.result_title")
+				note := ""
+				if a.lastConvOp != "" {
+					title = tr("common.result_op", tr(convertOpLabelKey(a.lastConvOp)))
+					if a.lastConvOp == "to_sql" {
+						note = tr("convert.sql_dialect_hint")
+					}
+				}
+				a.resultHeader(title, note, func() {
+					a.linkButton(tr("common.copy_result"), func() { a.copyText(a.convOut.Peek()) })
+					ant.Button(tr("convert.apply_input"), ant.ButtonText(), ant.OnClick(a.applyConvertResult))
+				})
+			})
+		}, func() {
+			a.editorInput(a.convIn, tr("convert.placeholder"), tr("convert.aria"), a.scheduleConvert)
+		}, func() {
+			mgo.Dynamic(func() {
+				out := a.convOut.Get()
+				if strings.TrimSpace(out) == "" {
+					if strings.TrimSpace(a.convIn.Get()) == "" && a.convErr.Get() == "" {
+						a.emptyHint(tr("convert.empty_hint"))
+					}
+					return
+				}
+				a.codeViewer("convert_out", a.clip(out))
+			})
 		})
 	})
 }
@@ -289,31 +324,4 @@ func (a *App) openWithConvert(text string) {
 		a.runConvertNow("to_yaml")
 		a.suppressHis = oldSuppress
 	}
-}
-
-// convertResultCard 是结果区：标题点明当前方向，「复制结果」「用作输入」，下方是撑满的
-// 只读带行号视图。
-func (a *App) convertResultCard(t *mgo.Theme, tr func(string, ...any) string) {
-	mgo.Dynamic(func() {
-		_ = a.convMode.Get()
-		_ = a.convMore.Get()
-		if strings.TrimSpace(a.convOut.Get()) == "" {
-			if strings.TrimSpace(a.convIn.Get()) == "" && a.convErr.Get() == "" {
-				a.emptyHint(tr("convert.empty_hint"))
-			}
-			return
-		}
-		// 结果标题点明当前方向，与分段选择器互相印证。
-		title := tr("convert.result_title")
-		note := ""
-		if a.lastConvOp != "" {
-			title = tr("common.result_op", tr(convertOpLabelKey(a.lastConvOp)))
-			if a.lastConvOp == "to_sql" {
-				note = tr("convert.sql_dialect_hint")
-			}
-		}
-		a.fillResultCard("convert_out", title, note, a.convOut, func() {
-			ant.Button(tr("convert.apply_input"), ant.ButtonText(), ant.OnClick(a.applyConvertResult))
-		})
-	})
 }

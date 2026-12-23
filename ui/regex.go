@@ -57,9 +57,14 @@ func (a *App) regexPage() {
 	col.Children(func() {
 		a.fillHeader(t, tr("regex.title"), tr("regex.desc"))
 
-		// 左（上）：模式 / 标志 / 测试文本 / 替换；右（下）：匹配结果、代码生成、常用预设三个 tab。
-		// 各占一半，框内滚动。
-		a.toolPanes(t, func() {
+		regexLabels := []string{tr("regex.result_title"), tr("regex.code_title"), tr("regex.presets_title")}
+		if a.isMobile() {
+			// 手机窄屏：短标签，三个 tab 才不会被截断。
+			regexLabels = []string{tr("regex.result_title"), tr("regex.code_short"), tr("regex.presets_short")}
+		}
+		// 统一骨架：模式 / 标志 / 替换与操作 / 错误提示都在上方整行工具区；下方左测试文本、
+		// 右结果三个 tab 顶底对齐，各自在框内滚动。
+		a.workbench(t, func() {
 			mainTextInput(a.rePattern, tr("regex.pattern_placeholder"), tr("regex.pattern_aria"), a.scheduleRegex)
 
 			// 标志一行（小一号）：i / m / s / PCRE；PCRE 的说明只在勾选时显示。
@@ -77,8 +82,6 @@ func (a *App) regexPage() {
 				}
 			})
 
-			a.editorInput(a.reInput, tr("regex.input_placeholder"), tr("regex.input_aria"), a.scheduleRegex)
-
 			a.inlineFieldRow(t, func() {
 				ant.TextInput(a.reRepl,
 					ant.Size(ant.Small),
@@ -95,16 +98,15 @@ func (a *App) regexPage() {
 				})
 				a.smallText(tr("common.clear"), a.clearRegex)
 			})
-
-		}, func() {
 			a.errorAlert(a.reErr)
-			regexLabels := []string{tr("regex.result_title"), tr("regex.code_title"), tr("regex.presets_title")}
-			if a.isMobile() {
-				// 手机窄屏：短标签，三个 tab 才不会被截断。
-				regexLabels = []string{tr("regex.result_title"), tr("regex.code_short"), tr("regex.presets_short")}
-			}
-			a.resultTabs("regex",
-				regexLabels,
+		}, func() {
+			a.paneTitle(tr("workbench.test_text"))
+		}, func() {
+			a.resultTabBar("regex", regexLabels)
+		}, func() {
+			a.editorInput(a.reInput, tr("regex.input_placeholder"), tr("regex.input_aria"), a.scheduleRegex)
+		}, func() {
+			a.resultTabBody("regex", regexLabels,
 				func() {
 					mgo.Dynamic(func() {
 						st := a.reView.Get()

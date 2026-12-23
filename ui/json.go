@@ -63,13 +63,18 @@ func (a *App) jsonPage() {
 	col.Children(func() {
 		a.fillHeader(t, tr("json.title"), tr("json.desc"))
 
-		// 左（上）：输入 + 选项；右（下）：结果。各占一半，框内滚动。
-		a.toolPanes(t, func() {
-			a.editorInput(a.jsonIn, tr("json.placeholder"), tr("json.aria"), a.scheduleJSON)
+		// 结果区两个 tab：「结果」是当前操作的输出；「对比 / Schema」是 B 面板输入，
+		// 对应操作在左侧「更多」下拉里（次级），这里只放输入与示例，避免同一操作出现两个入口。
+		compareLabel := tr("json.compare_label")
+		if a.isMobile() {
+			compareLabel = tr("json.compare_short") // 手机窄屏：短标签，避免 tab 条溢出
+		}
+		tabLabels := []string{tr("common.result"), compareLabel}
 
-			// 工具条只有两行，把高度留给编辑器：第一行「分段（3 个常用操作 + 更多）… 示例 清空 运行」，
-			// 第二行是格式选项 + jq；控件小一号。自动执行已覆盖日常刷新，「运行」是 > 256 KiB
-			// 暂停后唯一的显式执行入口，也是页面唯一的主按钮。
+		// 统一骨架：操作 / 选项 / jq / 提示全部在上方整行工具区；下方左输入框、右结果区
+		// 顶底对齐。自动执行已覆盖日常刷新，「运行」是 > 256 KiB 暂停后唯一的显式执行入口，
+		// 也是页面唯一的主按钮。
+		a.workbench(t, func() {
 			a.fillToolbar(func() {
 				if a.isMobile() && a.jsonOpAll != nil {
 					// 手机：一个全量下拉列出所有操作（与转义 / 转换 / 文本页一致），选中即执行；
@@ -117,7 +122,6 @@ func (a *App) jsonPage() {
 			}, func() {
 				ant.Button(tr("json.jq_run"), ant.Size(ant.Small), ant.OnClick(func() { a.runJSON("jq") }))
 			})
-		}, func() {
 			mgo.Dynamic(func() {
 				if a.jsonAutoPaused.Get() {
 					ant.Alert(tr("json.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("json.live_paused_desc", jsonAutoMaxBytes/1024)))
@@ -125,15 +129,37 @@ func (a *App) jsonPage() {
 			})
 			a.errorAlert(a.jsonErr)
 			a.jsonErrorContext(tr)
-
-			// 结果区两个 tab：「结果」是当前操作的输出；「对比 / Schema」是 B 面板输入，
-			// 对应操作在左侧「更多」下拉里（次级），这里只放输入与示例，避免同一操作出现两个入口。
-			compareLabel := tr("json.compare_label")
-			if a.isMobile() {
-				compareLabel = tr("json.compare_short") // 手机窄屏：短标签，避免 tab 条溢出
-			}
-			a.resultTabs("json",
-				[]string{tr("common.result"), compareLabel},
+		}, func() {
+			a.paneTitle(tr("workbench.input"))
+		}, func() {
+			a.resultTabBar("json", tabLabels)
+			// 结果 tab 有输出时，右栏头显示「结果 · <操作>」（流式操作附一句说明）与动作。
+			mgo.Dynamic(func() {
+				if a.tabState("json").Get() != 0 {
+					return
+				}
+				_ = a.jsonMode.Get()
+				_ = a.jsonMore.Get()
+				out := a.jsonOut.Get()
+				if strings.TrimSpace(out) == "" {
+					return
+				}
+				note := ""
+				switch a.lastJSONOp {
+				case "stream_format", "stream_minify", "ndjson":
+					note = tr("json.stream_note")
+				}
+				a.resultHeader(tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp))), note, func() {
+					a.linkButton(tr("common.copy_result"), func() { a.copyText(a.jsonOut.Peek()) })
+					if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
+						a.linkButton(tr("json.use_result"), a.applyJSONResult)
+					}
+				})
+			})
+		}, func() {
+			a.editorInput(a.jsonIn, tr("json.placeholder"), tr("json.aria"), a.scheduleJSON)
+		}, func() {
+			a.resultTabBody("json", tabLabels,
 				func() {
 					mgo.Dynamic(func() {
 						out := a.jsonOut.Get()
@@ -147,18 +173,6 @@ func (a *App) jsonPage() {
 							}
 							return
 						}
-						// 标题行：左侧「结果 · <操作>」（流式操作附一句说明），右侧动作。
-						note := ""
-						switch a.lastJSONOp {
-						case "stream_format", "stream_minify", "ndjson":
-							note = tr("json.stream_note")
-						}
-						a.resultHeader(tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp))), note, func() {
-							a.linkButton(tr("common.copy_result"), func() { a.copyText(a.jsonOut.Peek()) })
-							if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
-								a.linkButton(tr("json.use_result"), a.applyJSONResult)
-							}
-						})
 						a.codeViewer("json_out", a.clip(out))
 					})
 				},

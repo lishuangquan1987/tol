@@ -85,10 +85,10 @@ func (a *App) textPage() {
 	col.Children(func() {
 		a.fillHeader(t, tr("text.title"), tr("text.desc"))
 
-		// 左（上）：输入 + 操作行 + 查找替换；右（下）：结果与统计两个 tab。各占一半，框内滚动。
-		a.toolPanes(t, func() {
-			a.editorInput(a.textIn, tr("text.placeholder"), tr("text.aria"), a.scheduleText)
-
+		tabLabels := []string{tr("common.result"), tr("text.stats_title")}
+		// 统一骨架：操作行、查找替换（整行宽度，不再挤在左栏）与提示都在上方整行工具区；
+		// 下方左输入框、右结果 / 统计两个 tab 顶底对齐，各在框内滚动。
+		a.workbench(t, func() {
 			modePicker := func() {
 				if a.isMobile() {
 					ant.SelectOf(a.textOpAll, textSelectItems(tr, textAllOps), ant.AriaLabel(tr("text.mode_aria")), ant.OnChange(func() { a.applyText(a.textOpAll.Peek()) })).
@@ -135,15 +135,45 @@ func (a *App) textPage() {
 					})
 				})
 			})
-		}, func() {
 			mgo.Dynamic(func() {
 				if a.textAutoPaused.Get() {
 					ant.Alert(tr("text.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("text.live_paused_desc", textAutoMaxBytes/1024)))
 				}
 			})
+		}, func() {
+			a.paneTitle(tr("workbench.input"))
+		}, func() {
+			a.resultTabBar("text", tabLabels)
+			// 结果 tab 有输出时，右栏头显示点明当前操作的标题与动作（标题与分段选择器互相
+			// 印证，查找替换单独命名）。
+			mgo.Dynamic(func() {
+				if a.tabState("text").Get() != 0 {
+					return
+				}
+				out := a.textOut.Get()
+				_ = a.textMode.Get()
+				_ = a.textMore.Get()
+				if strings.TrimSpace(out) == "" {
+					return
+				}
+				title := tr("text.result_title")
+				switch op := a.textOp.Get(); op {
+				case "replace":
+					title = tr("common.result_op", tr("text.replace_title"))
+				case "":
+				default:
+					title = tr("common.result_op", tr(textOpLabelKey(op)))
+				}
+				a.resultHeader(title, "", func() {
+					a.linkButton(tr("common.copy_result"), func() { a.copyText(a.textOut.Peek()) })
+					a.linkButton(tr("text.apply_input"), a.applyTextResult)
+				})
+			})
+		}, func() {
+			a.editorInput(a.textIn, tr("text.placeholder"), tr("text.aria"), a.scheduleText)
+		}, func() {
 			// 结果与统计两个 tab：结果是当前操作的输出（只读带行号视图），统计是实时文本统计小卡。
-			a.resultTabs("text",
-				[]string{tr("common.result"), tr("text.stats_title")},
+			a.resultTabBody("text", tabLabels,
 				func() {
 					mgo.Dynamic(func() {
 						out := a.textOut.Get()
@@ -155,19 +185,6 @@ func (a *App) textPage() {
 							}
 							return
 						}
-						// 结果标题点明当前操作，与分段选择器互相印证（查找替换单独命名）。
-						title := tr("text.result_title")
-						switch op := a.textOp.Get(); op {
-						case "replace":
-							title = tr("common.result_op", tr("text.replace_title"))
-						case "":
-						default:
-							title = tr("common.result_op", tr(textOpLabelKey(op)))
-						}
-						a.resultHeader(title, "", func() {
-							a.linkButton(tr("common.copy_result"), func() { a.copyText(a.textOut.Peek()) })
-							a.linkButton(tr("text.apply_input"), a.applyTextResult)
-						})
 						a.codeViewer("text_out", a.clip(out))
 					})
 				},

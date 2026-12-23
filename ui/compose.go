@@ -4,7 +4,6 @@ import (
 	"strings"
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
@@ -25,11 +24,10 @@ func (a *App) composePage() {
 	col.Children(func() {
 		a.fillHeader(t, tr("compose.title"), tr("compose.desc"))
 
-		// 左（上）：输入 + 方向按钮；右（下）：结果（只读带行号视图，撑满）。各占一半。
-		a.toolPanes(t, func() {
-			a.editorInput(a.compIn, tr("compose.placeholder"), tr("compose.input_aria"), a.scheduleCompose)
-
-			// 一行工具条：方向按钮（当前生效方向主色高亮）… 示例 清空；无方向时 Compose → docker run 为默认主按钮。
+		// 统一骨架：方向 / 示例 / 清空 / 暂停与错误提示在上方整行工具区；下方左输入框、
+		// 右结果框顶底对齐，结果标题与复制 / 用作输入进入右栏头。
+		a.workbench(t, func() {
+			// 方向按钮（当前生效方向主色高亮）；无方向时 Compose → docker run 为默认主按钮。
 			direction := func() {
 				mgo.Dynamic(func() {
 					active := a.compDir.Get()
@@ -54,43 +52,48 @@ func (a *App) composePage() {
 				})
 				a.smallText(tr("common.clear"), a.clearCompose)
 			})
-		}, func() {
 			mgo.Dynamic(func() {
 				if a.compAutoPaused.Get() {
 					ant.Alert(tr("compose.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("compose.live_paused_desc", composeAutoMaxBytes/1024)))
 				}
 			})
-
 			a.errorAlert(a.compErr)
-			a.composeResultCard(t, tr)
+		}, func() {
+			a.paneTitle(tr("workbench.input"))
+		}, func() {
+			mgo.Dynamic(func() {
+				out := a.compOut.Get()
+				_ = a.compDir.Get()
+				if strings.TrimSpace(out) == "" {
+					ant.Paragraph(tr("common.result"), ant.TextStrong())
+					return
+				}
+				titleKey := "compose.result_title"
+				switch a.compDir.Get() {
+				case "to_run":
+					titleKey = "compose.result_run_title"
+				case "from_run":
+					titleKey = "compose.result_compose_title"
+				}
+				a.resultHeader(tr(titleKey), "", func() {
+					ant.Button(tr("compose.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.compOut.Peek()) }))
+					ant.Button(tr("compose.apply_input"), ant.ButtonText(), ant.OnClick(a.applyComposeResult))
+				})
+			})
+		}, func() {
+			a.editorInput(a.compIn, tr("compose.placeholder"), tr("compose.input_aria"), a.scheduleCompose)
+		}, func() {
+			mgo.Dynamic(func() {
+				out := a.compOut.Get()
+				if strings.TrimSpace(out) == "" {
+					if strings.TrimSpace(a.compIn.Get()) == "" && a.compErr.Get() == "" {
+						a.emptyHint(tr("compose.empty_hint"))
+					}
+					return
+				}
+				a.codeViewer("compose_out", a.clip(out))
+			})
 		})
-	})
-}
-
-// composeResultCard：标题标明当前结果形态（docker run 命令 / Compose 文件），
-// 结果位于方向按钮上方，提供复制结果与「用作输入」。
-func (a *App) composeResultCard(t *mgo.Theme, tr func(string, ...any) string) {
-	mgo.Dynamic(func() {
-		out := a.compOut.Get()
-		if strings.TrimSpace(out) == "" {
-			if strings.TrimSpace(a.compIn.Get()) == "" && a.compErr.Get() == "" {
-				a.emptyHint(tr("compose.empty_hint"))
-			}
-			return
-		}
-		titleKey := "compose.result_title"
-		switch a.compDir.Get() {
-		case "to_run":
-			titleKey = "compose.result_run_title"
-		case "from_run":
-			titleKey = "compose.result_compose_title"
-		}
-		ant.Paragraph(tr(titleKey), ant.TextStrong())
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("compose.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.compOut.Peek()) }))
-			ant.Button(tr("compose.apply_input"), ant.ButtonText(), ant.OnClick(a.applyComposeResult))
-		})
-		a.codeViewer("compose_out", a.clip(out))
 	})
 }
 

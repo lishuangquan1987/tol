@@ -2009,3 +2009,25 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
   - `settings_ux_test.go`、`audit_desktop_regressions_test.go` 的相关用例显式桩掉 `setAutostart` 并 defer 恢复；`TestResetAllSettingsDisablesAutostartAndHonorsFailure` 与新增自愈用例结束时把共享临时偏好复位为 `"false"`。
   - 顺带加固：`internal/platform/autostart_windows.go` 的 `SetAutostart(true)` 写入后立即 `GetStringValue` 读回校验，不一致或读不到时报 `err.platform.autostart_unverified`（`internal/i18n/catalog_v51.go`）；`ui/settings_desktop.go` 新增 `ensureAutostartRegistered()`，开关为开但登记缺失时在窗口 `OnFocus` 与进入设置页时自动补写（`autostartRegistered` 可注入）；Web 端 `settings_js.go` 补空实现；`ui/autostart_settings_test.go` 新增 `TestEnsureAutostartRegisteredSelfHealsMissingEntry`。
 - **验证**：修复前对照实验 Run 值消失；修复后同样的两条用例以及全量 `go test ./... -count=1` 跑完，真实 `Run\TOL` 值仍在（指向 `E:\Project2026\tol\dist\desktop\windows-amd64\TOL.exe`）。`go vet ./...`、`mygo vet .`、六端交叉编译通过。已为用户写回真实 Run 值、偏好保持 `true`、`StartupApproved` 无禁用项；请用户在下次登录 / 重启时实机确认 TOL 自动打开。用户当前运行的 exe 是本次加固前构建的，重新构建后才有运行时自愈；不过启动同步写回在任何版本上都有效，且此后测试不会再删它。
+
+### 4.76 铺满页统一骨架：工具区上移、输入框与结果框顶底对齐（2026-12-23）
+
+- **实机反馈**：用户截图（转义与编解码页，1186×836 窗口）指出：左侧大输入框下面堆着三行工具栏（模式分段 / 示例清空运行 / 两个选项 + 图片按钮），右栏结果框却从标签页 + 结果标题下方开始，左右两个框一高一矮、底边也不齐；要求把工具栏「放上面，让两个输入框对齐」，并优化全部页面。
+- **统一骨架 `a.workbench(t, tools, leftHead, rightHead, left, right)`（`ui/workbench.go`）**：
+  - `tools` 是标题下方的**整行工具区**：模式选择（分段 / 手机全量下拉）、选项、次要输入（jq、查找替换、正则替换、JWT 算法等）、示例 / 清空 / 运行、暂停与错误提示全部放这里，宽窗口一行放得下，不再挤在左栏底部换行；
+  - 中间是一行左右**栏头**（同一个 Row、底部对齐）：左边只是输入区栏名（「输入内容」「测试内容」），右边是结果 tab 导航 + 结果标题 / 说明 / 复制·用作输入等动作（在结果为空时单结果页显示「结果」栏名）；
+  - 下方**两个内容框**在同一个 Row 的两个等宽列里（`Grow(1) Shrink(1) MinHeight(0)`，每个列 `Height Fill`），所以无论右栏头换行与否，输入框与结果框的顶边、底边都一致，并各自填满剩余高度、框内滚动；
+  - 手机端：工具区整行在上，输入区与结果区各占剩余高度一半、上下排列（保持原移动端可用性与视口内按钮约束）。
+- **落地页面（8 个）**：
+  - `json.go`：三段工具（模式 / 选项 / jq）与提示上移；右栏头 = 结果 / 对比 JSON·Schema tab + 「结果 · 操作」标题与复制 / 用作输入（仅结果 tab 有输出时显示）；结果 / 对比 B 编辑器在下方结果框内。
+  - `escape.go`：模式、示例清空运行、URL / Base64 口径、图片→Data URI、暂停与错误提示上移；右栏头 = 结果 / 智能识别 tab + 点明操作的标题与 GBK 提示、复制结果。
+  - `convert.go`：方向选择与提示上移；空态右栏头显示「结果」，有输出显示「结果 · 方向」+ SQL 方言说明 + 复制 / 用作输入；删除旧 `convertResultCard`。
+  - `text.go`：操作行与整行宽度的「查找与替换」区（两输入框与按钮不再挤在左栏半宽里）上移；右栏头 = 结果 / 文本统计 tab + 结果标题与动作；统计在结果框内滚动。
+  - `regex.go`：正则输入、标志、PCRE 说明、替换与匹配 / 替换 / 示例 / 清空、错误提示上移；左栏 = 测试文本编辑器，右栏 = 结果 / 生成代码 / 常用正则三个 tab。
+  - `jwt.go`：算法选择 / 解码 / 验签 / 示例清空与暂停、错误提示上移（原左栏底部）；左栏保留令牌大编辑器 + 固定高密钥框，右栏 = 解码 / 验签结果与签发 JWT 两个 tab。
+  - `cert.go`：解析 / 示例 / 清空与暂停、错误提示上移；右栏头 = 「解析结果」/「结果」+ 复制全部文本；`certResultCard` 去掉内嵌小节标题与底部按钮，证书列表在右栏框内滚动。
+  - `compose.go`：方向按钮与提示上移；右栏头 = 结果形态标题（docker run 命令 / Compose 文件等）+ 复制 / 用作输入；删除旧 `composeResultCard`。
+  - `diff.go` 保持纵向布局（工具栏本就在顶、A/B 两输入框已左右对齐），仅通过 `resultTabs` 便捷包装继续使用拆出的 tab 栏头 / 内容渲染。
+- **辅助改动**：`resultTabs` 拆为 `resultTabBar`（只画 tab 导航）与 `resultTabBody`（只画当前 tab 内容），保留 `resultTabs = 二者顺序组合` 供 diff；新增 `paneTitle`；移除不再使用的 `toolPanes` 与两个旧结果卡函数。新增文案 `workbench.input`（输入内容 / Input text）、`workbench.test_text`（测试内容 / Text under test），避免与既有 aria 标签（escape.aria = 输入 / Input、regex.input_aria = 测试文本 / Test text）重名；英文 `regex.presets_title` 缩短为「Regex presets」，修复 1186 宽下第三个 tab 被截断。
+- **视觉核对**：临时渲染探针（已删除）在 1186×836、1600×900、390×844，中文 / 英文，亮 / 暗下逐页核对 json / escape / convert / text / regex / jwt / cert / compose / diff 及 escape 空态：工具行位于顶部，左右框顶底对齐、无横向截断；`escape.png` 的工具栏不再挂在下半部，左右框同为从栏头下到窗口底部的高度。
+- **测试**：新增 `ui/workbench_layout_test.go` 的 `TestWorkbenchToolbarAboveAndPanesAligned`（1186×836，8 页：控件位于主输入框上方；带只读结果视图的 json / escape / convert / text / compose 的输入与结果框同顶边、同高度且结果在右半）；`go test ./ui/` 全量、`go vet`、`mygo vet`、六端交叉编译与全量 `go test ./... -count=1` 通过；既有手机视口、固定输入高度、tab 短标签、居中空态等用例保持通过。用户当前运行的 exe 为旧构建，需重新构建后查看新布局。

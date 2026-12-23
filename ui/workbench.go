@@ -196,14 +196,10 @@ func (a *App) fillResultCard(key, title, note string, out *ui.Signal[string], ex
 	})
 }
 
-// resultTabs 渲染「多个结果段落」的 tab 头，并按选中下标切换内容；labels 与 bodies 一一对应，
-// 内容区占满剩余高度。labels 为空时什么都不渲染；只有一段时直接渲染它，不出 tab 头。
-func (a *App) resultTabs(key string, labels []string, bodies ...func()) {
-	if len(labels) == 0 {
-		return
-	}
-	if len(labels) == 1 {
-		bodies[0]()
+// resultTabBar 只渲染「多个结果段落」的 tab 导航（不渲染内容），由 workbench 的右栏头调用。
+// labels 少于两段时不渲染 tab 头（单结果页用栏头标题代替）。
+func (a *App) resultTabBar(key string, labels []string) {
+	if len(labels) <= 1 {
 		return
 	}
 	sel := a.tabState(key)
@@ -212,12 +208,86 @@ func (a *App) resultTabs(key string, labels []string, bodies ...func()) {
 		items[i] = ant.Tab(l)
 	}
 	ant.Tabs(sel, items, ant.TabsSize(ant.Small))
+}
+
+// resultTabBody 渲染当前选中的 tab 内容（与 resultTabBar 共用同一个 tab 信号）。
+// labels 与 bodies 一一对应；只有一段时直接渲染它，不出 tab 头。
+func (a *App) resultTabBody(key string, labels []string, bodies ...func()) {
+	if len(labels) == 0 {
+		return
+	}
+	if len(labels) == 1 {
+		bodies[0]()
+		return
+	}
+	sel := a.tabState(key)
 	ui.Dynamic(func() {
 		i := sel.Get()
 		if i < 0 || i >= len(bodies) {
 			i = 0
 		}
 		bodies[i]()
+	})
+}
+
+// resultTabs 是栏头与内容连排的便捷形式（diff 等纵向布局的结果区直接使用）：
+// resultTabBar + resultTabBody。
+func (a *App) resultTabs(key string, labels []string, bodies ...func()) {
+	a.resultTabBar(key, labels)
+	a.resultTabBody(key, labels, bodies...)
+}
+
+// paneTitle 是 workbench 栏头里的栏名（「输入」「测试文本」）：和右栏的 tab 行 /
+// 结果标题行同处一行头栏，因此下面两个内容框的顶边与底边始终对齐。
+func (a *App) paneTitle(text string) {
+	ant.Paragraph(text, ant.TextStrong())
+}
+
+// workbench 是铺满页的统一骨架（2026-12-23 按实机反馈重排）：
+//   - tools：整行工具区，放在标题下方、两个内容框之上——模式选择、选项、次要输入、
+//     示例 / 清空 / 运行、暂停与错误提示都在这里；整页宽度让它们不再挤在左栏底部换行，
+//     更不会把输入框压扁或截断；
+//   - 栏头：左栏的栏名（「输入」/「测试文本」）与右栏的 tab + 结果标题 / 动作放在同一个
+//     Row 里底部对齐，因此下边左右两个框的顶边严格对齐；
+//   - 内容区：左（输入）、右（结果）各占一半，填满剩余高度并各自在框内滚动。手机端
+//     工具区在上，输入区与结果区上下各占剩余高度的一半。
+func (a *App) workbench(t *ui.Theme, tools, leftHead, rightHead, left, right func()) {
+	noop := func() {}
+	if tools == nil {
+		tools = noop
+	}
+	if leftHead == nil {
+		leftHead = noop
+	}
+	if rightHead == nil {
+		rightHead = noop
+	}
+	if a.isMobile() {
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
+			tools()
+			half := func(head, body func()) {
+				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(1))).Children(func() {
+					head()
+					body()
+				})
+			}
+			half(leftHead, left)
+			half(rightHead, right)
+		})
+		return
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
+		tools()
+		// 栏头 Row：左右两列等宽，Align(End) 把左栏名压到与右栏标题 / 动作同一基线（贴着框顶）。
+		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(leftHead)
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(rightHead)
+		})
+		// 两个内容框：同一 Row 里的两个等宽列，顶边相同、底边相同（各 Grow/Shrink 吃满剩余高度）。
+		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(3))).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MinHeight(0)).Children(left)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MinHeight(0)).Children(right)
+		})
 	})
 }
 

@@ -26,10 +26,9 @@ func (a *App) certPage() {
 	col.Children(func() {
 		a.fillHeader(t, tr("cert.title"), tr("cert.desc"))
 
-		// 左（上）：输入 + 操作；右（下）：结构化结果，在框内滚动。各占一半。
-		a.toolPanes(t, func() {
-			a.editorInput(a.certIn, tr("cert.placeholder"), tr("cert.aria"), a.scheduleCert)
-
+		// 统一骨架：解析 / 示例 / 清空 / 暂停与错误提示在上方整行工具区；下方左输入框、
+		// 右结构化结果区顶底对齐，结果在框内滚动，标题与「复制全部文本」进入右栏头。
+		a.workbench(t, func() {
 			a.fillToolbar(func() {
 				ant.Button(tr("cert.parse"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runCert(true) }))
 			}, func() {
@@ -39,20 +38,39 @@ func (a *App) certPage() {
 				})
 				a.smallText(tr("common.clear"), a.clearCert)
 			})
+			mgo.Dynamic(func() {
+				if a.certAutoPaused.Get() {
+					ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
+				}
+			})
+			a.errorAlert(a.certErr)
+		}, func() {
+			a.paneTitle(tr("workbench.input"))
+		}, func() {
+			mgo.Dynamic(func() {
+				ptr := a.certInfos.Get()
+				if ptr == nil || len(*ptr) == 0 {
+					ant.Paragraph(tr("common.result"), ant.TextStrong())
+					return
+				}
+				a.resultHeader(tr("cert.result_title"), "", func() {
+					a.linkButton(tr("cert.copy_all"), func() { a.copyText(a.certOut.Peek()) })
+				})
+			})
+		}, func() {
+			a.editorInput(a.certIn, tr("cert.placeholder"), tr("cert.aria"), a.scheduleCert)
 		}, func() {
 			mgo.Dynamic(func() {
 				if strings.TrimSpace(a.certIn.Get()) == "" {
 					a.emptyHint(tr("cert.empty_hint"))
 					return
 				}
+				ptr := a.certInfos.Get()
+				if ptr == nil || len(*ptr) == 0 {
+					return
+				}
 				mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-					mgo.Dynamic(func() {
-						if a.certAutoPaused.Get() {
-							ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
-						}
-					})
-					a.errorAlert(a.certErr)
-					a.certResultCard(t, tr)
+					mgo.Dynamic(func() { a.certResultCard(t, tr) })
 				})
 			})
 		})
@@ -179,57 +197,52 @@ func (a *App) certDataRow(t *mgo.Theme, tr func(string, ...any) string, labelKey
 }
 
 // certResultCard 把每张证书渲染为独立分区：状态置顶（有效绿色 / 过期红色 /
-// 尚未生效黄色），其余字段逐项可复制；多证书链依次分隔；底部复制全部文本。
+// 尚未生效黄色），其余字段逐项可复制；多证书链依次分隔（标题与复制全部文本在右栏头）。
 func (a *App) certResultCard(t *mgo.Theme, tr func(string, ...any) string) {
-	mgo.Dynamic(func() {
-		ptr := a.certInfos.Get()
-		if ptr == nil || len(*ptr) == 0 {
-			return
+	ptr := a.certInfos.Get()
+	if ptr == nil || len(*ptr) == 0 {
+		return
+	}
+	infos := *ptr
+	now := time.Now()
+	yesNo := func(v bool) string {
+		if v {
+			return tr("common.yes")
 		}
-		infos := *ptr
-		a.section(tr("cert.result_title"), func() {
-			now := time.Now()
-			yesNo := func(v bool) string {
-				if v {
-					return tr("common.yes")
-				}
-				return tr("common.no")
+		return tr("common.no")
+	}
+	for _, info := range infos {
+		info := info
+		ant.Divider(ant.DividerText(tr("cert.item", info.Index)))
+		statusKey, days := certx.Status(info, now)
+		statusText := tr(statusKey, days)
+		switch statusKey {
+		case "cert.status_expired":
+			ant.Alert(statusText, ant.AlertType(ant.StatusError))
+		case "cert.status_not_yet":
+			ant.Alert(statusText, ant.AlertType(ant.StatusWarning))
+		default:
+			ant.Paragraph(statusText, ant.TextStrong(), ant.TextSuccess())
+		}
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			a.certDataRow(t, tr, "cert.subject", info.Subject, true)
+			a.certDataRow(t, tr, "cert.issuer", info.Issuer, true)
+			a.certDataRow(t, tr, "cert.serial", info.Serial, true)
+			a.certDataRow(t, tr, "cert.not_before", info.NotBefore.UTC().Format(time.RFC3339), true)
+			a.certDataRow(t, tr, "cert.not_after", info.NotAfter.UTC().Format(time.RFC3339), true)
+			if san := certSANText(info); san != "" {
+				a.certDataRow(t, tr, "cert.san", san, true)
+			} else {
+				a.certDataRow(t, tr, "cert.san", tr("cert.san_none"), false)
 			}
-			for _, info := range infos {
-				info := info
-				ant.Divider(ant.DividerText(tr("cert.item", info.Index)))
-				statusKey, days := certx.Status(info, now)
-				statusText := tr(statusKey, days)
-				switch statusKey {
-				case "cert.status_expired":
-					ant.Alert(statusText, ant.AlertType(ant.StatusError))
-				case "cert.status_not_yet":
-					ant.Alert(statusText, ant.AlertType(ant.StatusWarning))
-				default:
-					ant.Paragraph(statusText, ant.TextStrong(), ant.TextSuccess())
-				}
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-					a.certDataRow(t, tr, "cert.subject", info.Subject, true)
-					a.certDataRow(t, tr, "cert.issuer", info.Issuer, true)
-					a.certDataRow(t, tr, "cert.serial", info.Serial, true)
-					a.certDataRow(t, tr, "cert.not_before", info.NotBefore.UTC().Format(time.RFC3339), true)
-					a.certDataRow(t, tr, "cert.not_after", info.NotAfter.UTC().Format(time.RFC3339), true)
-					if san := certSANText(info); san != "" {
-						a.certDataRow(t, tr, "cert.san", san, true)
-					} else {
-						a.certDataRow(t, tr, "cert.san", tr("cert.san_none"), false)
-					}
-					a.certDataRow(t, tr, "cert.key", info.KeyType, true)
-					a.certDataRow(t, tr, "cert.sig_alg", info.SigAlg, true)
-					a.certDataRow(t, tr, "cert.is_ca", yesNo(info.IsCA), false)
-					a.certDataRow(t, tr, "cert.self_signed", yesNo(info.SelfSigned), false)
-					a.certDataRow(t, tr, "cert.fingerprint_sha1", info.SHA1, true)
-					a.certDataRow(t, tr, "cert.fingerprint_sha256", info.SHA256, true)
-				})
-			}
-			ant.Button(tr("cert.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.certOut.Peek()) }))
+			a.certDataRow(t, tr, "cert.key", info.KeyType, true)
+			a.certDataRow(t, tr, "cert.sig_alg", info.SigAlg, true)
+			a.certDataRow(t, tr, "cert.is_ca", yesNo(info.IsCA), false)
+			a.certDataRow(t, tr, "cert.self_signed", yesNo(info.SelfSigned), false)
+			a.certDataRow(t, tr, "cert.fingerprint_sha1", info.SHA1, true)
+			a.certDataRow(t, tr, "cert.fingerprint_sha256", info.SHA256, true)
 		})
-	})
+	}
 }
 
 func certSANText(info certx.CertInfo) string {

@@ -686,7 +686,7 @@ var extraEn = map[string]string{
 	"err.jwt.key_type_sign":   "This private key is not valid for %s signing; use a matching RSA / EC private key",
 	"err.jwt.keygen_failed":   "Key generation failed: %v",
 
-	"regex.presets_title":    "Common regex presets (click to fill)",
+	"regex.presets_title":    "Regex presets",
 	"regex.preset.email":     "Email",
 	"regex.preset.cn_mobile": "China mobile number",
 	"regex.preset.url":       "URL",

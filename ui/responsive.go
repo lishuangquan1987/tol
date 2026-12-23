@@ -16,15 +16,6 @@ import (
 // 改为顶部栏 + 整屏导航，并收紧页面内边距，保证手机浏览器可用。
 const mobileBreakpoint float32 = 900
 
-// toolPanes 把铺满页分成「输入与控制」和「结果」两块，各占一半：桌面左右、手机上下，
-// 没有中间态（此前的 1800 DIP 分栏阈值随铺满布局一起取消）。两块各自在框内滚动，
-// 整页不出滚动条。标题与简介由页面在调用前用 fillHeader 渲染。
-func (a *App) toolPanes(t *mgo.Theme, left, right func()) {
-	a.fillSplit(t, left, func() {
-		mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(right)
-	})
-}
-
 // isMobile 报告当前是否使用移动端单栏布局。
 func (a *App) isMobile() bool { return a.mobileNow }
 

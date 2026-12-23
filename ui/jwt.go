@@ -38,15 +38,13 @@ func (a *App) jwtPage() {
 	col.Children(func() {
 		a.fillHeader(t, tr("jwt.title"), tr("jwt.desc"))
 
-		// 左（上）：令牌（大）+ 密钥 + 模式行；右（下）：「解码 / 验签结果」与「签发」两个 tab。
-		// 右栏内容在左栏构建时定义（两块是兄弟闭包），先左后右构建保证它已被赋值。
+		// 统一骨架：算法 / 解码 / 验签 / 示例 / 清空 / 提示都在上方整行工具区；下方左栏是
+		// 令牌（大）+ 密钥，右栏是「解码 / 验签结果」与「签发」两个 tab，顶底对齐。
+		tabLabels := []string{tr("jwt.result_title"), tr("jwt.sign_title")}
+		// 右栏内容在工具区闭包里先定义（此时 t / tr / lang 都已就绪），随后由 workbench 的右栏
+		// 闭包渲染——工具区先于左右内容区构建，因此引用时已赋值。
 		var resultsAndStatus, signBody func()
-		a.toolPanes(t, func() {
-			a.editorInput(a.jwtIn, tr("jwt.placeholder"), tr("jwt.aria"), a.scheduleJWT).Style(s.Grow(3))
-
-			// 密钥框固定约 3 行高：它是附属输入，把高度让给令牌编辑器。
-			a.editorInput(a.jwtSecret, tr("jwt.secret_placeholder"), tr("jwt.secret_aria"), a.scheduleJWT).Style(s.Grow(0), s.Height(t.Space(19)))
-
+		a.workbench(t, func() {
 			a.fillToolbar(func() {
 				mgo.Dynamic(func() {
 					items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
@@ -71,15 +69,14 @@ func (a *App) jwtPage() {
 				})
 				a.smallText(tr("common.clear"), a.clearJWT)
 			})
+			mgo.Dynamic(func() {
+				if a.jwtAutoPaused.Get() {
+					ant.Alert(tr("jwt.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("jwt.live_paused_desc", jwtAutoMaxBytes/1024)))
+				}
+			})
+			a.errorAlert(a.jwtErr)
 
 			resultsAndStatus = func() {
-				mgo.Dynamic(func() {
-					if a.jwtAutoPaused.Get() {
-						ant.Alert(tr("jwt.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("jwt.live_paused_desc", jwtAutoMaxBytes/1024)))
-					}
-				})
-
-				a.errorAlert(a.jwtErr)
 				mgo.Dynamic(func() {
 					switch a.jwtStatus.Get() {
 					case "expired":
@@ -162,8 +159,16 @@ func (a *App) jwtPage() {
 				})
 			}
 		}, func() {
-			a.resultTabs("jwt",
-				[]string{tr("jwt.result_title"), tr("jwt.sign_title")},
+			a.paneTitle(tr("workbench.input"))
+		}, func() {
+			a.resultTabBar("jwt", tabLabels)
+		}, func() {
+			a.editorInput(a.jwtIn, tr("jwt.placeholder"), tr("jwt.aria"), a.scheduleJWT).Style(s.Grow(3))
+
+			// 密钥框固定约 3 行高：它是附属输入，把高度让给令牌编辑器。
+			a.editorInput(a.jwtSecret, tr("jwt.secret_placeholder"), tr("jwt.secret_aria"), a.scheduleJWT).Style(s.Grow(0), s.Height(t.Space(19)))
+		}, func() {
+			a.resultTabBody("jwt", tabLabels,
 				func() {
 					mgo.Dynamic(func() {
 						if strings.TrimSpace(a.jwtIn.Get()) == "" {
