@@ -19,19 +19,16 @@ const (
 )
 
 func (a *App) convertPage() {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
+	t := mgoUntrackTheme()
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := a.pageColumn(t)
+	col := a.fillPageColumn(t)
 	col.Children(func() {
-		ant.Title(tr("convert.title"), ant.H3)
-		ant.Paragraph(tr("convert.desc"))
-		ant.Paragraph(tr("convert.sql_dialect_hint"), ant.TextSecondary())
+		a.fillHeader(t, tr("convert.title"), tr("convert.desc"))
 
-		// 宽窗左输入 + 方向、右结果；窄窗 / 手机上下堆叠。
+		// 左（上）：输入 + 方向行；右（下）：结果。各占一半，框内滚动。
 		a.toolPanes(t, func() {
-			textArea(a.convIn, 9, tr("convert.placeholder"), tr("convert.aria"), a.scheduleConvert)
+			a.editorInput(a.convIn, tr("convert.placeholder"), tr("convert.aria"), a.scheduleConvert)
 
 			// 方向行：3 个常用方向分段 + 「更多」下拉（其余 11 个方向），「运行」靠右；
 			// 当前段即当前方向，与输入后自动转换的方向一致。手机端四段放不下，用全量下拉。
@@ -72,6 +69,7 @@ func (a *App) convertPage() {
 				}))
 				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearConvert))
 			})
+			ant.Paragraph(tr("convert.sql_dialect_hint"), ant.TextSecondary())
 		}, func() {
 			mgo.Dynamic(func() {
 				if a.convAutoPaused.Get() {
@@ -306,27 +304,19 @@ func (a *App) openWithConvert(text string) {
 	}
 }
 
-// convertResultCard 是结果卡：在原有复制之外提供「用作输入」，结果区上移到
-// 方向按钮之前，移动端不必先滚过两排按钮才能看到输出。
+// convertResultCard 是结果区：标题点明当前方向，「复制结果」「用作输入」，下方是撑满的
+// 只读带行号视图。
 func (a *App) convertResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
-		out := a.convOut.Get()
 		_ = a.convMode.Get()
 		_ = a.convMore.Get()
-		if strings.TrimSpace(out) == "" {
-			return
-		}
 		// 结果标题点明当前方向，与分段选择器互相印证。
 		title := tr("convert.result_title")
 		if a.lastConvOp != "" {
 			title = tr("common.result_op", tr(convertOpLabelKey(a.lastConvOp)))
 		}
-		a.section(title, func() {
-			a.codeBlock(a.clip(out))
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.convOut.Peek()) }))
-				ant.Button(tr("convert.apply_input"), ant.ButtonText(), ant.OnClick(a.applyConvertResult))
-			})
+		a.fillResultCard("convert_out", title, a.convOut, func() {
+			ant.Button(tr("convert.apply_input"), ant.ButtonText(), ant.OnClick(a.applyConvertResult))
 		})
 	})
 }

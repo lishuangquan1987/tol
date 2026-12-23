@@ -184,6 +184,11 @@ func TestAuditEscapeSmartCandidatesHideImmediatelyOnOptionChange(t *testing.T) {
 	a.escIn.Set("a%20b")
 	a.refreshEscapeSmartNow()
 	tt.Frame()
+	// 智能识别候选现在收在结果区的「智能识别」tab 里：先切到该 tab。
+	if err := tt.Click(i18n.T(i18n.ZhHans, "escape.smart_title")); err != nil {
+		t.Fatalf("open smart tab: %v", err)
+	}
+	tt.Frame()
 	hint := i18n.T(i18n.ZhHans, "escape.smart_hint")
 	if !strings.Contains(strings.Join(tt.Texts(), " | "), hint) {
 		t.Fatal("smart candidates should be visible for the current option state")

@@ -18,18 +18,16 @@ const (
 )
 
 func (a *App) composePage() {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
+	t := mgoUntrackTheme()
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := a.pageColumn(t)
+	col := a.fillPageColumn(t)
 	col.Children(func() {
-		ant.Title(tr("compose.title"), ant.H3)
-		ant.Paragraph(tr("compose.desc"))
+		a.fillHeader(t, tr("compose.title"), tr("compose.desc"))
 
-		// 宽窗左输入 + 方向、右结果；窄窗 / 手机上下堆叠。
+		// 左（上）：输入 + 方向按钮；右（下）：结果（只读带行号视图，撑满）。各占一半。
 		a.toolPanes(t, func() {
-			textArea(a.compIn, 12, tr("compose.placeholder"), tr("compose.input_aria"), a.scheduleCompose)
+			a.editorInput(a.compIn, tr("compose.placeholder"), tr("compose.input_aria"), a.scheduleCompose)
 
 			// 方向按钮：当前生效方向用主色高亮；无方向时 Compose → docker run 为默认主按钮。
 			mgo.Dynamic(func() {
@@ -88,13 +86,12 @@ func (a *App) composeResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		case "from_run":
 			titleKey = "compose.result_compose_title"
 		}
-		a.section(tr(titleKey), func() {
-			a.codeBlock(a.clip(out))
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("compose.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.compOut.Peek()) }))
-				ant.Button(tr("compose.apply_input"), ant.ButtonText(), ant.OnClick(a.applyComposeResult))
-			})
+		ant.Paragraph(tr(titleKey), ant.TextStrong())
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ant.Button(tr("compose.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.compOut.Peek()) }))
+			ant.Button(tr("compose.apply_input"), ant.ButtonText(), ant.OnClick(a.applyComposeResult))
 		})
+		a.codeViewer("compose_out", a.clip(out))
 	})
 }
 

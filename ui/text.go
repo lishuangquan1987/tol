@@ -78,109 +78,21 @@ func (a *App) syncTextMode(op string) {
 }
 
 func (a *App) textPage() {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
+	t := mgoUntrackTheme()
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := a.pageColumn(t)
+	col := a.fillPageColumn(t)
 	col.Children(func() {
-		ant.Title(tr("text.title"), ant.H3)
-		ant.Paragraph(tr("text.desc"))
+		a.fillHeader(t, tr("text.title"), tr("text.desc"))
 
-		// 宽窗左输入 + 操作 / 查找替换、右统计 + 结果；窄窗 / 手机上下堆叠。
-		// 右栏内容在左栏构建时定义（两栏是兄弟闭包），先左后右构建保证它已被赋值。
-		var statsAndResult func()
+		// 左（上）：输入 + 操作行 + 查找替换；右（下）：结果与统计两个 tab。各占一半，框内滚动。
 		a.toolPanes(t, func() {
-			textArea(a.textIn, 8, tr("text.placeholder"), tr("text.aria"), a.scheduleText)
+			a.editorInput(a.textIn, tr("text.placeholder"), tr("text.aria"), a.scheduleText)
 
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillTextSample))
 				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearText))
 			})
-
-			statsAndResult = func() {
-				mgo.Dynamic(func() {
-					if a.textAutoPaused.Get() {
-						ant.Alert(tr("text.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("text.live_paused_desc", textAutoMaxBytes/1024)))
-					}
-				})
-
-				// 实时文本统计：字符 / 不含空白 / 字节 / 行 / 非空行 / 单词 / 汉字 / 预计阅读时间。
-				mgo.Dynamic(func() {
-					v := a.textIn.Get()
-					if v == "" {
-						return
-					}
-					st := textx.StatsOf(v)
-					a.section(tr("text.stats_title"), func() {
-						metrics := []struct {
-							LabelKey string
-							Value    int
-							Suffix   string
-						}{
-							{"text.stat_chars", st.Runes, ""},
-							{"text.stat_no_space", st.RunesNoSpace, ""},
-							{"text.stat_bytes", st.Bytes, ""},
-							{"text.stat_lines", st.Lines, ""},
-							{"text.stat_nonempty", st.NonEmptyLines, ""},
-							{"text.stat_words", st.Words, ""},
-							{"text.stat_cjk", st.CJK, ""},
-							{"text.stat_reading", st.ReadingSeconds, tr("text.stat_read_unit")},
-						}
-						cols := 4
-						if a.isMobile() {
-							cols = 2
-						}
-						for start := 0; start < len(metrics); start += cols {
-							end := start + cols
-							if end > len(metrics) {
-								end = len(metrics)
-							}
-							chunk := metrics[start:end]
-							mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Stretch)).Children(func() {
-								for _, m := range chunk {
-									m := m
-									mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(t.Space(3)), s.Background(t.SurfacePressed), s.Radius(t.Space(1.2)), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
-										value := strconv.Itoa(m.Value)
-										ant.Statistic(tr(m.LabelKey), 0,
-											ant.StatisticFormatter(func(float64) string { return value }),
-											ant.StatisticSuffix(m.Suffix))
-									})
-								}
-							})
-						}
-					})
-				})
-
-				// 结果卡紧跟统计并位于操作卡片之前：点击任一行操作后不用滚到页面底部找结果。
-				mgo.Dynamic(func() {
-					out := a.textOut.Get()
-					_ = a.textMode.Get()
-					_ = a.textMore.Get()
-					if strings.TrimSpace(out) == "" {
-						return
-					}
-					// 结果标题点明当前操作，与分段选择器互相印证（查找替换单独命名）。
-					title := tr("text.result_title")
-					switch op := a.textOp.Peek(); op {
-					case "replace":
-						title = tr("common.result_op", tr("text.replace_title"))
-					case "":
-					default:
-						title = tr("common.result_op", tr(textOpLabelKey(op)))
-					}
-					a.section(title, func() {
-						a.codeBlock(a.clip(out))
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-							ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.textOut.Peek()) }))
-							ant.Button(tr("text.apply_input"), ant.ButtonText(), ant.OnClick(a.applyTextResult))
-						})
-					})
-				})
-			}
-
-			// 操作行：3 个常用行操作分段 + 「更多」下拉（其余 16 个操作），「运行」靠右；
-			// 选段即执行，之后输入自动沿用该操作。手机端四段放不下，用全量下拉。
 			modePicker := func() {
 				if a.isMobile() {
 					ant.SelectOf(a.textOpAll, textSelectItems(tr, textAllOps), ant.AriaLabel(tr("text.mode_aria")), ant.OnChange(func() { a.applyText(a.textOpAll.Peek()) })).
@@ -208,7 +120,6 @@ func (a *App) textPage() {
 					runButton()
 				})
 			}
-
 			a.section(tr("text.replace_title"), func() {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
 					field := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
@@ -234,7 +145,97 @@ func (a *App) textPage() {
 					})
 				})
 			})
-		}, func() { statsAndResult() })
+		}, func() {
+			mgo.Dynamic(func() {
+				if a.textAutoPaused.Get() {
+					ant.Alert(tr("text.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("text.live_paused_desc", textAutoMaxBytes/1024)))
+				}
+			})
+			// 结果与统计两个 tab：结果是当前操作的输出（只读带行号视图），统计是实时文本统计小卡。
+			a.resultTabs("text",
+				[]string{tr("common.result"), tr("text.stats_title")},
+				func() {
+					mgo.Dynamic(func() {
+						out := a.textOut.Get()
+						_ = a.textMode.Get()
+						_ = a.textMore.Get()
+						if strings.TrimSpace(out) == "" {
+							ant.Paragraph(tr("text.empty_hint"), ant.TextSecondary())
+							return
+						}
+						// 结果标题点明当前操作，与分段选择器互相印证（查找替换单独命名）。
+						title := tr("text.result_title")
+						switch op := a.textOp.Get(); op {
+						case "replace":
+							title = tr("common.result_op", tr("text.replace_title"))
+						case "":
+						default:
+							title = tr("common.result_op", tr(textOpLabelKey(op)))
+						}
+						ant.Paragraph(title, ant.TextStrong())
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							a.linkButton(tr("common.copy_result"), func() { a.copyText(a.textOut.Peek()) })
+							a.linkButton(tr("text.apply_input"), a.applyTextResult)
+						})
+						a.codeViewer("text_out", a.clip(out))
+					})
+				},
+				func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+						a.textStatsTiles(tr)
+					})
+				},
+			)
+		})
+	})
+}
+
+// textStatsTiles 渲染实时文本统计：字符 / 不含空白 / 字节 / 行 / 非空行 / 单词 / 汉字 / 预计阅读时间。
+func (a *App) textStatsTiles(tr func(string, ...any) string) {
+	t := mgoUntrackTheme()
+	mgo.Dynamic(func() {
+		v := a.textIn.Get()
+		if v == "" {
+			ant.Paragraph(tr("text.stats_empty"), ant.TextSecondary())
+			return
+		}
+		st := textx.StatsOf(v)
+		metrics := []struct {
+			LabelKey string
+			Value    int
+			Suffix   string
+		}{
+			{"text.stat_chars", st.Runes, ""},
+			{"text.stat_no_space", st.RunesNoSpace, ""},
+			{"text.stat_bytes", st.Bytes, ""},
+			{"text.stat_lines", st.Lines, ""},
+			{"text.stat_nonempty", st.NonEmptyLines, ""},
+			{"text.stat_words", st.Words, ""},
+			{"text.stat_cjk", st.CJK, ""},
+			{"text.stat_reading", st.ReadingSeconds, tr("text.stat_read_unit")},
+		}
+		cols := 4
+		if a.isMobile() {
+			cols = 2
+		}
+		for start := 0; start < len(metrics); start += cols {
+			end := start + cols
+			if end > len(metrics) {
+				end = len(metrics)
+			}
+			chunk := metrics[start:end]
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Stretch)).Children(func() {
+				for _, m := range chunk {
+					m := m
+					mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(t.Space(3)), s.Background(t.SurfacePressed), s.Radius(t.Space(1.2)), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
+						value := strconv.Itoa(m.Value)
+						ant.Statistic(tr(m.LabelKey), 0,
+							ant.StatisticFormatter(func(float64) string { return value }),
+							ant.StatisticSuffix(m.Suffix))
+					})
+				}
+			})
+		}
 	})
 }
 

@@ -19,18 +19,16 @@ const (
 )
 
 func (a *App) certPage() {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
+	t := mgoUntrackTheme()
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := a.pageColumn(t)
+	col := a.fillPageColumn(t)
 	col.Children(func() {
-		ant.Title(tr("cert.title"), ant.H3)
-		ant.Paragraph(tr("cert.desc"))
+		a.fillHeader(t, tr("cert.title"), tr("cert.desc"))
 
-		// 宽窗左输入右结果；窄窗 / 手机上下堆叠。
+		// 左（上）：输入 + 操作；右（下）：结构化结果，在框内滚动。各占一半。
 		a.toolPanes(t, func() {
-			textArea(a.certIn, 9, tr("cert.placeholder"), tr("cert.aria"), a.scheduleCert)
+			a.editorInput(a.certIn, tr("cert.placeholder"), tr("cert.aria"), a.scheduleCert)
 
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("cert.parse"), ant.Primary(), ant.OnClick(func() { a.runCert(true) }))
@@ -41,14 +39,16 @@ func (a *App) certPage() {
 				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearCert))
 			})
 		}, func() {
-			mgo.Dynamic(func() {
-				if a.certAutoPaused.Get() {
-					ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
-				}
-			})
+			mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+				mgo.Dynamic(func() {
+					if a.certAutoPaused.Get() {
+						ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
+					}
+				})
 
-			a.errorAlert(a.certErr)
-			a.certResultCard(t, tr)
+				a.errorAlert(a.certErr)
+				a.certResultCard(t, tr)
+			})
 		})
 	})
 }

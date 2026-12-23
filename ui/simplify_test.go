@@ -186,9 +186,19 @@ func TestJSONModeSelectorReplacesButtonWall(t *testing.T) {
 		t.Fatalf("explicit more op should be reflected by the dropdown: more=%q mode=%d", a.jsonMore.Peek(), a.jsonMode.Peek())
 	}
 	// 结构对比与 Schema 校验只剩「更多」一个入口；B 面板保留输入与示例。
-	if !tt.HasText(tr("json.schema_sample")) || !tt.HasText(tr("json.compare_label")) {
+	if !tt.HasText(tr("json.compare_label")) {
 		t.Fatalf("compare card should still hold the B input and samples: %s", testerTexts(tt))
 	}
+	// B 面板在结果区的「对比 / Schema」tab 里：切过去能看到示例按钮。
+	if err := tt.Click(tr("json.compare_label")); err != nil {
+		t.Fatalf("open compare tab: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText(tr("json.schema_sample")) {
+		t.Fatalf("compare tab should hold the B input and samples: %s", testerTexts(tt))
+	}
+	a.tabState("json").Set(0)
+	tt.Frame()
 	// 清空回到默认「格式化」。
 	a.clearJSON()
 	if a.jsonMode.Peek() != 0 || a.lastJSONOp != "" {

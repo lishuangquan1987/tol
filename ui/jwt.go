@@ -31,25 +31,22 @@ func jwtAlgAt(sig *mgo.Signal[int]) string {
 func (a *App) jwtAlgName() string { return jwtAlgAt(a.jwtAlg) }
 
 func (a *App) jwtPage() {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
+	t := mgoUntrackTheme()
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := a.pageColumn(t)
+	col := a.fillPageColumn(t)
 	col.Children(func() {
-		ant.Title(tr("jwt.title"), ant.H3)
-		ant.Paragraph(tr("jwt.desc"))
+		a.fillHeader(t, tr("jwt.title"), tr("jwt.desc"))
 
-		// 宽窗左输入（令牌 / 密钥 / 模式 + 签发与 Payload 表单）、右状态与结果；窄窗 / 手机上下堆叠。
-		// 右栏内容在左栏构建时定义（两栏是兄弟闭包），先左后右构建保证它已被赋值。
-		var resultsAndStatus func()
+		// 左（上）：令牌（大）+ 密钥 + 模式行；右（下）：「解码 / 验签结果」与「签发」两个 tab。
+		// 右栏内容在左栏构建时定义（两块是兄弟闭包），先左后右构建保证它已被赋值。
+		var resultsAndStatus, signBody func()
 		a.toolPanes(t, func() {
-
 			ant.Paragraph(tr("jwt.token_label"), ant.TextStrong())
-			textArea(a.jwtIn, 4, tr("jwt.placeholder"), tr("jwt.aria"), a.scheduleJWT)
+			a.editorInput(a.jwtIn, tr("jwt.placeholder"), tr("jwt.aria"), a.scheduleJWT).Style(s.Grow(3))
 
 			ant.Paragraph(tr("jwt.secret_label"), ant.TextStrong())
-			textArea(a.jwtSecret, 3, tr("jwt.secret_placeholder"), tr("jwt.secret_aria"), a.scheduleJWT)
+			a.editorInput(a.jwtSecret, tr("jwt.secret_placeholder"), tr("jwt.secret_aria"), a.scheduleJWT).Style(s.Grow(2))
 
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Paragraph(tr("jwt.verify_alg"), ant.TextStrong())
@@ -113,57 +110,69 @@ func (a *App) jwtPage() {
 				a.jwtResultCard(t, tr, lang)
 			}
 
-			a.section(tr("jwt.sign_title"), func() {
-				ant.Paragraph(tr("jwt.sign_desc"))
-				textArea(a.jwtClaims, 4, tr("jwt.claims_placeholder"), tr("jwt.claims_aria"), nil)
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					mgo.Dynamic(func() {
-						items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
-						for i, alg := range jwtx.Algs {
-							items = append(items, ant.SelectItem[int]{Label: alg, Value: i})
-						}
-						ant.SelectOf[int](a.jwtAlg, items, ant.AriaLabel(tr("jwt.alg_aria")))
+			signBody = func() {
+				a.section(tr("jwt.sign_title"), func() {
+					ant.Paragraph(tr("jwt.sign_desc"))
+					textArea(a.jwtClaims, 4, tr("jwt.claims_placeholder"), tr("jwt.claims_aria"), nil)
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						mgo.Dynamic(func() {
+							items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
+							for i, alg := range jwtx.Algs {
+								items = append(items, ant.SelectItem[int]{Label: alg, Value: i})
+							}
+							ant.SelectOf[int](a.jwtAlg, items, ant.AriaLabel(tr("jwt.alg_aria")))
+						})
+						ant.Button(tr("jwt.sign"), ant.Primary(), ant.OnClick(a.runJWTSign))
+						ant.Button(tr("jwt.keygen"), ant.OnClick(a.runJWTKeygen))
+						ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
 					})
-					ant.Button(tr("jwt.sign"), ant.Primary(), ant.OnClick(a.runJWTSign))
-					ant.Button(tr("jwt.keygen"), ant.OnClick(a.runJWTKeygen))
-					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
+					textArea(a.jwtPriv, 6, tr("jwt.priv_placeholder"), tr("jwt.priv_aria"), nil)
+					a.errorAlert(a.jwtSignErr)
+					a.resultCard(tr("jwt.sign_result_title"), a.jwtSignOut)
+					ant.Paragraph(tr("jwt.keygen_note"))
+					a.resultCard(tr("jwt.keygen_result_title"), a.jwtKeyOut)
 				})
-				textArea(a.jwtPriv, 6, tr("jwt.priv_placeholder"), tr("jwt.priv_aria"), nil)
-				a.errorAlert(a.jwtSignErr)
-				a.resultCard(tr("jwt.sign_result_title"), a.jwtSignOut)
-				ant.Paragraph(tr("jwt.keygen_note"))
-				a.resultCard(tr("jwt.keygen_result_title"), a.jwtKeyOut)
-			})
 
-			// 表单化编辑 Payload
-			a.section(tr("jwt.form_title"), func() {
-				ant.Paragraph(tr("jwt.form_desc"), ant.TextSecondary())
-				row := func(fn func()) {
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(fn)
-				}
-				field := func(label string, sig *mgo.Signal[string]) {
-					fieldLabel := label
-					mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(1))).Children(func() {
-						ant.Paragraph(fieldLabel, ant.TextStrong())
-						ant.TextInput(sig, ant.AriaLabel(fieldLabel))
+				// 表单化编辑 Payload
+				a.section(tr("jwt.form_title"), func() {
+					ant.Paragraph(tr("jwt.form_desc"), ant.TextSecondary())
+					row := func(fn func()) {
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(fn)
+					}
+					field := func(label string, sig *mgo.Signal[string]) {
+						fieldLabel := label
+						mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(1))).Children(func() {
+							ant.Paragraph(fieldLabel, ant.TextStrong())
+							ant.TextInput(sig, ant.AriaLabel(fieldLabel))
+						})
+					}
+					row(func() {
+						field(tr("jwt.f_sub"), a.jwtSub)
+						field(tr("jwt.f_iss"), a.jwtIss)
+						field(tr("jwt.f_aud"), a.jwtAud)
 					})
-				}
-				row(func() {
-					field(tr("jwt.f_sub"), a.jwtSub)
-					field(tr("jwt.f_iss"), a.jwtIss)
-					field(tr("jwt.f_aud"), a.jwtAud)
+					row(func() {
+						field(tr("jwt.f_jti"), a.jwtJti)
+						field(tr("jwt.f_ttl"), a.jwtTTL)
+					})
+					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+						ant.Paragraph(tr("jwt.f_extra"), ant.TextStrong())
+						textArea(a.jwtExtra, 2, `{"role":"admin","scope":["read","write"]}`, tr("jwt.f_extra"), nil)
+					})
+					ant.Button(tr("jwt.form_apply"), ant.OnClick(a.runJWTForm))
 				})
-				row(func() {
-					field(tr("jwt.f_jti"), a.jwtJti)
-					field(tr("jwt.f_ttl"), a.jwtTTL)
-				})
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-					ant.Paragraph(tr("jwt.f_extra"), ant.TextStrong())
-					textArea(a.jwtExtra, 2, `{"role":"admin","scope":["read","write"]}`, tr("jwt.f_extra"), nil)
-				})
-				ant.Button(tr("jwt.form_apply"), ant.OnClick(a.runJWTForm))
-			})
-		}, func() { resultsAndStatus() })
+			}
+		}, func() {
+			a.resultTabs("jwt",
+				[]string{tr("jwt.result_title"), tr("jwt.sign_title")},
+				func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(resultsAndStatus)
+				},
+				func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(signBody)
+				},
+			)
+		})
 	})
 }
 

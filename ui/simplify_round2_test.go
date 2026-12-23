@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
@@ -11,28 +12,30 @@ import (
 	"github.com/lishuangquan1987/tol/internal/registry"
 )
 
-// 结果区超过 24 行时限高内部滚动并提供「展开全部 / 收起」，结果变化后复位。
+// codeBlock（仍用于非铺满页的结果）超过 24 行时限高内部滚动并提供「展开全部 / 收起」，
+// 结果变化后复位。
 func TestResultBlockScrollsAndExpands(t *testing.T) {
 	a := NewApp("ux-test")
 	a.lang.Set(i18n.ZhHans)
 	a.dark.Set(false)
 	a.suppressHis = true
-	a.selected.Set("json")
-	tt := mgo.NewTester(a.View, 1440, 1000)
+	text := mgo.NewSignal(`{"a":1}`)
+	tt := mgo.NewTester(func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Padding(tSpace(4))).Children(func() {
+			mgo.Dynamic(func() { a.codeBlock(text.Get()) })
+		})
+	}, 800, 600)
 	defer tt.Close()
 	tr := func(key string, args ...any) string { return i18n.T(i18n.ZhHans, key, args...) }
 
 	// 短结果原样显示：没有滚动区域与展开按钮。
-	a.jsonIn.Set(`{"a":1}`)
-	a.runJSON("format")
 	tt.Frame()
 	if tt.HasText(tr("common.expand_all")) || tt.HasText(tr("common.result_region")) {
 		t.Fatalf("short result must render as-is: %s", testerTexts(tt))
 	}
 
 	// 长结果：限高滚动区域出现，高度约 24 行；「展开全部」后放开。
-	a.jsonIn.Set(`{"k": [` + strings.Repeat("1,", 100) + `0]}`)
-	a.runJSON("format")
+	text.Set(strings.Repeat("line\n", 100))
 	tt.Frame()
 	region, ok := tt.Find(tr("common.result_region"))
 	if !ok {
@@ -50,8 +53,7 @@ func TestResultBlockScrollsAndExpands(t *testing.T) {
 	}
 
 	// 结果变化后复位收起。
-	a.jsonIn.Set(`{"k": [` + strings.Repeat("2,", 100) + `0]}`)
-	a.runJSON("format")
+	text.Set(strings.Repeat("next\n", 100))
 	tt.Frame()
 	if _, ok := tt.Find(tr("common.result_region")); !ok || !tt.HasText(tr("common.expand_all")) {
 		t.Fatalf("a new long result should start collapsed: %s", testerTexts(tt))
@@ -119,9 +121,9 @@ func TestTopbarTrimmedSettingsCarryDensityAndVersion(t *testing.T) {
 	}
 }
 
-// 宽窗（≥1800 DIP）输入与结果左右分栏：结果卡在输入框右侧；窄窗回落上下堆叠；
-// 8 个分栏页面在两种宽度与手机视口下都能渲染。
-func TestToolPanesSideBySideWhenWideStackedWhenNarrow(t *testing.T) {
+// 桌面（无论宽窄）输入与结果左右各半：结果区在输入框右侧；手机上下各半；
+// 8 个铺满页在两种宽度与手机视口下都能渲染。
+func TestToolPanesSideBySideOnDesktopStackedOnMobile(t *testing.T) {
 	a := NewApp("ux-test")
 	a.lang.Set(i18n.ZhHans)
 	a.dark.Set(false)
@@ -144,12 +146,12 @@ func TestToolPanesSideBySideWhenWideStackedWhenNarrow(t *testing.T) {
 	if res.X <= in.X+in.W/2 || res.Y > in.Y+in.H {
 		t.Fatalf("wide window should place the result beside the input: input=%v result=%v", in, res)
 	}
-	// 回落到上下堆叠：结果卡回到输入框下方（1600 DIP 仍不足以让两列各放下工具条）。
+	// 窄桌面窗口（1600 DIP）同样是左右各半。
 	tt.Resize(1600, 900)
 	tt.Frame()
 	res2, _ := tt.Find(tr("common.result_op", tr("json.format")))
-	if res2.X >= res.X-100 || res2.Y <= in.Y+in.H/2 {
-		t.Fatalf("narrow window should stack the result below the input: input=%v narrow=%v wide=%v", in, res2, res)
+	if res2.X <= in.X+in.W/2 || res2.Y > in.Y+in.H/2 {
+		t.Fatalf("narrow desktop window should still place the result beside the input: input=%v narrow=%v wide=%v", in, res2, res)
 	}
 	// 8 个分栏页在两种宽度与手机视口下都能渲染出标题。
 	for _, size := range [][2]float32{{1900, 1000}, {1600, 900}, {390, 844}} {

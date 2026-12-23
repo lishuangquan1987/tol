@@ -16,37 +16,12 @@ import (
 // 改为顶部栏 + 整屏导航，并收紧页面内边距，保证手机浏览器可用。
 const mobileBreakpoint float32 = 900
 
-// paneBreakpoint 是「输入 / 结果左右分栏」的最小窗口宽度（DIP）：达到它的桌面窗口把
-// 单输入单结果页分成左输入、右结果两栏（对标 DevToys / CyberChef / 在线格式化站），
-// 低于它回落上下堆叠。手机单栏始终堆叠。取 1800 而不是 1100：分栏后每列要放得下
-// 「分段 + 更多下拉 + 靠右主按钮」和「选项 + 靠右示例 / 清空」两行工具条（最宽的
-// JSON 选项行约 790 DIP），1440–1700 的窗口分栏会把工具条挤成两三行，不如堆叠。
-const paneBreakpoint float32 = 1800
-
-// toolPanes 把页面主体分成「输入与控制」和「结果」两栏：宽窗左右并排，窄窗 / 手机
-// 先左后右上下堆叠。标题与简介由页面在调用前满宽渲染；跨过断点才重建，拖动窗口
-// 不反复销毁页面。
+// toolPanes 把铺满页分成「输入与控制」和「结果」两块，各占一半：桌面左右、手机上下，
+// 没有中间态（此前的 1800 DIP 分栏阈值随铺满布局一起取消）。两块各自在框内滚动，
+// 整页不出滚动条。标题与简介由页面在调用前用 fillHeader 渲染。
 func (a *App) toolPanes(t *mgo.Theme, left, right func()) {
-	if a.isMobile() {
-		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-			left()
-			right()
-		})
-		return
-	}
-	width := mgo.Current().Size()
-	mgo.DynamicOn(func() bool { return width.Get().Width >= paneBreakpoint }, func(wide bool) {
-		if wide {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Align(s.Start)).Children(func() {
-				mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(3))).Children(left)
-				mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(3))).Children(right)
-			})
-			return
-		}
-		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-			left()
-			right()
-		})
+	a.fillSplit(t, left, func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(right)
 	})
 }
 
@@ -288,11 +263,15 @@ func (a *App) shell(lang i18n.Lang) {
 		bg = ant.Dark().BgLayout
 	}
 	content := func() {
-		mgo.ScrollView().TrackScroll(a.scroll).Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-			mgo.DynamicOn(a.selected.Get, func(id string) {
+		mgo.DynamicOn(a.selected.Get, func(id string) {
+			if fillPages[id] {
+				// 铺满页：不套外层 ScrollView，页面自己撑满高度、输入与结果各自在框内滚动。
 				a.page(id)
-				// 页面静态部分已构建：主输入框若在其中有 focusOnEnter 已消费；没消费的
-				// （例如密码箱解锁页用 PasswordInput）就此作废，避免之后打开表单时乱抢焦点。
+				pendingFocus.page = ""
+				return
+			}
+			mgo.ScrollView().TrackScroll(a.scroll).Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+				a.page(id)
 				pendingFocus.page = ""
 			})
 		})
@@ -433,22 +412,33 @@ func (a *App) navItem(selected, id, label string, icon ...string) {
 		opts = append(opts, ant.Size(ant.Large))
 	}
 	// 桌面端导航项文字左对齐，便于快速扫读；移动端保持整行大按钮。
+	// 分组内的工具项缩进到分组标题箭头的右侧（父子的起点错开一级）；「总览」没有父级，
+	// 与分组标题同一层级。
 	btn := ant.Button(label, opts...)
 	if a.isMobile() {
 		btn.Style(s.Justify(s.Center))
-	} else {
+	} else if id == pageHome {
 		btn.Style(s.Justify(s.Start), s.Padding(0, t.Space(3)))
+	} else {
+		btn.Style(s.Justify(s.Start), s.Padding(0, t.Space(3)), s.Padding(0, 0, 0, t.Space(7)))
 	}
 }
 
-// navGroupLabel 渲染侧栏分组标题。
+// navCaptionStyle 是侧栏「父级」标题的排版：小一号、次要色、加粗——与「子级」工具项
+// （正常字号、正常文字色、缩进一级）形成 VS Code / 访达边栏那样的层级。
+func navCaptionStyle(t *mgo.Theme) s.Attr {
+	return s.FontSize(float32(math.Round(float64(0.86 * t.FontSize))))
+}
+
+// navGroupLabel 渲染侧栏分组标题（不可折叠的，如「收藏」）。
 func navGroupLabel(t *mgo.Theme, label string) {
-	mgo.Box().Style(s.Width(s.Fill), s.Padding(t.Space(2), 0, t.Space(0.5), 0)).Children(func() {
-		ant.Paragraph(label, ant.TextStrong())
+	mgo.Box().Style(s.Width(s.Fill), s.Padding(t.Space(3), t.Space(2), t.Space(0.5), t.Space(3))).Children(func() {
+		ant.Paragraph(label, ant.TextStrong(), ant.TextSecondary()).Style(navCaptionStyle(t))
 	})
 }
 
-// navGroupHeader 渲染可折叠分组的标题行：展开显示 ▼、收起显示 ▶，点击切换并持久化。
+// navGroupHeader 渲染可折叠分组的标题行：小一号的灰色加粗标题 + 左侧箭头（展开向下、
+// 收起向右），整行可点、悬停浅底，分组之间留白；点击切换并持久化。
 func (a *App) navGroupHeader(group, label string, open bool) {
 	t := mgo.Untrack(mgo.Current().Theme)
 	tip := a.t("common.nav_group_collapse", label)
@@ -457,9 +447,19 @@ func (a *App) navGroupHeader(group, label string, open bool) {
 		tip = a.t("common.nav_group_expand", label)
 		icon = ant.Right
 	}
-	ant.Button(label, ant.Block(), ant.ButtonText(), ant.ButtonIcon(icon), ant.AriaLabel(tip),
-		ant.OnClick(func() { a.toggleNavGroup(group) })).
-		Style(s.Justify(s.Start), s.Width(s.Fill), s.Padding(0, t.Space(3)))
+	muted := t.Text.Alpha(0.45)
+	btn := mgo.ButtonBase().Label(tip).
+		Style(
+			s.Width(s.Fill), s.Justify(s.Start), s.Align(s.Center), s.Gap(t.Space(1)),
+			s.Padding(t.Space(1), t.Space(2), t.Space(1), t.Space(3)), s.Radius(t.Radius),
+			s.Margin(t.Space(2), 0, 0, 0),
+			s.Hover(s.Background(t.SurfaceHover)),
+		)
+	btn.OnClick(func() { a.toggleNavGroup(group) })
+	btn.Children(func() {
+		ant.Icon(icon, ant.IconSizeDIP(t.Space(3)), ant.IconColor(muted))
+		ant.Paragraph(label, ant.TextStrong()).Style(navCaptionStyle(t), s.TextColor(muted))
+	})
 }
 
 // favoriteToggle 在顶栏渲染「收藏当前工具」的星形图标按钮（浏览器地址栏星标同款）：

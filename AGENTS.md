@@ -44,6 +44,9 @@
 
 - Round 22 记住窗口状态（`docs/04` §4.69）：桌面端偏好 `window.bounds.v1` 保存窗口位置 / 大小 / 最大化，启动恢复；最小化到托盘时不保存，显示器布局变化导致标题栏落到所有屏幕之外时放弃恢复；`ui/window_bounds.go` + 单测。启动时无深链接则回到上次使用的工具（偏好 `page.last`，首页 / 设置页不记录）。
 
+- Round 23 工作台铺满布局（`docs/04` §4.71；规格 `docs/superpowers/specs/2026-12-23-workbench-fill-layout-design.md`）：9 个「输入 + 结果」页改为铺满——标题一行、桌面左右各半 / 手机上下各半、不再整页滚动；输入与结果换成 MyGo `ui/editor` 带行号编辑器（`editorInput` / `codeViewer`，编辑器 ↔ 信号双向桥接），多段结果用 `ant.Tabs` 收纳（`resultTabs`），文本对比「着色对比」用 `editor.DiffView`；侧栏分组标题小一号灰色加粗、工具项缩进一级。踩坑：`Grow(1)` 需配 `Shrink(1)`，`Fill` 列需 `MinHeight(0)`。`ui/workbench.go`；`paneBreakpoint` 不再使用。
+*** End Patch
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）

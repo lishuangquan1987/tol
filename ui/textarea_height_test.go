@@ -9,8 +9,8 @@ import (
 	"github.com/lishuangquan1987/tol/internal/i18n"
 )
 
-// 多行输入框高度按行数固定：粘入远超行数的文本后框不再长高（内容在框内滚动），
-// 结果区与复制按钮不会被推到数屏之下。
+// 输入框高度不随内容变化：铺满页的带行号编辑器撑满所在区域，非铺满页的多行输入框按行数固定；
+// 粘入远超行数的文本后框不再长高（内容在框内滚动），结果区不会被推到数屏之下。
 func TestTextAreaHeightStaysFixedWithLongContent(t *testing.T) {
 	a := NewApp("ux-test")
 	a.lang.Set(i18n.ZhHans)
@@ -24,15 +24,15 @@ func TestTextAreaHeightStaysFixedWithLongContent(t *testing.T) {
 	if !ok {
 		t.Fatalf("json input not found by aria label %q", label)
 	}
-	// 桌面端 JSON 输入为 10 行：高度应落在约 10 行的范围内（行高 1.7rem ≈ 24 DIP）。
-	if empty.H < 8*20 || empty.H > 11*30 {
-		t.Fatalf("empty textarea height %.1f DIP is not about 10 lines", empty.H)
+	// 铺满页：编辑器撑满上半区，至少 10 行高。
+	if empty.H < 10*20 {
+		t.Fatalf("fill-page editor height %.1f DIP is too short", empty.H)
 	}
 	a.jsonIn.Set(strings.Repeat(`{"k":1},`+"\n", 300))
 	tt.Frame()
 	full, _ := tt.Find(label)
 	if full.H > empty.H+1 {
-		t.Fatalf("textarea grew with content: empty %.1f → full %.1f DIP", empty.H, full.H)
+		t.Fatalf("editor grew with content: empty %.1f → full %.1f DIP", empty.H, full.H)
 	}
 
 	// 首页（8 行）与移动端单栏（6 行）同样固定，且行数不同高度不同。

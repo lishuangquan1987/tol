@@ -13,6 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
@@ -59,6 +60,10 @@ type App struct {
 	selected     *mgo.Signal[string]
 	scroll       *mgo.ScrollState
 	pal          *command.State
+	editors      map[*mgo.Signal[string]]*editor.State // 带行号输入编辑器的状态缓存，仅 UI 线程读写
+	viewers      map[string]*editor.State              // 只读结果视图的状态缓存，仅 UI 线程读写
+	tabs         map[string]*mgo.Signal[int]           // 结果区 tab 选中下标缓存，仅 UI 线程读写
+	diffVS       *editor.DiffState                     // 文本对比页的左右对齐 diff 视图状态，仅 UI 线程读写
 	historyRev   *mgo.Signal[int]
 	history      []historyItem // 只在 UI 线程读写；变更后 bump historyRev
 	favRev       *mgo.Signal[int]

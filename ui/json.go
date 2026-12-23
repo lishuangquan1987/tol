@@ -56,23 +56,16 @@ type jsonErrorContext struct {
 }
 
 func (a *App) jsonPage() {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
+	t := mgoUntrackTheme()
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := a.pageColumn(t)
-	// 移动端收紧多行输入高度，让自动出现的结果更早进入首屏。
-	inputRows, otherRows := 10, 6
-	if a.isMobile() {
-		inputRows, otherRows = 6, 4
-	}
+	col := a.fillPageColumn(t)
 	col.Children(func() {
-		ant.Title(tr("json.title"), ant.H3)
-		ant.Paragraph(tr("json.desc"))
+		a.fillHeader(t, tr("json.title"), tr("json.desc"))
 
-		// 宽窗左输入右结果；窄窗 / 手机上下堆叠。
+		// 左（上）：输入 + 选项；右（下）：结果。各占一半，框内滚动。
 		a.toolPanes(t, func() {
-			textArea(a.jsonIn, inputRows, tr("json.placeholder"), tr("json.aria"), a.scheduleJSON)
+			a.editorInput(a.jsonIn, tr("json.placeholder"), tr("json.aria"), a.scheduleJSON)
 
 			// 模式行：分段选择器承载 3 个常用操作 + 「更多」（生成 / 流式 / 对比 / Schema 收进下拉），
 			// 当前段即当前操作，一眼可见；「运行」靠右与下一行的示例 / 清空同一条右边缘——
@@ -118,20 +111,6 @@ func (a *App) jsonPage() {
 			}, func() {
 				ant.Button(tr("json.jq_run"), ant.OnClick(func() { a.runJSON("jq") }))
 			})
-
-			// 对比 / Schema 的 B 面板：对应操作在「更多」下拉里（次级），这里只放输入与示例，
-			// 避免同一操作出现两个入口。
-			a.section(tr("json.compare_label"), func() {
-				textArea(a.jsonInB, otherRows, tr("json.b_placeholder"), tr("json.b_aria"), a.scheduleJSON)
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					a.linkButton(tr("json.schema_sample"), func() { a.jsonInB.Set(sampleSchema) })
-					a.linkButton(tr("common.fill_sample"), func() {
-						a.jsonIn.Set(sampleJSON)
-						a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
-						a.runJSON("struct_diff")
-					})
-				})
-			})
 		}, func() {
 			mgo.Dynamic(func() {
 				if a.jsonAutoPaused.Get() {
@@ -141,27 +120,46 @@ func (a *App) jsonPage() {
 			a.errorAlert(a.jsonErr)
 			a.jsonErrorContext(tr)
 
-			mgo.Dynamic(func() {
-				out := a.jsonOut.Get()
-				// 模式信号一并读取：切换操作但输出恰好相同时，标题仍随操作刷新。
-				_ = a.jsonMode.Get()
-				_ = a.jsonMore.Get()
-				if strings.TrimSpace(out) == "" {
-					return
-				}
-				// 结果卡标题点明当前操作，与模式选择器互相印证。
-				title := tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp)))
-				a.section(title, func() {
-					a.codeBlock(a.clip(out))
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						a.linkButton(tr("common.copy_result"), func() { a.copyText(a.jsonOut.Peek()) })
-						if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
-							a.linkButton(tr("json.use_result"), a.applyJSONResult)
+			// 结果区两个 tab：「结果」是当前操作的输出；「对比 / Schema」是 B 面板输入，
+			// 对应操作在左侧「更多」下拉里（次级），这里只放输入与示例，避免同一操作出现两个入口。
+			a.resultTabs("json",
+				[]string{tr("common.result"), tr("json.compare_label")},
+				func() {
+					mgo.Dynamic(func() {
+						out := a.jsonOut.Get()
+						// 模式信号一并读取：切换操作但输出恰好相同时，标题仍随操作刷新。
+						_ = a.jsonMode.Get()
+						_ = a.jsonMore.Get()
+						if strings.TrimSpace(out) == "" {
+							ant.Paragraph(tr("json.empty_hint"), ant.TextSecondary())
+							return
 						}
+						// 结果标题点明当前操作，与模式选择器互相印证。
+						ant.Paragraph(tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp))), ant.TextStrong())
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							a.linkButton(tr("common.copy_result"), func() { a.copyText(a.jsonOut.Peek()) })
+							if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
+								a.linkButton(tr("json.use_result"), a.applyJSONResult)
+							}
+						})
+						a.codeViewer("json_out", a.clip(out))
 					})
-				})
-			})
-			ant.Paragraph(tr("json.stream_note"), ant.TextSecondary())
+					ant.Paragraph(tr("json.stream_note"), ant.TextSecondary())
+				},
+				func() {
+					mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							a.linkButton(tr("json.schema_sample"), func() { a.jsonInB.Set(sampleSchema) })
+							a.linkButton(tr("common.fill_sample"), func() {
+								a.jsonIn.Set(sampleJSON)
+								a.jsonInB.Set(`{"id":1024,"name":"tol-next","tags":["json","toolbox","cli"],"user":{"email":"dev@example.com","role":"maintainer"},"scores":[90,85]}`)
+								a.runJSON("struct_diff")
+							})
+						})
+						a.editorInput(a.jsonInB, tr("json.b_placeholder"), tr("json.b_aria"), a.scheduleJSON)
+					})
+				},
+			)
 		})
 	})
 }

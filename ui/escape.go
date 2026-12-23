@@ -42,19 +42,17 @@ type escapeSmartState struct {
 }
 
 func (a *App) escapePage() {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
+	t := mgoUntrackTheme()
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := a.pageColumn(t)
+	col := a.fillPageColumn(t)
 	col.Children(func() {
-		ant.Title(tr("escape.title"), ant.H3)
-		ant.Paragraph(tr("escape.desc"))
-		ant.Paragraph(tr("escape.gbk_hint"), ant.TextSecondary())
+		a.fillHeader(t, tr("escape.title"), tr("escape.desc"))
 
-		// 宽窗左输入右结果；窄窗 / 手机上下堆叠。
+		// 左（上）：输入 + 模式行；右（下）：结果。各占一半，框内滚动。
 		a.toolPanes(t, func() {
-			textArea(a.escIn, 8, tr("escape.placeholder"), tr("escape.aria"), a.scheduleEscape)
+			a.editorInput(a.escIn, tr("escape.placeholder"), tr("escape.aria"), a.scheduleEscape)
+			ant.Paragraph(tr("escape.gbk_hint"), ant.TextSecondary())
 
 			// 模式行：桌面端 3 个常用操作分段 + 「更多」下拉，手机端单个下拉列出全部文字操作；
 			// 「运行」靠右与下一行的示例 / 清空同一条右边缘，是 > 256 KiB 暂停后的显式执行入口，
@@ -103,23 +101,40 @@ func (a *App) escapePage() {
 				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearEscape))
 			})
 		}, func() {
-
+			a.errorAlert(a.escErr)
 			mgo.Dynamic(func() {
 				if a.escAutoPaused.Get() {
 					ant.Alert(tr("escape.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("escape.live_paused_desc", escapeAutoMaxBytes/1024)))
 				}
 			})
-			a.escapeSmartCard(t, tr)
-			a.errorAlert(a.escErr)
-			mgo.Dynamic(func() {
-				// 结果卡标题点明当前操作；图片 Data URI 等文件型结果没有对应操作，只显示「结果」。
-				_ = a.escRev.Get()
-				title := tr("escape.result")
-				if op := a.lastEscOp; slices.Contains(escapeTextOps, op) {
-					title = tr("common.result_op", tr(escapeOpLabelKey(op)))
-				}
-				a.resultCard(title, a.escOut)
-			})
+			// 结果与「智能识别」候选两个 tab：结果是当前操作的输出（撑满的只读带行号视图）。
+			a.resultTabs("escape",
+				[]string{tr("escape.result"), tr("escape.smart_title")},
+				func() {
+					mgo.Dynamic(func() {
+						// 结果卡标题点明当前操作；图片 Data URI 等文件型结果没有对应操作，只显示「结果」。
+						_ = a.escRev.Get()
+						title := tr("escape.result")
+						if op := a.lastEscOp; slices.Contains(escapeTextOps, op) {
+							title = tr("common.result_op", tr(escapeOpLabelKey(op)))
+						}
+						if strings.TrimSpace(a.escOut.Peek()) == "" {
+							ant.Paragraph(tr("escape.empty_hint"), ant.TextSecondary())
+							return
+						}
+						ant.Paragraph(title, ant.TextStrong())
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							a.linkButton(tr("common.copy_result"), func() { a.copyText(a.escOut.Peek()) })
+						})
+						a.codeViewer("escape_out", a.clip(a.escOut.Get()))
+					})
+				},
+				func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+						a.escapeSmartCard(t, tr)
+					})
+				},
+			)
 		})
 
 	})

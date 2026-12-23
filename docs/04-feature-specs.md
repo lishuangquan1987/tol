@@ -1947,3 +1947,24 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 | 手机 | 不横向溢出 | 24 页主输入与操作按钮都在视口内 | `TestMobileViewportKeepsMainInputsInside` |
 
 **未闭环（需真实机器）**：GPU 渲染下的整体观感（本机浏览器自动化不可用，布局以 `mgo.Tester` 渲染核对）；唤醒热键 + 剪贴板识别、窗口状态记忆、启动回到上次工具的实机手感。**有意不做**：设置页「自动执行」全局开关（会打断「填入示例」路径，§4.61）。
+
+## 4.71 工作台铺满布局：左右各半、框内滚动、结果 tab、行号编辑器；侧栏层级（2026-12-23）
+
+设计规格 `docs/superpowers/specs/2026-12-23-workbench-fill-layout-design.md`（用户确认：所有「输入 + 结果」页一次改完、手机也上下各半、简介压成一行、着色对比改用 MyGo diff 视图）。
+
+### 4.71.1 铺满布局（`ui/workbench.go`）
+
+- 9 个「输入 + 结果」页（JSON / 转义 / 格式转换 / 文本处理 / 文本对比 / 正则 / JWT / 证书 / Compose）不再整页滚动：`fillPageColumn` + `fillHeader`（标题与一行简介并排）+ `fillSplit`（桌面左右各半、手机上下各半，`toolPanes` 改为其封装，结果区不再是外层 ScrollView），`content()` 对这些页不套外层 ScrollView。没有「1440–1700 堆叠」的中间态；`paneBreakpoint` 不再使用。
+- 输入框换成 MyGo `ui/editor` 带行号编辑器（`editorInput`：行号、占位符、软换行、框内滚动、关闭自动补括号 / 折叠 / 缩进线），编辑器 ↔ 信号双向桥接（`Watch(Version)` → 信号 + onChange；`Watch(sig)` → `Buffer.Set`），清空 / 示例 / 用作输入 / 首页带入照常生效；进入页面仍自动聚焦。
+- 结果区换成只读带行号视图（`codeViewer`，按调用点缓存状态、内容变化时同步缓冲区保留滚动位置）；多个结果段落用 `ant.Tabs` 收纳（`resultTabs`）：文本对比 = 着色对比 / 行级 / unified，JSON = 结果 / 对比与 Schema 的 B 输入，文本处理 = 结果 / 统计，转义 = 结果 / 智能识别，正则 = 结果 / 代码生成 / 常用正则，JWT = 解析结果 / 签发；证书等结构化结果在框内 ScrollView 滚动。
+- 文本对比的「着色对比」用 `editor.DiffView`（左右对齐 + 连接线 + 行号，接近 VS Code）；勾选忽略空白 / 大小写后该组件不支持，退回原有逐行着色表并给出说明；超大输入省略时给词级标记文本兜底。
+- 踩坑：MyGo 元素默认 `Shrink` 为 0（保持自身尺寸），`Grow(1)` 的编辑器要让出空间必须显式 `Shrink(1)`；`Fill` 的列还要 `MinHeight(0)` 否则不会缩到一半；`ScrollView` 的 `MaxHeight` 不能让内容滚动，结果区要滚动就用固定高度 + 框内滚动。
+
+### 4.71.2 侧栏层级
+
+- 分组标题（父级）改为小一号、灰色、加粗、箭头在左的整行可点按钮，悬停浅底，分组之间留白；工具项（子级）正常字号并缩进到箭头右侧，「总览」与分组标题同层级——父子的起点与字重都不同，一眼可读（`navCaptionStyle` / `navGroupHeader` / `navItem`）。不给 33 个工具配图标：ant 与 MyGo 自带图标集只有约 30 个通用图标，没有贴切的。
+
+### 4.71.3 验证
+
+- 渲染核对（`mgo.Tester`，1440×900 与 390×844）：9 页均无整页滚动条、两区各半、输入 / 结果在框内滚动、tab 可切、行号可见。
+- 测试：`TestToolPanesSideBySideWhenWideStackedWhenNarrow` 改为 `TestToolPanesSideBySideOnDesktopStackedOnMobile`（桌面窄窗也左右各半、手机上下）；`TestResultBlockScrollsAndExpands` 改为直接验证 `codeBlock`（仍用于非铺满页）；`TestTextAreaHeightStaysFixedWithLongContent` 改为「铺满页编辑器不随内容长高」；JSON / 转义的 B 面板与智能识别测试改为先切 tab。全量 `go test ./ui/`、`mygo vet`、i18n key 扫描通过。

@@ -1,0 +1,221 @@
+package ui
+
+import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
+)
+
+// fillPages 列出「输入 + 结果」的铺满页：它们的页面不套外层 ScrollView，标题一行、
+// 工具条一行，剩余高度全部给输入区与结果区，两个区域各自在框内滚动（设计规格：
+// docs/superpowers/specs/2026-12-23-workbench-fill-layout-design.md）。
+var fillPages = map[string]bool{
+	"json": true, "escape": true, "convert": true, "text": true, "diff": true,
+	"regex": true, "jwt": true, "cert": true, "compose": true,
+}
+
+// tSpace 是主题间距度量的简写：tSpace(n) == mgoUntrackTheme().Space(n)。
+func tSpace(n float32) float32 { return mgoUntrackTheme().Space(n) }
+
+// fillPageColumn 是铺满页的根列：撑满外壳给的高度，内边距比普通页收紧，把空间留给内容。
+func (a *App) fillPageColumn(t *ui.Theme) ui.Element {
+	pad := t.Space(4)
+	gap := t.Space(2)
+	if a.isMobile() {
+		pad = t.Space(3)
+	}
+	return ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(pad), s.Gap(gap))
+}
+
+// fillSplit 把页面剩余高度（或宽度）对半分给两块区域：桌面左右、手机上下。
+// 每块内部自己滚动；MinHeight(0) / MinWidth(0) 让 Grow 的一块真的能缩到一半。
+func (a *App) fillSplit(t *ui.Theme, first, second func()) {
+	half := func() ui.Element {
+		return ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2)))
+	}
+	if a.isMobile() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Gap(t.Space(2))).Children(func() {
+			half().Style(s.Height(s.Fill), s.MinHeight(0)).Children(first)
+			half().Style(s.Height(s.Fill), s.MinHeight(0)).Children(second)
+		})
+		return
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Gap(t.Space(3))).Children(func() {
+		half().Style(s.Height(s.Fill), s.MinWidth(0)).Children(first)
+		half().Style(s.Height(s.Fill), s.MinWidth(0)).Children(second)
+	})
+}
+
+// fillSplitVertical 把剩余高度对半分给上下两块（桌面与手机相同），用于「两个输入 + 结果」
+// 这类需要横向空间的页（如文本对比的左右对齐视图）。
+func (a *App) fillSplitVertical(t *ui.Theme, first, second func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Gap(t.Space(2))).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(first)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(second)
+	})
+}
+
+// fillHeader 是铺满页的标题行：标题与一行简介并排（窄时简介换到下一行），把高度让给内容。
+func (a *App) fillHeader(t *ui.Theme, title, desc string) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		ant.Title(title, ant.H4)
+		if desc != "" {
+			ant.Paragraph(desc, ant.TextSecondary())
+		}
+	})
+}
+
+// editorFrame 是带行号编辑器的外框：与 ant 输入框同款描边 / 圆角 / 悬停与聚焦主色描边。
+// 内层编辑器必须在 Children 闭包里创建（MyGo 在构造时把元素挂到当前父容器）。
+func editorFrame(t *ui.Theme) ui.Element {
+	hover := ant.HoverColor(t, t.Accent)
+	return ui.Row().Style(
+		s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Align(s.Stretch),
+		s.Radius(t.Radius), s.Background(t.Surface),
+		s.BorderWidth(1), s.BorderColor(t.Border),
+		s.Hover(s.BorderColor(hover)),
+		s.FocusWithin(s.BorderColor(hover), s.Shadow(s.BoxShadow{Spread: 2, Color: hover.Alpha(0.1)})),
+	)
+}
+
+// inputEditor 返回（并缓存）某个输入信号对应的编辑器状态：带行号、占位符、软换行，
+// 关掉自动补括号 / 折叠 / 缩进线——这是粘贴和处理文本的工具，不是写代码的 IDE。
+func (a *App) inputEditor(sig *ui.Signal[string], ph, aria string) *editor.State {
+	if a.editors == nil {
+		a.editors = map[*ui.Signal[string]]*editor.State{}
+	}
+	if st, ok := a.editors[sig]; ok {
+		return st
+	}
+	st := &editor.State{
+		Buffer:         editor.NewBuffer(sig.Peek()),
+		LineNumbers:    editor.LineNumbersOn,
+		SoftWrap:       true,
+		NoAutoClose:    true,
+		NoFolding:      true,
+		NoIndentGuides: true,
+		Placeholder:    ph,
+		Label:          aria,
+	}
+	a.editors[sig] = st
+	return st
+}
+
+// editorInput 渲染「带行号的多行输入」并桥接编辑器与信号：
+//   - 编辑器里打字 / 粘贴 → 写回信号并调用 onChange（沿用各页的自动执行防抖）；
+//   - 信号被程序改写（清空 / 填入示例 / 用作输入 / 首页带入）→ 同步到编辑器。
+//
+// 两个 Watch 都只在内容真的不同时才写，不会互相触发成环。
+func (a *App) editorInput(sig *ui.Signal[string], ph, aria string, onChange func()) ui.Element {
+	t := mgoUntrackTheme()
+	st := a.inputEditor(sig, ph, aria)
+	ui.Watch(sig.Get, func(text, _ string) {
+		if st.Buffer.String() != text {
+			st.Buffer.Set(text)
+		}
+	})
+	ui.Watch(st.Version, func(_, _ uint64) {
+		text := st.Buffer.String()
+		if sig.Peek() != text {
+			sig.Set(text)
+			if onChange != nil {
+				onChange()
+			}
+		}
+	})
+	frame := editorFrame(t)
+	frame.Children(func() {
+		el := focusOnEnter(editor.View(st))
+		el.Style(s.Grow(1), s.Shrink(1), s.Width(s.Fill), s.MinHeight(0))
+	})
+	return frame
+}
+
+// codeViewer 渲染只读的带行号结果视图：内容变化时同步到缓冲区（保留滚动位置），
+// 框内滚动，超长结果不再需要「展开全部」。key 标识调用点，让同一个位置复用同一份状态。
+func (a *App) codeViewer(key, text string) ui.Element {
+	t := mgoUntrackTheme()
+	if a.viewers == nil {
+		a.viewers = map[string]*editor.State{}
+	}
+	st, ok := a.viewers[key]
+	if !ok {
+		st = &editor.State{
+			Buffer:         editor.NewBuffer(text),
+			ReadOnly:       true,
+			LineNumbers:    editor.LineNumbersOn,
+			SoftWrap:       true,
+			NoFolding:      true,
+			NoIndentGuides: true,
+			Label:          a.t("common.result_region"),
+		}
+		a.viewers[key] = st
+	} else if st.Buffer.String() != text {
+		st.Buffer.Set(text)
+	}
+	frame := editorFrame(t)
+	frame.Children(func() {
+		editor.View(st).Style(s.Grow(1), s.Shrink(1), s.Width(s.Fill), s.MinHeight(0))
+	})
+	return frame
+}
+
+// tabState 返回（并缓存）某个结果区的 tab 选中下标信号。
+func (a *App) tabState(key string) *ui.Signal[int] {
+	if a.tabs == nil {
+		a.tabs = map[string]*ui.Signal[int]{}
+	}
+	if sel, ok := a.tabs[key]; ok {
+		return sel
+	}
+	sel := ui.NewSignal(0)
+	a.tabs[key] = sel
+	return sel
+}
+
+// fillResultCard 是铺满页的结果卡：标题点明操作、「复制结果」与可选的附加按钮，
+// 下方是撑满剩余高度的只读带行号视图。读信号，随信号变化重建；结果为空时不渲染。
+func (a *App) fillResultCard(key, title string, out *ui.Signal[string], extra ...func()) {
+	ui.Dynamic(func() {
+		val := out.Get()
+		if strings.TrimSpace(val) == "" {
+			return
+		}
+		ant.Paragraph(title, ant.TextStrong())
+		ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			a.linkButton(a.t("common.copy_result"), func() { a.copyText(out.Peek()) })
+			for _, fn := range extra {
+				fn()
+			}
+		})
+		a.codeViewer(key, a.clip(val))
+	})
+}
+
+// resultTabs 渲染「多个结果段落」的 tab 头，并按选中下标切换内容；labels 与 bodies 一一对应，
+// 内容区占满剩余高度。labels 为空时什么都不渲染；只有一段时直接渲染它，不出 tab 头。
+func (a *App) resultTabs(key string, labels []string, bodies ...func()) {
+	if len(labels) == 0 {
+		return
+	}
+	if len(labels) == 1 {
+		bodies[0]()
+		return
+	}
+	sel := a.tabState(key)
+	items := make([]ant.TabItem, len(labels))
+	for i, l := range labels {
+		items[i] = ant.Tab(l)
+	}
+	ant.Tabs(sel, items, ant.TabsSize(ant.Small))
+	ui.Dynamic(func() {
+		i := sel.Get()
+		if i < 0 || i >= len(bodies) {
+			i = 0
+		}
+		bodies[i]()
+	})
+}

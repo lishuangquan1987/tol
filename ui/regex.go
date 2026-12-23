@@ -50,16 +50,15 @@ type regexCodeSnapshot struct {
 }
 
 func (a *App) regexPage() {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
+	t := mgoUntrackTheme()
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := a.pageColumn(t)
+	col := a.fillPageColumn(t)
 	col.Children(func() {
-		ant.Title(tr("regex.title"), ant.H3)
-		ant.Paragraph(tr("regex.desc"))
+		a.fillHeader(t, tr("regex.title"), tr("regex.desc"))
 
-		// 宽窗左输入（模式 / 标志 / 测试文本 / 替换 / 常用预设）、右匹配反馈与代码；窄窗 / 手机上下堆叠。
+		// 左（上）：模式 / 标志 / 测试文本 / 替换；右（下）：匹配结果、代码生成、常用预设三个 tab。
+		// 各占一半，框内滚动。
 		a.toolPanes(t, func() {
 			mainTextInput(a.rePattern, tr("regex.pattern_placeholder"), tr("regex.pattern_aria"), a.scheduleRegex)
 
@@ -79,7 +78,7 @@ func (a *App) regexPage() {
 				}
 			})
 
-			textArea(a.reInput, 6, tr("regex.input_placeholder"), tr("regex.input_aria"), a.scheduleRegex)
+			a.editorInput(a.reInput, tr("regex.input_placeholder"), tr("regex.input_aria"), a.scheduleRegex)
 
 			a.inlineFieldRow(t, func() {
 				ant.TextInput(a.reRepl,
@@ -97,31 +96,48 @@ func (a *App) regexPage() {
 				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearRegex))
 			})
 
-			a.section(tr("regex.presets_title"), func() {
-				ant.Paragraph(tr("regex.presets_hint"), ant.TextSecondary())
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-					for _, p := range regexx.Presets {
-						p := p
-						ant.Button(tr("regex.preset."+p.Key), ant.OnClick(func() {
-							a.rePattern.Set(p.Pattern)
-							a.reInput.Set(p.Sample)
-							a.runRegex("find")
-						}))
-					}
-				})
-			})
 		}, func() {
 			a.errorAlert(a.reErr)
-			a.regexFeedback(t, tr)
-
-			a.section(tr("regex.code_title"), func() {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-					ant.Button(tr("regex.code_go"), ant.OnClick(func() { a.genRegexCode("go") }))
-					ant.Button(tr("regex.code_js"), ant.OnClick(func() { a.genRegexCode("js") }))
-					ant.Button(tr("regex.code_python"), ant.OnClick(func() { a.genRegexCode("python") }))
-				})
-				a.resultCard(tr("regex.code_result"), a.reCode)
-			})
+			a.resultTabs("regex",
+				[]string{tr("regex.result_title"), tr("regex.code_title"), tr("regex.presets_title")},
+				func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+						a.regexFeedback(t, tr)
+					})
+				},
+				func() {
+					mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(2))).Children(func() {
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+							ant.Button(tr("regex.code_go"), ant.OnClick(func() { a.genRegexCode("go") }))
+							ant.Button(tr("regex.code_js"), ant.OnClick(func() { a.genRegexCode("js") }))
+							ant.Button(tr("regex.code_python"), ant.OnClick(func() { a.genRegexCode("python") }))
+						})
+						mgo.Dynamic(func() {
+							code := a.reCode.Get()
+							if strings.TrimSpace(code) == "" {
+								ant.Paragraph(tr("regex.code_empty"), ant.TextSecondary())
+								return
+							}
+							a.codeViewer("regex_code", a.clip(code))
+						})
+					})
+				},
+				func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+						ant.Paragraph(tr("regex.presets_hint"), ant.TextSecondary())
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+							for _, p := range regexx.Presets {
+								p := p
+								ant.Button(tr("regex.preset."+p.Key), ant.OnClick(func() {
+									a.rePattern.Set(p.Pattern)
+									a.reInput.Set(p.Sample)
+									a.runRegex("find")
+								}))
+							}
+						})
+					})
+				},
+			)
 		})
 	})
 }

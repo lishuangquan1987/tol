@@ -7,6 +7,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/lishuangquan1987/mygo-antdesign/v2/ant"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
@@ -35,37 +36,12 @@ type diffViewState struct {
 }
 
 func (a *App) diffPage() {
-	c := mgo.Current()
-	t := mgo.Untrack(c.Theme)
+	t := mgoUntrackTheme()
 	lang := a.lang.Peek()
 	tr := func(key string, args ...any) string { return i18n.T(lang, key, args...) }
-	col := a.pageColumn(t)
+	col := a.fillPageColumn(t)
 	col.Children(func() {
-		ant.Title(tr("diff.title"), ant.H3)
-		ant.Paragraph(tr("diff.desc"))
-
-		rows := 12
-		if a.isMobile() {
-			rows = 8
-		}
-		pane := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
-			mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.Gap(t.Space(2))).Children(func() {
-				ant.Paragraph(tr(labelKey), ant.TextStrong())
-				textArea(sig, rows, tr(phKey), tr(ariaKey), a.scheduleDiff)
-			})
-		}
-		if a.isMobile() {
-			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-				pane("diff.left_label", "diff.left_ph", "diff.left_aria", a.diffA)
-				pane("diff.right_label", "diff.right_ph", "diff.right_aria", a.diffB)
-			})
-		} else {
-			row := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)))
-			row.Children(func() {
-				pane("diff.left_label", "diff.left_ph", "diff.left_aria", a.diffA)
-				pane("diff.right_label", "diff.right_ph", "diff.right_aria", a.diffB)
-			})
-		}
+		a.fillHeader(t, tr("diff.title"), tr("diff.desc"))
 
 		fillSample := func() {
 			a.diffA.Set(sampleDiffA)
@@ -73,61 +49,117 @@ func (a *App) diffPage() {
 			a.runDiff()
 		}
 
-		// 桌面端选项与操作合为一条工具栏（左侧选项、右侧按钮），移动端上下两行。
-		if a.isMobile() {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.scheduleDiff))
-				ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.scheduleDiff))
-			})
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-				ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
-				ant.Button(tr("diff.swap"), ant.ButtonText(), ant.OnClick(a.swapDiff))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(fillSample))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearDiff))
-			})
-		} else {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.scheduleDiff))
-				ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.scheduleDiff))
-				mgo.Box().Style(s.Grow(1))
-				ant.Button(tr("diff.swap"), ant.ButtonText(), ant.OnClick(a.swapDiff))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(fillSample))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearDiff))
-				ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
-			})
-		}
-
 		mgo.Dynamic(func() {
 			if a.diffAutoPaused.Get() {
 				ant.Alert(tr("diff.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("diff.live_paused_desc", diffAutoMaxBytes/1024)))
 			}
 		})
-
-		mgo.Dynamic(func() {
-			if st := a.diffSum.Get(); st != "" {
-				ant.Paragraph(st, ant.TextStrong())
-			}
-		})
 		a.errorAlert(a.diffNote)
 
-		a.diffVisualCard(t, tr)
-		// 着色预览已经表达词级改动时不再重复铺开标记文本；仅在预览被省略
-		// （大输入 / 超多行）时把它作为可复制的兜底结果。
+		// 工具条：左侧选项、右侧按钮，窄时自动换行。
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ant.Checkbox(a.diffIgnoreSpace, tr("diff.ignore_space"), ant.OnChange(a.scheduleDiff))
+			ant.Checkbox(a.diffIgnoreCase, tr("diff.ignore_case"), ant.OnChange(a.scheduleDiff))
+			mgo.Box().Style(s.Grow(1))
+			ant.Button(tr("diff.swap"), ant.ButtonText(), ant.OnClick(a.swapDiff))
+			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(fillSample))
+			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearDiff))
+			ant.Button(tr("diff.run"), ant.Primary(), ant.OnClick(a.runDiff))
+		})
+
+		// 上半：两个带行号的输入左右各半；下半：结果（tab 收纳多个段落），各自框内滚动。
+		inputs := func() {
+			a.fillSplit(t,
+				func() { a.diffPane(tr("diff.left_label"), tr("diff.left_ph"), tr("diff.left_aria"), a.diffA) },
+				func() { a.diffPane(tr("diff.right_label"), tr("diff.right_ph"), tr("diff.right_aria"), a.diffB) },
+			)
+		}
+		results := func() {
+			mgo.Dynamic(func() {
+				aTxt, bTxt, sum := a.diffA.Get(), a.diffB.Get(), a.diffSum.Get()
+				if strings.TrimSpace(aTxt) == "" && strings.TrimSpace(bTxt) == "" {
+					ant.Paragraph(tr("diff.empty_hint"), ant.TextSecondary())
+					return
+				}
+				if sum != "" {
+					ant.Paragraph(sum, ant.TextStrong())
+				}
+			})
+			a.resultTabs("diff",
+				[]string{tr("diff.visual_title"), tr("diff.lines_title"), tr("diff.unified_title")},
+				func() { a.diffVisualBody(t, tr) },
+				func() { a.diffTextResult("diff_lines", a.diffOut) },
+				func() { a.diffTextResult("diff_uni", a.diffUni) },
+			)
+		}
+		a.fillSplitVertical(t, inputs, results)
+	})
+}
+
+// diffPane 是一侧输入：小标题 + 带行号的编辑器（撑满所在区域）。
+func (a *App) diffPane(label, ph, aria string, sig *mgo.Signal[string]) {
+	mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(tSpace(1))).Children(func() {
+		ant.Paragraph(label, ant.TextStrong())
+		a.editorInput(sig, ph, aria, a.scheduleDiff)
+	})
+}
+
+// diffTextResult 是可复制的文本结果（行级 / unified）：复制按钮 + 只读带行号视图。
+func (a *App) diffTextResult(key string, sig *mgo.Signal[string]) {
+	mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(tSpace(1))).Children(func() {
 		mgo.Dynamic(func() {
-			st := a.diffView.Get()
-			val := a.diffWord.Get()
-			if st == nil || !st.Omitted || strings.TrimSpace(val) == "" {
+			out := sig.Get()
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Align(s.Center)).Children(func() {
+				a.linkButton(a.t("common.copy_result"), func() { a.copyText(out) })
+			})
+			a.codeViewer(key, a.clip(out))
+		})
+	})
+}
+
+// diffVisualBody 是「着色对比」tab：未勾选忽略选项时用 MyGo 的左右对齐 diff 视图
+// （连接线 + 行号，接近 VS Code）；勾选后该组件不支持忽略，退回手工着色表；
+// 预览被省略（超大输入）时给出词级标记文本兜底。
+func (a *App) diffVisualBody(t *mgo.Theme, tr func(string, ...any) string) {
+	mgo.Dynamic(func() {
+		if a.diffIgnoreSpace.Get() || a.diffIgnoreCase.Get() {
+			ant.Paragraph(tr("diff.visual_ignore_note"), ant.TextSecondary())
+			a.diffVisualCard(t, tr)
+			return
+		}
+		if st := a.diffView.Get(); st != nil && st.Omitted {
+			if val := a.diffWord.Get(); strings.TrimSpace(val) != "" {
+				ant.Paragraph(tr("diff.visual_omitted"), ant.TextSecondary())
+				a.codeViewer("diff_word", a.clip(val))
 				return
 			}
-			a.section(tr("diff.word_title"), func() {
-				a.codeBlock(a.clip(val))
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
-					ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(val) }))
-				})
-			})
-		})
-		a.resultCard(tr("diff.lines_title"), a.diffOut)
-		a.resultCard(tr("diff.unified_title"), a.diffUni)
+		}
+		a.diffViewEditor()
+	})
+}
+
+// diffViewEditor 渲染 MyGo 的左右对齐 diff 视图：两侧文本变化时同步缓冲区，视图自行比较；
+// 显示全部行（不折叠未变段落）、软换行、行号与连接线。
+func (a *App) diffViewEditor() {
+	mgo.Dynamic(func() {
+		oldText, newText := a.diffA.Get(), a.diffB.Get()
+		if a.diffVS == nil {
+			a.diffVS = &editor.DiffState{
+				Old:             editor.NewBuffer(oldText),
+				New:             editor.NewBuffer(newText),
+				Layout:          editor.DiffSplit,
+				Wrap:            true,
+				ExpandUnchanged: true,
+				Connectors:      true,
+			}
+		}
+		if a.diffVS.Old.String() != oldText {
+			a.diffVS.Old.Set(oldText)
+		}
+		if a.diffVS.New.String() != newText {
+			a.diffVS.New.Set(newText)
+		}
+		editor.DiffView(a.diffVS).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
 	})
 }
 
