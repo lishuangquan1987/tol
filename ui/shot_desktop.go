@@ -34,6 +34,9 @@ type shotDisplay struct {
 	X, Y          int
 	Width, Height int
 	Scale         float64
+	// WorkArea 为 true 表示上面的矩形是显示器工作区（不含任务栏 / Dock / 菜单栏），
+	// 覆盖层与抓取范围都只占工作区；false 时退回整块显示器。
+	WorkArea bool
 }
 
 type shotEditor struct {
@@ -131,11 +134,7 @@ func (a *App) startShot() {
 	// 抓取光标所在显示器；Bounds 为 DIP 屏幕坐标，可含负坐标（多屏虚拟桌面）。
 	cursor := mygo.Screen.CursorScreenPoint()
 	disp := mygo.Screen.DisplayNearestPoint(cursor)
-	sd := shotDisplay{Label: disp.Label, Scale: disp.ScaleFactor}
-	if disp.Bounds.Width > 0 && disp.Bounds.Height > 0 {
-		sd.X, sd.Y = disp.Bounds.X, disp.Bounds.Y
-		sd.Width, sd.Height = disp.Bounds.Width, disp.Bounds.Height
-	}
+	sd := shotDisplayFor(disp)
 	// 隐藏自身主窗口避免把 TOL 截进画面（微信式默认行为）；
 	// 用户可在设置里关闭"截图时隐藏主窗口"，关闭后直接抓屏不隐藏。
 	restoreMain := false
@@ -152,12 +151,13 @@ func (a *App) startShot() {
 		}
 	}
 	target := platform.DisplayTarget{
-		Label:  disp.Label,
-		X:      sd.X,
-		Y:      sd.Y,
-		Width:  sd.Width,
-		Height: sd.Height,
-		Scale:  sd.Scale,
+		Label:    disp.Label,
+		X:        sd.X,
+		Y:        sd.Y,
+		Width:    sd.Width,
+		Height:   sd.Height,
+		Scale:    sd.Scale,
+		WorkArea: sd.WorkArea,
 	}
 	go func() {
 		if waitForFade {
@@ -223,6 +223,24 @@ func (a *App) startShot() {
 		}
 		mygo.RunOnMain(func() { a.openShotWindow(img, sd, restoreMain) })
 	}()
+}
+
+// shotDisplayFor 选择截图抓取与覆盖层使用的显示器几何：优先 MyGo 报告的可用工作区
+// （Windows 为 rcWork，不含任务栏 / appbar；其他桌面不含 Dock / 菜单栏），这样全屏
+// 截图不会截进任务栏，覆盖层与浮动工具栏也只在任务栏上方布局，不会被任务栏挡住。
+// 工作区无效（零尺寸）时退回整块显示器。
+func shotDisplayFor(disp mygo.Display) shotDisplay {
+	sd := shotDisplay{Label: disp.Label, Scale: disp.ScaleFactor}
+	area := disp.Bounds
+	if wa := disp.WorkArea; wa.Width > 0 && wa.Height > 0 {
+		area = wa
+		sd.WorkArea = true
+	}
+	if area.Width > 0 && area.Height > 0 {
+		sd.X, sd.Y = area.X, area.Y
+		sd.Width, sd.Height = area.Width, area.Height
+	}
+	return sd
 }
 
 // setShotErr 保存原始错误并渲染当前语言；语言切换后 refreshOutputs 只重译，
@@ -326,12 +344,13 @@ func (a *App) openShotWindow(img image.Image, sd shotDisplay, restoreMain bool) 
 		dispX:       sd.X,
 		dispY:       sd.Y,
 		target: platform.DisplayTarget{
-			Label:  sd.Label,
-			X:      sd.X,
-			Y:      sd.Y,
-			Width:  sd.Width,
-			Height: sd.Height,
-			Scale:  sd.Scale,
+			Label:    sd.Label,
+			X:        sd.X,
+			Y:        sd.Y,
+			Width:    sd.Width,
+			Height:   sd.Height,
+			Scale:    sd.Scale,
+			WorkArea: sd.WorkArea,
 		},
 	}
 	// 覆盖层刚出现时还没有指针移动事件：用当前光标位置初始化悬停点，

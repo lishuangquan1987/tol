@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	mygo "github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
 
@@ -247,6 +248,36 @@ func TestShotBarLayout(t *testing.T) {
 	x, y = shotBarLayout(400, 200, 1000, 400, 2, 2, 1000, 800, 560, 84, 8)
 	if y != 208 { // 选区底部 200 DIP + 8
 		t.Fatalf("hidpi bar y = %v, want 208 (x=%v)", y, x)
+	}
+}
+
+// 2026-12-23 实机反馈：全屏截图时工具栏贴到整屏底部会被 Windows 任务栏遮住。
+// 截图抓取 / 覆盖层改用显示器工作区：全屏选区 = 工作区整块，工具栏底边停在任务栏上沿之上。
+func TestShotDisplayUsesWorkAreaAboveTaskbar(t *testing.T) {
+	disp := mygo.Display{
+		Label:       `\\.\DISPLAY1`,
+		Bounds:      mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1080},
+		WorkArea:    mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1032}, // 底部 48 DIP 任务栏
+		ScaleFactor: 1.5,
+	}
+	sd := shotDisplayFor(disp)
+	if !sd.WorkArea || sd.X != 0 || sd.Y != 0 || sd.Width != 1920 || sd.Height != 1032 || sd.Scale != 1.5 {
+		t.Fatalf("shotDisplayFor = %+v, want work area 1920x1032 above the taskbar", sd)
+	}
+	scale := sd.Scale
+	_, y := shotBarLayout(0, 0, float64(sd.Width)*scale, float64(sd.Height)*scale, scale, scale,
+		sd.Width, sd.Height, shotBarWidth, shotBarHeight, 8)
+	taskbarTop := float64(disp.WorkArea.Y + disp.WorkArea.Height)
+	if y < 0 || y+shotBarHeight > taskbarTop {
+		t.Fatalf("fullscreen toolbar at y=%.0f..%.0f overlaps taskbar from %.0f DIP", y, y+shotBarHeight, taskbarTop)
+	}
+	if y+shotBarHeight > float64(sd.Height) {
+		t.Fatalf("fullscreen toolbar bottom %.0f exceeds work area height %d", y+shotBarHeight, sd.Height)
+	}
+	// 工作区无效（零尺寸）时退回整块显示器，不产生零大小覆盖层。
+	noWork := shotDisplayFor(mygo.Display{Bounds: disp.Bounds, ScaleFactor: 1})
+	if noWork.WorkArea || noWork.Width != 1920 || noWork.Height != 1080 {
+		t.Fatalf("zero work area should fall back to display bounds: %+v", noWork)
 	}
 }
 

@@ -34,6 +34,10 @@ type DisplayTarget struct {
 	X, Y          int
 	Width, Height int
 	Scale         float64
+	// WorkArea 为 true 时 X/Y/Width/Height 描述该显示器的可用工作区（Windows 的
+	// rcWork，不含任务栏 / appbar；macOS 不含菜单栏与 Dock），而不是整块显示器。
+	// 截图覆盖层据此只覆盖、只抓取工作区，全屏截图不含任务栏，工具栏也留在任务栏上方。
+	WorkArea bool
 }
 
 // FileFilter 是文件选择对话框的过滤条件。

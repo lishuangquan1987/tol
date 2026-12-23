@@ -243,7 +243,7 @@ var extraZh = map[string]string{
 	"err.image.favicon_size": "favicon 尺寸必须在 1–256 之间",
 
 	"shot.title":                   "桌面截图",
-	"shot.desc":                    "微信式截图：全局快捷键唤起，冻结当前屏幕，框选区域（带放大镜取色）后标注（矩形 / 椭圆 / 箭头 / 画笔 / 马赛克 / 序号），工具栏紧贴选区；可复制到剪贴板、保存、贴到 TOL 窗口或钉在桌面最上层。",
+	"shot.desc":                    "微信式截图：全局快捷键唤起，冻结当前屏幕（截屏范围为显示器工作区，不含任务栏 / Dock / 菜单栏），框选区域（带放大镜取色）后标注（矩形 / 椭圆 / 箭头 / 画笔 / 马赛克 / 序号），工具栏紧贴选区且不会落到任务栏下面；可复制到剪贴板、保存、贴到 TOL 窗口或钉在桌面最上层。",
 	"shot.start":                   "立即截图",
 	"shot.shortcut":                "全局快捷键：%s",
 	"shot.shortcut_none":           "未设置全局快捷键（可在设置中开启）",
@@ -762,7 +762,7 @@ var extraEn = map[string]string{
 	"err.image.favicon_size": "Favicon size must be between 1 and 256",
 
 	"shot.title":                   "Desktop screenshot",
-	"shot.desc":                    "WeChat-style screenshot: global hotkey freezes the screen, select a region (with magnifier and color picker), annotate (rect / ellipse / arrow / pen / mosaic / text / number) with a toolbar attached to the selection, then copy, save, send to TOL, or pin on top of the desktop.",
+	"shot.desc":                    "WeChat-style screenshot: global hotkey freezes the screen (captures the display work area, excluding the taskbar, Dock and menu bar), select a region (with magnifier and color picker), annotate (rect / ellipse / arrow / pen / mosaic / text / number) with a toolbar attached to the selection and kept above the taskbar, then copy, save, send to TOL, or pin on top of the desktop.",
 	"shot.start":                   "Capture now",
 	"shot.shortcut":                "Global shortcut: %s",
 	"shot.shortcut_none":           "No global shortcut (enable it in Settings)",

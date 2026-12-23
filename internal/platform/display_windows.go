@@ -18,12 +18,19 @@ import (
 type winDisplay struct {
 	handle uintptr
 	pixel  winRect
+	work   winRect // 物理像素可用工作区（rcWork，不含任务栏 / appbar）
 	dipX   int
 	dipY   int
 	dipW   int
 	dipH   int
-	dpi    int
-	scale  float64
+	// 工作区的 DIP 矩形，换算口径与 MyGo 的 dipSpace.displayDIPs 一致：
+	// 原点 = 显示器 DIP 原点 + 区内偏移按自身 DPI 换算；尺寸按自身 DPI 换算。
+	workDipX int
+	workDipY int
+	workDipW int
+	workDipH int
+	dpi      int
+	scale    float64
 }
 
 var (
@@ -102,7 +109,11 @@ func listWindowsDisplays() []winDisplay {
 		if dpi <= 0 {
 			dpi = systemDPIWin()
 		}
-		raw = append(raw, winDisplay{handle: h, pixel: mi.Monitor, dpi: dpi, scale: float64(dpi) / 96})
+		work := mi.Work
+		if work.Right <= work.Left || work.Bottom <= work.Top {
+			work = mi.Monitor
+		}
+		raw = append(raw, winDisplay{handle: h, pixel: mi.Monitor, work: work, dpi: dpi, scale: float64(dpi) / 96})
 	}
 	minDPI := systemDPIWin()
 	for i := range raw {
@@ -118,6 +129,10 @@ func listWindowsDisplays() []winDisplay {
 		d.dipY = winScaled(int(d.pixel.Top), 96, minDPI)
 		d.dipW = winScaled(pxW, 96, d.dpi)
 		d.dipH = winScaled(pxH, 96, d.dpi)
+		d.workDipX = d.dipX + winScaled(int(d.work.Left)-int(d.pixel.Left), 96, d.dpi)
+		d.workDipY = d.dipY + winScaled(int(d.work.Top)-int(d.pixel.Top), 96, d.dpi)
+		d.workDipW = winScaled(int(d.work.Right-d.work.Left), 96, d.dpi)
+		d.workDipH = winScaled(int(d.work.Bottom-d.work.Top), 96, d.dpi)
 	}
 	return raw
 }
@@ -159,26 +174,38 @@ func resolveDisplayTarget(t DisplayTarget) (winRect, error) {
 		return cursorMonitorRect()
 	}
 	ds := listWindowsDisplays()
+	type choice struct {
+		rect       winRect
+		x, y, w, h int
+	}
+	cands := make([]choice, 0, len(ds))
 	for _, d := range ds {
-		if d.dipX == t.X && d.dipY == t.Y && d.dipW == t.Width && d.dipH == t.Height {
-			return d.pixel, nil
+		if t.WorkArea {
+			cands = append(cands, choice{d.work, d.workDipX, d.workDipY, d.workDipW, d.workDipH})
+		} else {
+			cands = append(cands, choice{d.pixel, d.dipX, d.dipY, d.dipW, d.dipH})
+		}
+	}
+	for _, c := range cands {
+		if c.x == t.X && c.y == t.Y && c.w == t.Width && c.h == t.Height {
+			return c.rect, nil
 		}
 	}
 	best := -1
 	bestScore := math.MaxInt
-	for i, d := range ds {
-		score := intAbs(d.dipX-t.X) + intAbs(d.dipY-t.Y) + intAbs(d.dipW-t.Width) + intAbs(d.dipH-t.Height)
+	for i, c := range cands {
+		score := intAbs(c.x-t.X) + intAbs(c.y-t.Y) + intAbs(c.w-t.Width) + intAbs(c.h-t.Height)
 		if score < bestScore {
 			best, bestScore = i, score
 		}
 	}
 	if best >= 0 && bestScore <= 8 {
-		return ds[best].pixel, nil
+		return cands[best].rect, nil
 	}
 	cx, cy := t.X+t.Width/2, t.Y+t.Height/2
-	for _, d := range ds {
-		if cx >= d.dipX && cx < d.dipX+d.dipW && cy >= d.dipY && cy < d.dipY+d.dipH {
-			return d.pixel, nil
+	for _, c := range cands {
+		if cx >= c.x && cx < c.x+c.w && cy >= c.y && cy < c.y+c.h {
+			return c.rect, nil
 		}
 	}
 	sc := t.Scale

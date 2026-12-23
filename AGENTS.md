@@ -60,6 +60,8 @@
 
 - Round 30 全站巡检类似空框问题（`docs/04` §4.78）：渲染 home / settings / 33 个工具页默认态 + 铺满页非默认 tab。非铺满页是单栏布局，无左右双框问题；同类问题在铺满页的自定义结果 tab：regex 结果 / 常用正则、jwt 解析 / 签发、cert 列表、escape 智能识别、text 统计没有描边面板；regex 代码生成按钮与 json 对比示例按钮放在内容区顶部，把右框顶边压到左框之下。修复：新增 `resultPanel`（Surface + 圆角 + 1px Border + Padding + 撑满高度）套住上述自定义结果；regex 语言按钮与 json 对比示例按钮移入右栏头；新增 `TestTabbedResultPanelsStayAlignedWithInput`。渲染复核填充态 + 空态 + 默认态；`go test ./...`、`go vet`、`mygo vet`、六端交叉编译通过（隔离 worktree 验证，未混入并行 OCR 未完成文件）。
 
+- Round 31 截图全屏避开任务栏（`docs/04` §4.80）：Windows 全屏截图时工具栏落在整屏底部被任务栏遮住。`shotDisplayFor(disp)` 优先用 MyGo `Display.WorkArea`（rcWork，不含任务栏 / appbar、Dock / 菜单栏；零尺寸回退 Bounds）作为抓取范围与覆盖层几何；`shotDisplay.WorkArea` + `platform.DisplayTarget.WorkArea` 传给 `openShotWindow` 的 `ed.target`（探测 / 取色原点 = 工作区物理原点）；`display_windows.go` 记录 `rcWork` 物理矩形与 DIP，并在 `WorkArea` 时解析到它；`dispH` = 工作区高度故全屏选区时工具栏底边 = workH−8（任务栏上方）。本机实测：显示器 1920×1080 → 工作区 1032（48px 任务栏），另一屏 1792×1120 → 1792×1072；`TestResolveAndCaptureDisplayWorkArea` 真机通过（抓取图不含任务栏），`TestShotDisplayUsesWorkAreaAboveTaskbar` 通过；`shot.desc` 中英更新。全量 `-skip TestWindowProbeSkipsOwnOverlayChild` 通过（该探针用例被始终置顶的 DeepSeek Harness 窗口覆盖夹具，HEAD `199649e` 隔离 worktree 同样复现，非本次引入）；go vet / mygo vet / 六端编译通过。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）
