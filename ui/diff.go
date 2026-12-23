@@ -76,20 +76,20 @@ func (a *App) diffPage() {
 		}
 		results := func() {
 			mgo.Dynamic(func() {
-				aTxt, bTxt, sum := a.diffA.Get(), a.diffB.Get(), a.diffSum.Get()
-				if strings.TrimSpace(aTxt) == "" && strings.TrimSpace(bTxt) == "" {
-					ant.Paragraph(tr("diff.empty_hint"), ant.TextSecondary())
-					return
-				}
-				if sum != "" {
+				if sum := a.diffSum.Get(); sum != "" {
 					ant.Paragraph(sum, ant.TextStrong())
 				}
 			})
+			labels := []string{tr("diff.visual_title"), tr("diff.lines_title"), tr("diff.unified_title")}
+			if a.isMobile() {
+				// 手机窄屏：短标签，三个 tab 才不会被截断。
+				labels = []string{tr("diff.visual_short"), tr("diff.lines_short"), tr("diff.unified_title")}
+			}
 			a.resultTabs("diff",
-				[]string{tr("diff.visual_title"), tr("diff.lines_title"), tr("diff.unified_title")},
+				labels,
 				func() { a.diffVisualBody(t, tr) },
-				func() { a.diffTextResult("diff_lines", a.diffOut) },
-				func() { a.diffTextResult("diff_uni", a.diffUni) },
+				func() { a.diffTextResult(t, tr, "diff_lines", a.diffOut) },
+				func() { a.diffTextResult(t, tr, "diff_uni", a.diffUni) },
 			)
 		}
 		a.fillSplitVertical(t, inputs, results)
@@ -105,10 +105,14 @@ func (a *App) diffPane(label, ph, aria string, sig *mgo.Signal[string]) {
 }
 
 // diffTextResult 是可复制的文本结果（行级 / unified）：复制按钮 + 只读带行号视图。
-func (a *App) diffTextResult(key string, sig *mgo.Signal[string]) {
+func (a *App) diffTextResult(t *mgo.Theme, tr func(string, ...any) string, key string, sig *mgo.Signal[string]) {
 	mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(tSpace(1))).Children(func() {
 		mgo.Dynamic(func() {
 			out := sig.Get()
+			if strings.TrimSpace(out) == "" {
+				a.emptyHint(tr("diff.empty_hint"))
+				return
+			}
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Align(s.Center)).Children(func() {
 				a.linkButton(a.t("common.copy_result"), func() { a.copyText(out) })
 			})
@@ -122,6 +126,10 @@ func (a *App) diffTextResult(key string, sig *mgo.Signal[string]) {
 // 预览被省略（超大输入）时给出词级标记文本兜底。
 func (a *App) diffVisualBody(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
+		if strings.TrimSpace(a.diffA.Get()) == "" && strings.TrimSpace(a.diffB.Get()) == "" {
+			a.emptyHint(tr("diff.empty_hint"))
+			return
+		}
 		if a.diffIgnoreSpace.Get() || a.diffIgnoreCase.Get() {
 			ant.Paragraph(tr("diff.visual_ignore_note"), ant.TextSecondary())
 			a.diffVisualCard(t, tr)

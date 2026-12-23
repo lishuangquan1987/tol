@@ -49,6 +49,8 @@
 - Round 24 GitHub 下载（`docs/04` §4.72）：竞速下载改为按实际吞吐选通道（每个 200 通道先采样 ≤ 512 KB / ≤ 1.5 s，最快者胜出并续传，样本不浪费），进度显示滑动速度与剩余时间；下载行提供「取消下载」，真正取消请求并删除 `.part`。`ui/gh_net_race.go`。
 
 - Round 25 铺满布局密度修正（`docs/04` §4.73）：主轴容器去掉 `Height(Fill)`（与 `Grow` 叠加会溢出顶栏 + 标题的高度）；工具条统一 `fillToolbar`（小一号控件，示例 / 清空并入模式行）；次要说明改为按操作上下文显示；结果标题行合并（`resultHeader`）；JWT 密钥框固定 3 行；手机标题行只留标题。
+
+- Round 26 UI 打磨（`docs/04` §4.74，按 `ui-taste` polish 流程）：9 个铺满页结果区空状态统一为居中的 `ant.Empty`（`emptyHint`；错误 / 暂停时不叠空状态）；桌面顶栏命令面板入口改为放大镜图标 + 浅色胶囊；首页「多个视角」的复制按钮右对齐；手机端 JSON 改用全量下拉（`jsonOpAll`），diff / 正则 / JSON 的 tab 在窄屏用短标签；英文 PCRE 标签缩短。`internal/i18n/catalog_v50.go`、`ui/ui_polish_test.go`。
 *** End Patch
 
 ## 2. 必须遵守的硬规则

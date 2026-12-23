@@ -1981,3 +1981,14 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 - **问题**（用户实机截图）：铺满页在 1186×830 窗口下左侧编辑器下方堆了 4–6 行控件，最后一行贴着窗口底边；右侧标题、tab、结果标题、按钮各占一行，再加底部一句常驻说明——编辑器被挤到只剩一半。根因之一是铺满容器同时写了 `Height(Fill)`（父容器的 100%）与 `Grow(1)`，总高度多出顶栏 + 标题那一段。
 - **修正**：主轴只用 `Grow(1) + Shrink(1) + MinHeight(0)`（`Height(Fill)` 只用于交叉轴）；工具条统一为 `fillToolbar`（左侧模式 / 选项小一号控件，右侧示例 / 清空 / 运行），示例 / 清空并入模式行，选项压成一行；次要说明不再常驻——GBK 用法只在选中 GBK 操作时显示在结果标题旁，SQL 方言说明只在导出 SQL 时显示，流式模式说明只在流式操作时显示，PCRE 说明只在勾选时显示；结果区标题行合并为「结果 · <操作> … 动作」一行（`resultHeader`）；JWT 密钥框固定 3 行高，把高度让给令牌编辑器；正则标志合成一行、替换占位符缩短；手机上标题行只留标题（简介会折成三四行）。文案缩短：转义非 ASCII / URL 空格编码 %20 / Base64 URL 安全。
 - **验证**：9 个铺满页在 1186×830 与 390×844 重新渲染核对——工具条 2–3 行、无贴边截断、编辑器占左侧主体；`TestConvertSQLDialectLabelAndHint` 改为先导出 SQL 再断言说明。
+
+## 4.74 UI 打磨（ui-taste）：结果区空状态、搜索入口观感、手机选择器与短标签（2026-12-23）
+
+- **方法**：按 `ui-taste` 的 polish 流程在现有 ant 视觉体系内做打磨（保留原布局 / 配色 / 文案，不引入新依赖）；因本机无图像生成工具，沿用现有界面作为基线与项目约定。基线检查覆盖首页、JSON、设置、命令面板、时间 / 哈希 / 颜色、二维码、图片、Recipe 等 24 个工具页与明暗 / 中英 / 桌面 1440×900 与手机 390×844 组合。
+- **结果区空状态统一**（`ui/workbench.go` 新增 `emptyHint`）：无输入时在剩余空间居中显示 `ant.Empty`（浅灰线性图标 + 一句引导）。此前只有 JSON / 转义 / 文本 / 正则 / diff 有一行灰字，转换 / 证书 / Compose / JWT 是整块留白，diff 还会显示一个全空的 diff 面板；现在 9 个铺满页一致（diff 三个 tab、文本统计 tab、正则代码 tab 同样处理）。有错误或暂停时上方已有 Alert，不再叠加空状态引导。
+- **顶栏搜索入口**：桌面端命令面板按钮改为放大镜图标 + 浅色胶囊底（亮 / 暗各自取 `ant.Light()/Dark().BgLayout`），一眼可认成搜索框；点击仍打开命令面板，无障碍名称不变。
+- **首页**：「同一段文本的多个视角」的「复制」按钮改为靠右，与下方代码块右缘对齐。
+- **手机端 JSON**：操作选择改为全量下拉（`jsonOpAll`，默认「格式化」，选中即执行，清空复位；与转义 / 转换 / 文本页一致），解决分段把「运行」挤到下一行单独成行的问题。
+- **手机端短标签**：diff（着色对比 / 行级差异 / unified diff）、正则（结果 / 代码 / 预设）、JSON（结果 / 对比 / Schema）在手机窄屏用短标签，三个 tab 不再被截断；桌面仍用完整说明文字。正则 PCRE 复选框的英文文案缩短，390 宽下不再被裁切。
+- **文案**（`internal/i18n/catalog_v50.go` 中英各 9 条）：`convert / cert / compose / jwt.empty_hint`、`diff.visual_short / diff.lines_short`、`regex.code_short / regex.presets_short`、`json.compare_short`；`regex.pcre` 英文改为短句。
+- **验证**：`ui/ui_polish_test.go` 新增 `TestFillPagesShowCenteredEmptyState`（9 页 × 中英都有空状态文案）、`TestJSONMobileUsesAllOpsSelect`（手机下拉选「压缩」即执行并同步、清空复位）、`TestResultTabsUseShortLabelsOnMobile`（diff / 正则 / JSON 桌面完整标签、手机短标签）。渲染核对 1440×900 与 390×844、明暗与中英：空状态居中、无横向截断、tab 完整；`go test ./internal/i18n/ ./ui/ -count=1`、`go vet ./...`、`mygo vet .`、js/wasm 编译通过。真实桌面窗口的观感仍需以用户本机重新构建后的实机为准。

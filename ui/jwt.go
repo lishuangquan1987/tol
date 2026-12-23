@@ -165,7 +165,13 @@ func (a *App) jwtPage() {
 			a.resultTabs("jwt",
 				[]string{tr("jwt.result_title"), tr("jwt.sign_title")},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(resultsAndStatus)
+					mgo.Dynamic(func() {
+						if strings.TrimSpace(a.jwtIn.Get()) == "" {
+							a.emptyHint(tr("jwt.empty_hint"))
+							return
+						}
+						mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(resultsAndStatus)
+					})
 				},
 				func() {
 					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(signBody)

@@ -297,6 +297,12 @@ func (a *App) convertResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
 		_ = a.convMode.Get()
 		_ = a.convMore.Get()
+		if strings.TrimSpace(a.convOut.Get()) == "" {
+			if strings.TrimSpace(a.convIn.Get()) == "" && a.convErr.Get() == "" {
+				a.emptyHint(tr("convert.empty_hint"))
+			}
+			return
+		}
 		// 结果标题点明当前方向，与分段选择器互相印证。
 		title := tr("convert.result_title")
 		note := ""

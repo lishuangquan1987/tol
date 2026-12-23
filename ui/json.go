@@ -71,6 +71,17 @@ func (a *App) jsonPage() {
 			// 第二行是格式选项 + jq；控件小一号。自动执行已覆盖日常刷新，「运行」是 > 256 KiB
 			// 暂停后唯一的显式执行入口，也是页面唯一的主按钮。
 			a.fillToolbar(func() {
+				if a.isMobile() && a.jsonOpAll != nil {
+					// 手机：一个全量下拉列出所有操作（与转义 / 转换 / 文本页一致），选中即执行；
+					// 分段在窄屏会把「运行」挤到下一行单独一个按钮。
+					items := make([]ant.SelectItem[string], 0, len(jsonAllOps))
+					for _, op := range jsonAllOps {
+						items = append(items, ant.SelectItem[string]{Label: tr(jsonOpLabelKey(op)), Value: op})
+					}
+					ant.SelectOf(a.jsonOpAll, items, ant.Size(ant.Small), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonOpAll.Peek()) })).
+						Style(s.Width(s.Fill))
+					return
+				}
 				ant.Segmented(a.jsonMode, []string{tr("json.format"), tr("json.minify"), tr("json.validate"), tr("common.more")},
 					ant.Size(ant.Small), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonCurrentOp()) }))
 				mgo.Dynamic(func() {
@@ -117,8 +128,12 @@ func (a *App) jsonPage() {
 
 			// 结果区两个 tab：「结果」是当前操作的输出；「对比 / Schema」是 B 面板输入，
 			// 对应操作在左侧「更多」下拉里（次级），这里只放输入与示例，避免同一操作出现两个入口。
+			compareLabel := tr("json.compare_label")
+			if a.isMobile() {
+				compareLabel = tr("json.compare_short") // 手机窄屏：短标签，避免 tab 条溢出
+			}
 			a.resultTabs("json",
-				[]string{tr("common.result"), tr("json.compare_label")},
+				[]string{tr("common.result"), compareLabel},
 				func() {
 					mgo.Dynamic(func() {
 						out := a.jsonOut.Get()
@@ -126,7 +141,10 @@ func (a *App) jsonPage() {
 						_ = a.jsonMode.Get()
 						_ = a.jsonMore.Get()
 						if strings.TrimSpace(out) == "" {
-							ant.Paragraph(tr("json.empty_hint"), ant.TextSecondary())
+							// 有错误或已暂停时上方已有提示，不再叠一块「在左侧粘贴」的空状态。
+							if a.jsonErr.Get() == "" && !a.jsonAutoPaused.Get() {
+								a.emptyHint(tr("json.empty_hint"))
+							}
 							return
 						}
 						// 标题行：左侧「结果 · <操作>」（流式操作附一句说明），右侧动作。
@@ -168,6 +186,9 @@ const jsonModeMore = 3
 // jsonMoreOps 是收进「更多」下拉的低频操作（下拉展示顺序）。
 var jsonMoreOps = []string{"go", "ts", "stream_format", "stream_minify", "ndjson", "struct_diff", "schema"}
 
+// jsonAllOps 是手机端全量操作下拉的顺序：先 3 个常用操作，再「更多」里的低频操作。
+var jsonAllOps = append([]string{"format", "minify", "validate"}, jsonMoreOps...)
+
 // jsonOpLabelKey 返回操作在界面上的文案 key（分段 / 下拉项 / 结果标题共用）。
 func jsonOpLabelKey(op string) string {
 	switch op {
@@ -203,6 +224,14 @@ func (a *App) jsonCurrentOp() string {
 // syncJSONMode 让模式选择器反映刚显式执行的操作（按钮 / 首页带入 / Ctrl+Enter / 切语言重跑）。
 // 自动执行沿用上次操作、不改变模式，因此不需要同步。
 func (a *App) syncJSONMode(op string) {
+	for _, known := range jsonAllOps {
+		if known == op {
+			if a.jsonOpAll != nil {
+				a.jsonOpAll.Set(op)
+			}
+			break
+		}
+	}
 	switch op {
 	case "format":
 		a.jsonMode.Set(0)

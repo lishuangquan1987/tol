@@ -109,7 +109,9 @@ func (a *App) escapePage() {
 							title = tr("common.result_op", tr(escapeOpLabelKey(op)))
 						}
 						if strings.TrimSpace(a.escOut.Peek()) == "" {
-							ant.Paragraph(tr("escape.empty_hint"), ant.TextSecondary())
+							if a.escErr.Get() == "" && !a.escAutoPaused.Get() {
+								a.emptyHint(tr("escape.empty_hint"))
+							}
 							return
 						}
 						// GBK 操作的用法只在选中它时显示在标题旁。

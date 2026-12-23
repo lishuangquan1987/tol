@@ -150,7 +150,9 @@ func (a *App) textPage() {
 						_ = a.textMode.Get()
 						_ = a.textMore.Get()
 						if strings.TrimSpace(out) == "" {
-							ant.Paragraph(tr("text.empty_hint"), ant.TextSecondary())
+							if !a.textAutoPaused.Get() {
+								a.emptyHint(tr("text.empty_hint"))
+							}
 							return
 						}
 						// 结果标题点明当前操作，与分段选择器互相印证（查找替换单独命名）。
@@ -162,8 +164,7 @@ func (a *App) textPage() {
 						default:
 							title = tr("common.result_op", tr(textOpLabelKey(op)))
 						}
-						ant.Paragraph(title, ant.TextStrong())
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						a.resultHeader(title, "", func() {
 							a.linkButton(tr("common.copy_result"), func() { a.copyText(a.textOut.Peek()) })
 							a.linkButton(tr("text.apply_input"), a.applyTextResult)
 						})
@@ -171,8 +172,14 @@ func (a *App) textPage() {
 					})
 				},
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-						a.textStatsTiles(tr)
+					mgo.Dynamic(func() {
+						if a.textIn.Get() == "" {
+							a.emptyHint(tr("text.stats_empty"))
+							return
+						}
+						mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+							a.textStatsTiles(tr)
+						})
 					})
 				},
 			)

@@ -73,6 +73,9 @@ func (a *App) composeResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
 		out := a.compOut.Get()
 		if strings.TrimSpace(out) == "" {
+			if strings.TrimSpace(a.compIn.Get()) == "" && a.compErr.Get() == "" {
+				a.emptyHint(tr("compose.empty_hint"))
+			}
 			return
 		}
 		titleKey := "compose.result_title"

@@ -250,3 +250,14 @@ func (a *App) resultHeader(title, note string, actions ...func()) {
 		}
 	})
 }
+
+// emptyHint 是结果区没有内容时的空状态：在剩余空间里居中放 ant.Empty（浅灰线性图标 +
+// 一句引导），比留一块空白或一行孤零零的灰字更像「设计过的空」。
+func (a *App) emptyHint(text string) {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0),
+		s.Align(s.Center), s.Justify(s.Center),
+	).Children(func() {
+		ant.Empty(ant.EmptyDescription(text))
+	})
+}

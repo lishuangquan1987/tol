@@ -40,15 +40,20 @@ func (a *App) certPage() {
 				a.smallText(tr("common.clear"), a.clearCert)
 			})
 		}, func() {
-			mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-				mgo.Dynamic(func() {
-					if a.certAutoPaused.Get() {
-						ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
-					}
+			mgo.Dynamic(func() {
+				if strings.TrimSpace(a.certIn.Get()) == "" {
+					a.emptyHint(tr("cert.empty_hint"))
+					return
+				}
+				mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+					mgo.Dynamic(func() {
+						if a.certAutoPaused.Get() {
+							ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
+						}
+					})
+					a.errorAlert(a.certErr)
+					a.certResultCard(t, tr)
 				})
-
-				a.errorAlert(a.certErr)
-				a.certResultCard(t, tr)
 			})
 		})
 	})

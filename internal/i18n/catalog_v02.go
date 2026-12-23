@@ -1009,7 +1009,7 @@ var extraEn = map[string]string{
 	"time.zone.sydney":     "Sydney (Australia/Sydney)",
 	"time.zone.auckland":   "Auckland (Pacific/Auckland)",
 
-	"regex.pcre":            "PCRE compatible mode (lookaround / backreference)",
+	"regex.pcre":            "PCRE mode (lookaround / backreference)",
 	"regex.pcre_off_hint":   "Uses the RE2 engine by default (linear time; no lookaround or backreferences). Enable PCRE compatible mode above for those features.",
 	"regex.pcre_on_hint":    "PCRE compatible engine (regexp2) enabled: supports (?=...), (?<=...), \\1 backreferences and named groups (?<name>...); match timeout 2s.",
 	"err.regex.pcre_syntax": "PCRE pattern syntax error: %v",

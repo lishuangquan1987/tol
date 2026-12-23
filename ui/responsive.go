@@ -515,6 +515,10 @@ func (a *App) topbar(lang i18n.Lang) {
 		row.Style(s.Padding(t.Space(2), t.Space(6)), s.Gap(t.Space(2)))
 	}
 	row.Children(func() {
+		fieldBg := ant.Light().BgLayout
+		if a.dark.Peek() {
+			fieldBg = ant.Dark().BgLayout
+		}
 		if mobile {
 			ant.Button("", ant.ButtonText(), ant.Size(ant.Large), ant.ButtonIcon(ant.Menu), ant.AriaLabel(tr("common.menu")), ant.OnClick(func() { a.navOpen.Set(true) }))
 			ant.Title(tr("common.brand"), ant.H4)
@@ -534,9 +538,10 @@ func (a *App) topbar(lang i18n.Lang) {
 			ant.Button(themeLabel, ant.ButtonText(), ant.Size(ant.Large), ant.AriaLabel(tr("common.theme_aria")), ant.OnClick(a.toggleTheme))
 			return
 		}
-		ant.Button(tr("common.cmd_button"), ant.ButtonText(), ant.OnClick(func() {
+		// 命令面板入口做成「搜索框」的观感：放大镜图标 + 浅色胶囊底，一眼知道点它是在搜索。
+		ant.Button(tr("common.cmd_button"), ant.ButtonText(), ant.ButtonIcon(ant.Search), ant.OnClick(func() {
 			a.pal.Open.Set(true)
-		}))
+		})).Style(s.Background(fieldBg), s.Radius(t.Space(4)), s.Padding(0, t.Space(3)))
 		// 语言切换按钮显示目标语言自身的名称
 		other := i18n.En
 		if lang == i18n.En {

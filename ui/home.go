@@ -115,6 +115,8 @@ func (a *App) homePage() {
 					v := v
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 						ant.Paragraph(v.Name, ant.TextStrong())
+						// 复制按钮靠右对齐，与下方代码块的右缘在同一列。
+						mgo.Box().Style(s.Grow(1))
 						a.copyFieldButton(
 							ant.AriaLabel(tr("common.copy")+" "+v.Name),
 							ant.OnClick(func() { a.copyText(v.Body) }))

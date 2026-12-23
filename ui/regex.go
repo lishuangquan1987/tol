@@ -98,11 +98,25 @@ func (a *App) regexPage() {
 
 		}, func() {
 			a.errorAlert(a.reErr)
+			regexLabels := []string{tr("regex.result_title"), tr("regex.code_title"), tr("regex.presets_title")}
+			if a.isMobile() {
+				// 手机窄屏：短标签，三个 tab 才不会被截断。
+				regexLabels = []string{tr("regex.result_title"), tr("regex.code_short"), tr("regex.presets_short")}
+			}
 			a.resultTabs("regex",
-				[]string{tr("regex.result_title"), tr("regex.code_title"), tr("regex.presets_title")},
+				regexLabels,
 				func() {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-						a.regexFeedback(t, tr)
+					mgo.Dynamic(func() {
+						st := a.reView.Get()
+						if st == nil || st.Mode == "" {
+							if a.reErr.Get() == "" {
+								a.emptyHint(tr("regex.empty_hint"))
+							}
+							return
+						}
+						mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
+							a.regexFeedback(t, tr)
+						})
 					})
 				},
 				func() {
@@ -115,7 +129,7 @@ func (a *App) regexPage() {
 						mgo.Dynamic(func() {
 							code := a.reCode.Get()
 							if strings.TrimSpace(code) == "" {
-								ant.Paragraph(tr("regex.code_empty"), ant.TextSecondary())
+								a.emptyHint(tr("regex.code_empty"))
 								return
 							}
 							a.codeViewer("regex_code", a.clip(code))

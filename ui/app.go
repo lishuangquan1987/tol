@@ -128,6 +128,7 @@ type App struct {
 	jsonInB         *mgo.Signal[string]
 	jsonMode        *mgo.Signal[int]    // 模式分段：0 格式化 / 1 压缩 / 2 校验 / 3 更多
 	jsonMore        *mgo.Signal[string] // 「更多」下拉当前操作（go / ts / stream_* / ndjson / struct_diff / schema）
+	jsonOpAll       *mgo.Signal[string] // 手机端全量操作下拉当前项
 	jsonAutoPaused  *mgo.Signal[bool]
 	jsonErrCtx      *mgo.Signal[*jsonErrorContext]
 	timeAutoPaused  *mgo.Signal[bool]
@@ -717,6 +718,7 @@ func NewApp(version string) *App {
 		jsonInB:         mgo.NewSignal(""),
 		jsonMode:        mgo.NewSignal(0),
 		jsonMore:        mgo.NewSignal("go"),
+		jsonOpAll:       mgo.NewSignal("format"),
 		jsonAutoPaused:  mgo.NewSignal(false),
 		jsonErrCtx:      mgo.NewSignal[*jsonErrorContext](nil),
 		timeAutoPaused:  mgo.NewSignal(false),
