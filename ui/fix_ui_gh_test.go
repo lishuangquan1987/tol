@@ -136,9 +136,9 @@ func TestGhStaleDownloadCallbackIgnoredAfterSearch(t *testing.T) {
 	defer func() { ghDownloadViaMirrors = origDownload }()
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
-	ghDownloadViaMirrors = func(a *App, asset ghx.Asset, fallbacks []string, outPath string, progress func(int)) (string, error) {
+	ghDownloadViaMirrors = func(a *App, ctx context.Context, asset ghx.Asset, fallbacks []string, outPath string, progress func(ghDlProgress)) (string, error) {
 		started <- struct{}{}
-		progress(50)
+		progress(ghDlProgress{Percent: 50})
 		<-release
 		return outPath, nil
 	}
@@ -155,7 +155,7 @@ func TestGhStaleDownloadCallbackIgnoredAfterSearch(t *testing.T) {
 	a.ghDownloadAsset(0, 0, 0)
 	waitFixSignal(t, started, "download stub start")
 	waitFixCallback(t, callbacks)()
-	if !a.ghDownloading || a.ghDownloads[key] != "running:50" {
+	if !a.ghDownloading || !strings.HasPrefix(a.ghDownloads[key], "running:50:") {
 		t.Fatalf("download running setup: downloading=%v downloads=%v", a.ghDownloading, a.ghDownloads)
 	}
 

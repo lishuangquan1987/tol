@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -215,92 +213,8 @@ func ghAPIGetOne(ctx context.Context, client *http.Client, url string) ([]byte, 
 	return body, nil
 }
 
-// downloadViaMirrors 竞速下载附件：向全部镜像候选**同时**发起请求，
-// 第一个返回 200 并持续吐出数据的镜像胜出，其余取消；全部失败才报错
-// （错误信息含各镜像结局）。下载进度通过 progress 回调汇报百分比。
-// outPath 为空时落到系统下载目录、文件名取附件名。
-func (a *App) downloadViaMirrors(asset ghx.Asset, fallbacks []string, outPath string, progress func(percent int)) (string, error) {
-	if outPath == "" {
-		dir, err := os.UserHomeDir()
-		if err != nil {
-			dir = "."
-		}
-		outPath = filepath.Join(dir, "Downloads", asset.Name)
-	}
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		return "", err
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	type outcome struct {
-		stream *ghAssetStream
-		err    error
-	}
-	ch := make(chan outcome, len(fallbacks))
-	cleanup := func() {
-		cancel()
-		wg.Wait()
-		// 取消时有的 goroutine 可能已把成功流写入 channel（send 与 ctx.Done
-		// 同时就绪时 select 随机选发送）。统一回收未被消费的响应体，保证
-		// 每次竞速只保留胜出流读到的内容，其余连接全部关闭。
-		for {
-			select {
-			case out := <-ch:
-				if out.stream != nil {
-					out.stream.Close()
-				}
-			default:
-				return
-			}
-		}
-	}
-	defer cleanup()
-	// 禁用 client 总超时：Timeout 覆盖整个响应体读取，大文件会被中途掐断。
-	// 响应头等待用 ghOpenStream 内的 per-request context 超时控制；
-	// 连接是否可用由 ctx（调用方取消）与传输自身控制。
-	client := ghStreamHTTPClient()
-	// 竞速阶段：每个镜像只等到「响应头 200 + 开始流式读取」，谁先到谁赢
-	for _, base := range fallbacks {
-		wg.Add(1)
-		go func(base string) {
-			defer wg.Done()
-			stream, err := ghOpenStream(ctx, client, base+asset.DownloadURL)
-			select {
-			case ch <- outcome{stream: stream, err: err}:
-			case <-ctx.Done():
-				if stream != nil {
-					stream.Close()
-				}
-			}
-		}(base)
-	}
-	var lastErr error
-	remaining := len(fallbacks)
-	for remaining > 0 {
-		select {
-		case <-ctx.Done():
-			return "", lastErr
-		case out := <-ch:
-			remaining--
-			if out.err != nil {
-				lastErr = out.err
-				continue
-			}
-			// 胜者：落盘写文件；失败则关闭它并继续等其它镜像
-			path, werr := ghWriteStream(out.stream, outPath, asset.Size, progress)
-			if werr == nil {
-				cancel() // 其余镜像停止
-				return path, nil
-			}
-			lastErr = werr
-		}
-	}
-	if lastErr == nil {
-		lastErr = i18n.E("err.ghx.dl_fail")
-	}
-	return "", lastErr
-}
+// downloadViaMirrors 的竞速采样实现见 gh_net_race.go：按实际吞吐选通道、可取消、
+// 进度带实时速度与剩余时间。
 
 // ghAssetStream 是一个已就绪的下载流（200 响应体）。
 type ghAssetStream struct {
@@ -370,52 +284,4 @@ func ghOpenStream(ctx context.Context, client *http.Client, url string) (*ghAsse
 		}
 		return &ghAssetStream{Body: res.resp.Body, release: cancelReq}, nil
 	}
-}
-
-// ghWriteStream 把胜出流写到临时文件并原子改名；progress 按已写字节百分比回调。
-func ghWriteStream(stream *ghAssetStream, path string, total int64, progress func(percent int)) (string, error) {
-	defer stream.Close()
-	tmp := path + ".part"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return "", err
-	}
-	written := int64(0)
-	buf := make([]byte, 256*1024)
-	lastPct := -1
-	for {
-		n, rerr := stream.Body.Read(buf)
-		if n > 0 {
-			if _, werr := f.Write(buf[:n]); werr != nil {
-				f.Close()
-				os.Remove(tmp)
-				return "", werr
-			}
-			written += int64(n)
-			if progress != nil && total > 0 {
-				pct := int(written * 100 / total)
-				if pct != lastPct {
-					lastPct = pct
-					progress(pct)
-				}
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			f.Close()
-			os.Remove(tmp)
-			return "", rerr
-		}
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return "", err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return "", err
-	}
-	return path, nil
 }

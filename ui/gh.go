@@ -37,6 +37,14 @@ func ghAssetKey(repoIdx int, tag, assetName string) string {
 	return fmt.Sprintf("%d/%s/%s", repoIdx, tag, assetName)
 }
 
+// ghSpeedText 把字节 / 秒写成 "3.1 MB/s" 或 "820 KB/s"。
+func ghSpeedText(bps float64) string {
+	if bps >= 1_000_000 {
+		return fmt.Sprintf("%.1f MB/s", bps/1_000_000)
+	}
+	return fmt.Sprintf("%.0f KB/s", bps/1000)
+}
+
 func (a *App) ghPageView() {
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -499,8 +507,10 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 				st, has := a.ghDownloads[key]
 				running := has && strings.HasPrefix(st, "running:")
 				pct := 0
+				bps, eta := 0.0, -1
 				if running {
-					fmt.Sscanf(strings.TrimPrefix(st, "running:"), "%d", &pct)
+					// running:<百分比>:<字节每秒>:<预计剩余秒数>
+					fmt.Sscanf(strings.TrimPrefix(st, "running:"), "%d:%f:%d", &pct, &bps, &eta)
 				}
 				done := has && strings.HasPrefix(st, "done:")
 				donePath := ""
@@ -515,6 +525,19 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 						mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
 							ant.Paragraph(asset.Name)
 							ant.Progress(float64(pct), ant.ProgressShowText(true))
+							// 速度与剩余时间：一眼知道是快是慢；速度未知时只显示百分比。
+							speed := ""
+							if bps > 0 {
+								speed = ghSpeedText(bps)
+								if eta >= 0 {
+									speed = tr("gh.dl_speed_eta", speed, eta)
+								} else {
+									speed = tr("gh.dl_speed", speed)
+								}
+							}
+							if speed != "" {
+								ant.Paragraph(speed, ant.TextSecondary())
+							}
 						})
 					} else {
 						mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -527,11 +550,11 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 							ant.Tag(tr("gh.dl_failed_short"))
 						}
 					}
-					// 操作列：下载中转圈；已完成给「打开文件 / 打开所在文件夹」；
+					// 操作列：下载中给「取消」（真正中止请求）；已完成给「打开文件 / 打开所在文件夹」；
 					// 其余给下载（Tooltip 标注）。
 					switch {
 					case running:
-						ant.Spinner()
+						ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Close), ant.AriaLabel(tr("gh.dl_cancel")), ant.OnClick(a.ghCancelDownload))
 					case done:
 						openFileBtn := func() {
 							ant.Button("", ant.ButtonIcon(ant.File), ant.OnClick(func() { a.openDownload(donePath, false) }))

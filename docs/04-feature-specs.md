@@ -1968,3 +1968,10 @@ CLI：`tol github <链接> [-prefix 自定义镜像] [-mode links|config]`（pre
 
 - 渲染核对（`mgo.Tester`，1440×900 与 390×844）：9 页均无整页滚动条、两区各半、输入 / 结果在框内滚动、tab 可切、行号可见。
 - 测试：`TestToolPanesSideBySideWhenWideStackedWhenNarrow` 改为 `TestToolPanesSideBySideOnDesktopStackedOnMobile`（桌面窄窗也左右各半、手机上下）；`TestResultBlockScrollsAndExpands` 改为直接验证 `codeBlock`（仍用于非铺满页）；`TestTextAreaHeightStaysFixedWithLongContent` 改为「铺满页编辑器不随内容长高」；JSON / 转义的 B 面板与智能识别测试改为先切 tab。全量 `go test ./ui/`、`mygo vet`、i18n key 扫描通过。
+
+## 4.72 GitHub 加速下载：按实际吞吐选通道、显示速度、真正可取消（2026-12-23）
+
+- **问题**（用户：下载太慢）：竞速下载此前「谁先返回响应头谁赢」——握手快但吞吐差的镜像一旦先回应，其余镜像全部被取消，后面只能慢慢等；「取消」只让界面不再跟踪进度，后台请求继续跑，也没有取消按钮。
+- **修复**（`ui/gh_net_race.go`）：全部镜像同时发起，每个返回 200 的通道先读一段样本（≤ 512 KB、≤ 1.5 s）测出实际吞吐，**吞吐最高的通道胜出**并继续下载（样本段直接写入文件），其余关闭；小文件（采样期内读完）谁先下完谁赢；全部失败才报错。进度按最近约 2 秒的滑动窗口算速度，附件行显示「42% · 3.1 MB/s · 剩余约 12 秒」。
+- **取消**：下载中的附件行把转圈换成「取消下载」按钮；`ghCancelDownload` 取消 ctx（中止全部请求）、删除未完成的 `.part`、解除占位并提示「已取消下载」；新搜索 / 翻页 / 展开仓库时的作废走同一套真取消。
+- **验证**：`TestGhDownloadPicksFastestMirrorAndCancelRemovesPart`（慢镜像先响应、快镜像晚 400 ms，最终落盘的是快镜像的内容；读到一半取消返回取消错误且不留 `.part`）、`TestGhDownloadCancelReallyAborts`（点取消 → ctx 取消、占位解除、提示已取消）；既有 `TestReview6DownloadViaMirrorsClosesAllLosingStreams` 等照常通过。

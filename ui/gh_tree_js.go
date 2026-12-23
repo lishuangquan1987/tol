@@ -20,6 +20,9 @@ func (a *App) ghRefreshRelease(ni, ri int) {}
 
 func (a *App) ghDownloadAsset(ni, ri, ai int) {}
 
+// ghCancelDownload 在 Web 端无下载可取消（附件下载为桌面专属）。
+func (a *App) ghCancelDownload() {}
+
 func (a *App) openDownload(path string, withFolder bool) {}
 
 func (a *App) ghFetchAvatar(url string) mgo.ImageSource { return nil }

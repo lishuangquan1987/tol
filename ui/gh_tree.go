@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -24,10 +25,10 @@ var ghReleasesAPI = ghAPIGet
 // ghSaveDialog 是附件保存对话框入口；测试可替换为桩以覆盖确认 / 取消路径。
 var ghSaveDialog = func(opts mygo.SaveDialogOptions) (string, error) { return mygo.Dialog.Save(opts) }
 
-// ghDownloadViaMirrors 是附件下载入口；默认走竞速镜像下载，测试可替换为桩以
-// 确定性驱动进度 / 完成回调。
-var ghDownloadViaMirrors = func(a *App, asset ghx.Asset, fallbacks []string, outPath string, progress func(int)) (string, error) {
-	return a.downloadViaMirrors(asset, fallbacks, outPath, progress)
+// ghDownloadViaMirrors 是附件下载入口；默认走按吞吐竞速的镜像下载（可取消），测试可
+// 替换为桩以确定性驱动进度 / 完成回调。
+var ghDownloadViaMirrors = func(a *App, ctx context.Context, asset ghx.Asset, fallbacks []string, outPath string, progress func(ghDlProgress)) (string, error) {
+	return a.downloadViaMirrorsCtx(ctx, asset, fallbacks, outPath, progress)
 }
 
 // setGhBrowseMsg 以文案 key 记录浏览区进度提示（如 "gh.searching"），语言切换后
@@ -41,12 +42,15 @@ func (a *App) setGhBrowseMsg(key string) {
 	a.ghBrowseMsg.Set(i18n.T(a.lang.Peek(), key))
 }
 
-// cancelGhDownload 让进行中的附件下载回调失效并解除浏览区的下载占位：新搜索 /
-// 翻页 / 展开仓库时调用。后台网络流无法从 UI 层中止，但其进度与结果不会再写入
-// 新的搜索结果，也不会恢复旧的 ghDownloading 状态。
+// cancelGhDownload 真正中止进行中的附件下载（取消网络请求、删除未完成的 .part 文件）
+// 并解除浏览区的下载占位：用户点「取消」、新搜索 / 翻页 / 展开仓库时调用。
 func (a *App) cancelGhDownload() {
 	if !a.ghDownloading {
 		return
+	}
+	if a.ghDlCancel != nil {
+		a.ghDlCancel()
+		a.ghDlCancel = nil
 	}
 	a.ghDownloadGen++
 	a.ghDownloading = false
@@ -57,6 +61,15 @@ func (a *App) cancelGhDownload() {
 	}
 	a.clearGhDownloadNotice()
 	a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
+}
+
+// ghCancelDownload 是下载行「取消」按钮的入口：中止下载并提示已取消。
+func (a *App) ghCancelDownload() {
+	if !a.ghDownloading {
+		return
+	}
+	a.cancelGhDownload()
+	a.setGhBrowseMsg("gh.dl_canceled")
 }
 
 // clearGhDownloadNotice 清掉「已有下载进行中」的浏览区提示（不触碰搜索进度提示）。
@@ -319,6 +332,8 @@ func (a *App) ghDownloadAsset(ni, ri, ai int) {
 	}
 	asset := rel.Assets[ai]
 	key := ghAssetKey(ni, rel.TagName, asset.Name)
+	ctx, cancel := context.WithCancel(context.Background())
+	a.ghDlCancel = cancel
 	a.ghDownloadGen++
 	gen := a.ghDownloadGen
 	a.ghDownloading = true
@@ -331,6 +346,8 @@ func (a *App) ghDownloadAsset(ni, ri, ai int) {
 	outPath, canceled := a.ghPickSavePath(asset.Name)
 	if canceled {
 		if gen == a.ghDownloadGen {
+			cancel()
+			a.ghDlCancel = nil
 			a.ghDownloading = false
 			delete(a.ghDownloads, key)
 			a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
@@ -339,19 +356,22 @@ func (a *App) ghDownloadAsset(ni, ri, ai int) {
 	}
 	fallbacks := ghx.MirrorFallbacks(a.ghProbes)
 	go func() {
-		path, err := ghDownloadViaMirrors(a, asset, fallbacks, outPath, func(percent int) {
+		path, err := ghDownloadViaMirrors(a, ctx, asset, fallbacks, outPath, func(p ghDlProgress) {
 			a.postUI(func() {
 				if gen != a.ghDownloadGen {
 					return
 				}
-				a.ghDownloads[key] = fmt.Sprintf("running:%d", percent)
+				// running:<百分比>:<字节每秒>:<预计剩余秒数，-1 表示未知>
+				a.ghDownloads[key] = fmt.Sprintf("running:%d:%.0f:%d", p.Percent, p.BPS, p.ETASeconds)
 				a.ghDlRev.Set(a.ghDlRev.Peek() + 1)
 			})
 		})
+		cancel()
 		a.postUI(func() {
 			if gen != a.ghDownloadGen {
 				return // 新搜索 / 翻页 / 展开已作废本次下载的界面跟踪
 			}
+			a.ghDlCancel = nil
 			a.ghDownloading = false
 			a.clearGhDownloadNotice()
 			if err != nil {

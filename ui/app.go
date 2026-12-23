@@ -335,6 +335,7 @@ type App struct {
 	ghDownloads      map[string]string // 下载状态，键 repoIdx/tag/assetName → running:<pct> / done:<path> / failed
 	ghRelOpen        map[string]bool   // release 折叠展开状态，键 ni/ri
 	ghDlRev          *mgo.Signal[int]
+	ghDlCancel       context.CancelFunc  // 进行中附件下载的取消函数，仅 UI 线程读写
 	ghBrowseMsg      *mgo.Signal[string] // 浏览区状态（搜索中 / 下载中）
 	ghBrowseErr      *mgo.Signal[string]
 	ghBrowseErrR     error  // 仅 UI 线程读写，语言切换后据此重译
