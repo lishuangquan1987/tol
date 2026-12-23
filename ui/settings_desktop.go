@@ -602,6 +602,12 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 		})
 	})
 
+	if platform.OCRSupported() {
+		// 进入设置页时刷新一次 OCR 引擎 / 模型状态；异步探测结果通过 ocr rev 驱动卡片重建。
+		a.ensureOCRStatus(false)
+		a.ocrSettingsCard(t, tr)
+	}
+
 	ant.Card(tr("settings.reset_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 			ant.Paragraph(tr("settings.reset_desc"), ant.TextSecondary())

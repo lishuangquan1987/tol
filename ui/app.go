@@ -77,8 +77,9 @@ type App struct {
 
 	// 桌面端主窗口（截图“贴到 TOL 窗口”时显示并聚焦）
 	mainWin     *mygo.Window
-	cloakedMain uintptr // 截图期间被 DWM cloaking 隐藏的主窗口句柄（仅 Windows）
-	shotOpen    bool    // 截图覆盖层是否已打开（只在 UI 线程读写）
+	cloakedMain uintptr        // 截图期间被 DWM cloaking 隐藏的主窗口句柄（仅 Windows）
+	shotOpen    bool           // 截图覆盖层是否已打开（只在 UI 线程读写）
+	ocr         *ocrController // 钉图选字：Tesseract 安装 / 模型下载 / 状态（仅 Windows 桌面开放入口）
 
 	// 桌面端设置：全局快捷键与托盘（Web 端不提供设置入口，信号仅用于共享页面编译）
 	shotKeySig        *mgo.Signal[mgo.KeyShortcut]
@@ -671,6 +672,7 @@ func NewApp(version string) *App {
 	a := &App{
 		Version:   version,
 		mobileNow: vw > 0 && float32(vw) < mobileBreakpoint,
+		ocr:       newOCRController(),
 
 		dark:         mgo.NewSignal(darkInit),
 		compact:      mgo.NewSignal(compactInit),
