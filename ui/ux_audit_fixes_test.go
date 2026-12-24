@@ -12,6 +12,7 @@ import (
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
+	"github.com/lishuangquan1987/tol/internal/tools/certx"
 	"github.com/lishuangquan1987/tol/internal/tools/hashx"
 	"github.com/lishuangquan1987/tol/internal/tools/vaultx"
 )
@@ -131,10 +132,11 @@ func TestWorkbenchLeftTitleTopAlignedWithResultHeader(t *testing.T) {
 			tt.Close()
 			t.Fatalf("width %d: left pane title not found: %s", width, testerTexts(tt))
 		}
-		if err := tt.Click(tr("common.fill_sample")); err != nil {
-			tt.Close()
-			t.Fatalf("width %d: fill sample: %v", width, err)
-		}
+		// 用动作层直接填入示例，避免无头 Linux 缺字体时「Load sample」按钮中点
+		// 无法命中的环境问题；本用例断言的是栏头几何，不是按钮点击。
+		a.certIn.Set(certx.Sample())
+		a.runCert(false)
+		tt.Frame()
 		auditAdvance(tt)
 		left, ok := tt.Find(tr("workbench.input"))
 		if !ok {
@@ -370,6 +372,10 @@ func TestParagraphAsyncStatusExposesLiveRoles(t *testing.T) {
 	a.ghSpeedRunning.Set(true)
 	tt := mgo.NewTester(a.View, 1440, 900)
 	tt.Frame()
+	if err := tt.Click(i18n.T(i18n.En, "gh.tab_more")); err != nil {
+		t.Fatalf("open GitHub more tab: %v", err)
+	}
+	tt.Frame()
 	msg := i18n.T(i18n.En, "gh.speed_running")
 	if !hasRoleText(tt, mgo.RoleStatus, msg) {
 		t.Fatalf("GitHub speed progress paragraph lacks RoleStatus %q: %s", msg, testerTexts(tt))
@@ -382,21 +388,24 @@ func TestParagraphAsyncStatusExposesLiveRoles(t *testing.T) {
 	}
 	tt.Close()
 
-	b := NewApp("ux-test")
-	b.lang.Set(i18n.En)
-	b.suppressHis = true
-	b.selected.Set("settings")
-	tt2 := mgo.NewTester(b.View, 1440, 1000)
-	defer tt2.Close()
-	tt2.Frame()
-	c := b.ocrCtl()
-	c.jobKind = ocrJobInstallerDownload
-	c.jobPercent = 42
-	c.rev.Set(c.rev.Peek() + 1)
-	tt2.Frame()
-	progress := i18n.T(i18n.En, "ocr.progress", 42, ocrSpeedText(c.jobBPS))
-	if !hasRoleText(tt2, mgo.RoleStatus, progress) {
-		t.Fatalf("OCR progress paragraph lacks RoleStatus %q: %s", progress, testerTexts(tt2))
+	// OCR 设置卡本身只在 Windows 桌面开放；Linux / Web 构建没有该卡片，跳过 OCR 状态段。
+	if platform.OCRSupported() {
+		b := NewApp("ux-test")
+		b.lang.Set(i18n.En)
+		b.suppressHis = true
+		b.selected.Set("settings")
+		tt2 := mgo.NewTester(b.View, 1440, 1000)
+		defer tt2.Close()
+		tt2.Frame()
+		c := b.ocrCtl()
+		c.jobKind = ocrJobInstallerDownload
+		c.jobPercent = 42
+		c.rev.Set(c.rev.Peek() + 1)
+		tt2.Frame()
+		progress := i18n.T(i18n.En, "ocr.progress", 42, ocrSpeedText(c.jobBPS))
+		if !hasRoleText(tt2, mgo.RoleStatus, progress) {
+			t.Fatalf("OCR progress paragraph lacks RoleStatus %q: %s", progress, testerTexts(tt2))
+		}
 	}
 }
 

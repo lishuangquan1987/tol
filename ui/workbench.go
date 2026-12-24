@@ -140,6 +140,16 @@ func (a *App) editorInput(sig *ui.Signal[string], ph, aria string, onChange func
 // codeViewer 渲染只读的带行号结果视图：内容变化时同步到缓冲区（保留滚动位置），
 // 框内滚动，超长结果不再需要「展开全部」。key 标识调用点，让同一个位置复用同一份状态。
 func (a *App) codeViewer(key, text string) ui.Element {
+	return a.codeViewerWithFolding(key, text, false)
+}
+
+// jsonCodeViewer 为 JSON 结果打开编辑器自带的缩进 / 括号折叠（只读视图仍可折叠，
+// 复制按钮始终复制完整结果）。仅 JSON 结果使用，避免所有只读文本都出现折叠箭头。
+func (a *App) jsonCodeViewer(key, text string) ui.Element {
+	return a.codeViewerWithFolding(key, text, true)
+}
+
+func (a *App) codeViewerWithFolding(key, text string, folding bool) ui.Element {
 	t := mgoUntrackTheme()
 	if a.viewers == nil {
 		a.viewers = map[string]*editor.State{}
@@ -151,7 +161,7 @@ func (a *App) codeViewer(key, text string) ui.Element {
 			ReadOnly:       true,
 			LineNumbers:    editor.LineNumbersOn,
 			SoftWrap:       true,
-			NoFolding:      true,
+			NoFolding:      !folding,
 			NoIndentGuides: true,
 			Label:          a.t("common.result_region"),
 		}

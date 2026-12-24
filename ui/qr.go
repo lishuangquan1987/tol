@@ -28,6 +28,13 @@ const (
 	qrDecAutoMaxBytes = 256 << 10
 )
 
+// 二维码页顶部的模式分段：默认生成；模板与反向解码低频，分别放进第二 / 第三个模式。
+const (
+	qrModeGenerate = iota
+	qrModeTemplate
+	qrModeDecode
+)
+
 // setQRErr 保存主二维码 / 模板 / 批量 / 保存等动作的原始错误并按当前语言渲染；
 // 传 nil 清空错误。错误统一保留可重译的原始值，切语言时只重译，不重跑主生成，
 // 因此不会把模板 / 批量 / 保存动作的错误悄悄清掉，也不会留下与错误并存的结果。
@@ -84,21 +91,11 @@ func (a *App) qrPage() {
 		ant.Title(tr("qr.title"), ant.H3)
 		ant.Paragraph(tr("qr.desc"))
 
-		textArea(a.qrIn, 3, tr("qr.placeholder"), tr("qr.aria"), a.onQRContentChanged)
+		mode := a.tabState("qr")
+		ant.Segmented(mode,
+			[]string{tr("qr.mode_generate"), tr("qr.mode_template"), tr("qr.mode_decode")},
+			ant.Size(ant.Small), ant.AriaLabel(tr("qr.mode_aria")))
 
-		hintParagraph(tr("qr.batch_hint"), ant.TextSecondary())
-		mgo.Dynamic(func() {
-			if a.qrAutoPaused.Get() {
-				liveAlert(tr("qr.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.live_paused_desc", qrAutoMaxBytes/1024)))
-			}
-		})
-
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Paragraph(tr("qr.level"), ant.TextStrong())
-			mgo.Dynamic(func() {
-				ant.Segmented(a.qrLevel, qrx.Levels, ant.OnChange(a.scheduleQR))
-			})
-		})
 		colorField := func(labelKey string, sig *mgo.Signal[string], fallback string) {
 			mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(24)), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr(labelKey), ant.TextStrong())
@@ -123,38 +120,28 @@ func (a *App) qrPage() {
 				})
 			})
 		}
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
-			colorField("qr.dark", a.qrDark, "#000000")
-			colorField("qr.light", a.qrLight, "#ffffff")
-		})
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillQRSample))
-			ant.Button(tr("qr.generate"), ant.Primary(), ant.OnClick(a.runQR))
-			ant.Button(tr("qr.batch_zip"), ant.OnClick(a.runQRBatch))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearQR))
-		})
 
-		a.errorAlert(a.qrErr)
-
-		previewCard := func() {
+		// 预览与保存是主流程的结果出口：放在预览正下方，而非埋在 Logo 卡片里。
+		previewAndExport := func() {
 			mgo.Dynamic(func() {
 				text := a.qrIn.Get()
 				paused := a.qrAutoPaused.Get()
 				errText := a.qrErr.Get()
 				_ = a.qrPNGSig.Get()
+				svgReady := a.qrOut.Get() != ""
+				if strings.TrimSpace(text) == "" {
+					hintParagraph(tr("qr.empty"), ant.TextSecondary())
+					return
+				}
+				if paused {
+					hintParagraph(tr("qr.live_paused_title"), ant.TextSecondary())
+					return
+				}
+				if errText != "" {
+					hintParagraph(tr("qr.preview_error"), ant.TextSecondary())
+					return
+				}
 				a.section(tr("qr.preview_title"), func() {
-					if strings.TrimSpace(text) == "" {
-						hintParagraph(tr("qr.empty"), ant.TextSecondary())
-						return
-					}
-					if paused {
-						hintParagraph(tr("qr.live_paused_title"), ant.TextSecondary())
-						return
-					}
-					if errText != "" {
-						hintParagraph(tr("qr.preview_error"), ant.TextSecondary())
-						return
-					}
 					if len(a.qrPNG) > 0 && a.qrPNGFor == strings.TrimSpace(text) {
 						if bm, err := mgo.DecodeBitmap(a.qrPNG); err == nil {
 							// 用原生 Image 直接显示已渲染位图（含 Logo）。ant.Image 即使关掉
@@ -168,41 +155,27 @@ func (a *App) qrPage() {
 					}
 					ant.QRCode(text, ant.QRCodeSizeDIP(200))
 				})
-			})
-		}
-		logoCard := func() {
-			a.section(tr("qr.logo_title"), func() {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-					ant.Button(tr("qr.logo_pick"), ant.OnClick(a.pickQRLogoFile))
-					ant.Button(tr("qr.logo_clip"), ant.OnClick(a.pickQRLogoClip))
-					ant.Button(tr("qr.logo_clear"), ant.ButtonText(), ant.OnClick(func() {
-						a.qrLogo = nil
-						a.qrPNG = nil
-						a.qrPNGFor = ""
-						a.setQRPNGErr(nil)
-						a.qrAutoGen++
-						a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
-						if strings.TrimSpace(a.qrIn.Peek()) != "" {
-							a.runQRNow(false)
-						}
-					}))
-					mgo.Dynamic(func() {
-						_ = a.qrPNGSig.Get()
-						pngReady := len(a.qrPNG) > 0 && a.qrPNGFor == strings.TrimSpace(a.qrIn.Peek())
-						svgReady := a.qrOut.Get() != ""
-						ant.Button(tr("qr.save_png"), ant.Disabled(!pngReady), ant.OnClick(a.saveQRPNG))
-						ant.Button(tr("qr.save_svg"), ant.Disabled(!svgReady), ant.OnClick(a.saveQRSVG))
-					})
-				})
-				mgo.Dynamic(func() {
-					if name := a.qrSave.Get(); name != "" {
-						liveAlert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", name)))
+
+				pngReady := len(a.qrPNG) > 0 && a.qrPNGFor == strings.TrimSpace(text)
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					pngOpts := []ant.ControlOption{ant.Disabled(!pngReady), ant.OnClick(a.saveQRPNG)}
+					if pngReady {
+						pngOpts = append(pngOpts, ant.Primary())
 					}
+					ant.Button(tr("qr.save_png"), pngOpts...)
+					svgOpts := []ant.ControlOption{ant.Disabled(!svgReady), ant.OnClick(a.saveQRSVG)}
+					if svgReady && !pngReady {
+						svgOpts = append(svgOpts, ant.Primary())
+					}
+					ant.Button(tr("qr.save_svg"), svgOpts...)
+					ant.Button(tr("qr.copy_svg"), ant.ButtonText(), ant.Disabled(!svgReady), ant.OnClick(func() {
+						a.copyText(a.qrOut.Peek())
+					}))
 				})
 				mgo.Dynamic(func() {
 					_ = a.qrPNGSig.Get()
-					if len(a.qrLogo) > 0 {
-						hintParagraph(tr("qr.logo_loaded", len(a.qrLogo)), ant.TextSecondary())
+					if name := a.qrSave.Get(); name != "" {
+						liveAlert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", name)))
 					}
 					if e := a.qrPNGErr.Get(); e != "" {
 						hintParagraph(e, ant.TextSecondary())
@@ -210,71 +183,150 @@ func (a *App) qrPage() {
 				})
 			})
 		}
-		if a.isMobile() {
-			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-				previewCard()
-				logoCard()
-			})
-		} else {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Start)).Children(func() {
-				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(previewCard)
-				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(logoCard)
+
+		advancedView := func() {
+			mgo.Dynamic(func() {
+				_ = a.qrPNGSig.Get()
+				summary := qrAdvancedSummary(tr, a.qrLevel.Get(), a.qrDark.Get(), a.qrLight.Get(), len(a.qrLogo) > 0)
+				a.advancedDisclosure("qr", tr("common.advanced"), summary, func() {
+					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							ant.Paragraph(tr("qr.level"), ant.TextStrong())
+							ant.Segmented(a.qrLevel, qrx.Levels, ant.OnChange(a.scheduleQR))
+						})
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
+							colorField("qr.dark", a.qrDark, "#000000")
+							colorField("qr.light", a.qrLight, "#ffffff")
+						})
+						ant.Paragraph(tr("qr.logo_label"), ant.TextStrong())
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
+							ant.Button(tr("qr.logo_pick"), ant.OnClick(a.pickQRLogoFile))
+							ant.Button(tr("qr.logo_clip"), ant.OnClick(a.pickQRLogoClip))
+							ant.Button(tr("qr.logo_clear"), ant.ButtonText(), ant.OnClick(func() {
+								a.qrLogo = nil
+								a.qrPNG = nil
+								a.qrPNGFor = ""
+								a.setQRPNGErr(nil)
+								a.qrAutoGen++
+								a.qrPNGSig.Set(a.qrPNGSig.Peek() + 1)
+								if strings.TrimSpace(a.qrIn.Peek()) != "" {
+									a.runQRNow(false)
+								}
+							}))
+						})
+						mgo.Dynamic(func() {
+							_ = a.qrPNGSig.Get()
+							if len(a.qrLogo) > 0 {
+								hintParagraph(tr("qr.logo_loaded", len(a.qrLogo)), ant.TextSecondary())
+							}
+						})
+						mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+							hintParagraph(tr("qr.batch_hint"), ant.TextSecondary())
+							ant.Button(tr("qr.batch_zip"), ant.OnClick(a.runQRBatch))
+						})
+					})
+				})
 			})
 		}
 
-		a.resultCard(tr("qr.svg_title"), a.qrOut)
-
-		// 模板生成
-		a.section(tr("qr.template_title"), func() {
-			hintParagraph(tr("qr.template_hint"), ant.TextSecondary())
-			kindSelect := func() {
-				mgo.Dynamic(func() {
-					items := make([]ant.SelectItem[string], 0, len(qrTplKinds))
-					for i, k := range qrTplKinds {
-						items = append(items, ant.SelectItem[string]{Label: tr(qrTplLabelKeys[i]), Value: k})
-					}
-					ant.SelectOf[string](a.qrTplName, items, ant.AriaLabel(tr("qr.template_kind")), ant.OnChange(a.scheduleQRTemplate)).Style(s.Width(s.Fill))
-				})
-			}
-			if a.isMobile() {
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-					ant.Paragraph(tr("qr.template_kind"), ant.TextStrong())
-					kindSelect()
-					ant.Button(tr("qr.template_apply"), ant.Primary(), ant.OnClick(a.applyQRTemplate))
-				})
-			} else {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.End)).Children(func() {
-					mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
+		mgo.Dynamic(func() {
+			switch mode.Get() {
+			case qrModeTemplate:
+				// 模板是「生成」的输入助手：切换模式后再展开表单，完成即回到同屏预览。
+				hintParagraph(tr("qr.template_hint"), ant.TextSecondary())
+				kindSelect := func() {
+					mgo.Dynamic(func() {
+						items := make([]ant.SelectItem[string], 0, len(qrTplKinds))
+						for i, k := range qrTplKinds {
+							items = append(items, ant.SelectItem[string]{Label: tr(qrTplLabelKeys[i]), Value: k})
+						}
+						ant.SelectOf[string](a.qrTplName, items, ant.AriaLabel(tr("qr.template_kind")), ant.OnChange(a.scheduleQRTemplate)).Style(s.Width(s.Fill))
+					})
+				}
+				if a.isMobile() {
+					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 						ant.Paragraph(tr("qr.template_kind"), ant.TextStrong())
 						kindSelect()
+						ant.Button(tr("qr.template_apply"), ant.OnClick(a.applyQRTemplate))
 					})
-					ant.Button(tr("qr.template_apply"), ant.Primary(), ant.OnClick(a.applyQRTemplate)).Style(s.AlignSelf(s.End))
-				})
-			}
-			mgo.DynamicOn(a.qrTplName.Get, func(kind string) {
-				a.qrTemplateFields(kind, tr, t)
-			})
-		})
-
-		// 反向解码
-		a.section(tr("qr.decode_title"), func() {
-			hintParagraph(tr("qr.decode_desc", qrDecAutoMaxBytes/1024), ant.TextSecondary())
-			textArea(a.qrDecB64, 3, tr("qr.decode_placeholder"), tr("qr.decode_placeholder"), a.scheduleQRDecode)
-			mgo.Dynamic(func() {
-				if a.qrDecAutoPaused.Get() {
-					liveAlert(tr("qr.decode_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.decode_paused_desc", qrDecAutoMaxBytes/1024)))
+				} else {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.End)).Children(func() {
+						mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
+							ant.Paragraph(tr("qr.template_kind"), ant.TextStrong())
+							kindSelect()
+						})
+						ant.Button(tr("qr.template_apply"), ant.OnClick(a.applyQRTemplate)).Style(s.AlignSelf(s.End))
+					})
 				}
-			})
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("qr.decode_btn"), ant.Primary(), ant.OnClick(a.decodeQRFromText))
-				ant.Button(tr("qr.decode_pick"), ant.OnClick(a.decodeQRFromFile))
-				ant.Button(tr("qr.decode_clip"), ant.OnClick(a.decodeQRFromClip))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearQRDecode))
-			})
-			a.errorAlert(a.qrDecErr)
-			a.qrDecodeResultCard(t, tr)
+				mgo.DynamicOn(a.qrTplName.Get, func(kind string) {
+					a.qrTemplateFields(kind, tr, t)
+				})
+				a.errorAlert(a.qrErr)
+				previewAndExport()
+			case qrModeDecode:
+				hintParagraph(tr("qr.decode_desc", qrDecAutoMaxBytes/1024), ant.TextSecondary())
+				textArea(a.qrDecB64, 3, tr("qr.decode_placeholder"), tr("qr.decode_placeholder"), a.scheduleQRDecode)
+				mgo.Dynamic(func() {
+					if a.qrDecAutoPaused.Get() {
+						liveAlert(tr("qr.decode_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.decode_paused_desc", qrDecAutoMaxBytes/1024)))
+					}
+				})
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Button(tr("qr.decode_btn"), ant.Primary(), ant.OnClick(a.decodeQRFromText))
+					ant.Button(tr("qr.decode_pick"), ant.OnClick(a.decodeQRFromFile))
+					ant.Button(tr("qr.decode_clip"), ant.OnClick(a.decodeQRFromClip))
+					ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearQRDecode))
+				})
+				a.errorAlert(a.qrDecErr)
+				a.qrDecodeResultCard(t, tr)
+			default:
+				textArea(a.qrIn, 3, tr("qr.placeholder"), tr("qr.aria"), a.onQRContentChanged)
+				mgo.Dynamic(func() {
+					if a.qrAutoPaused.Get() {
+						liveAlert(tr("qr.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.live_paused_desc", qrAutoMaxBytes/1024)))
+					}
+				})
+				mgo.Dynamic(func() {
+					inputEmpty := strings.TrimSpace(a.qrIn.Get()) == ""
+					outReady := a.qrOut.Get() != "" && a.qrErr.Get() == "" && !a.qrAutoPaused.Get()
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillQRSample))
+						ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearQR))
+						mgo.Box().Style(s.Grow(1))
+						opts := []ant.ControlOption{ant.Disabled(inputEmpty), ant.OnClick(a.runQR)}
+						if !outReady && !inputEmpty {
+							opts = append(opts, ant.Primary())
+						}
+						ant.Button(tr("qr.generate"), opts...)
+					})
+				})
+				advancedView()
+				a.errorAlert(a.qrErr)
+				previewAndExport()
+			}
 		})
 	})
+}
+
+// qrAdvancedSummary 描述折叠状态下当前生效的纠错级别 / 配色 / Logo，展开前后都可预期。
+func qrAdvancedSummary(tr func(string, ...any) string, levelIdx int, dark, light string, hasLogo bool) string {
+	level := "M"
+	if levelIdx >= 0 && levelIdx < len(qrx.Levels) {
+		level = qrx.Levels[levelIdx]
+	}
+	dark = strings.TrimSpace(dark)
+	if dark == "" {
+		dark = "#000000"
+	}
+	light = strings.TrimSpace(light)
+	if light == "" {
+		light = "#ffffff"
+	}
+	logo := tr("qr.summary_logo_off")
+	if hasLogo {
+		logo = tr("qr.summary_logo_on")
+	}
+	return tr("qr.advanced_summary", level, dark, light, logo)
 }
 
 func (a *App) qrLevelName() string {

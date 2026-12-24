@@ -98,11 +98,15 @@ func (a *App) homePage() {
 				if len(res.Actions) > 0 {
 					actRow := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true))
 					actRow.Children(func() {
-						for _, act := range res.Actions {
+						for i, act := range res.Actions {
 							act := act
-							ant.Button(tr(act.LabelKey), ant.Primary(), ant.OnClick(func() {
+							opts := []ant.ControlOption{ant.OnClick(func() {
 								a.openWith(act.ToolID, a.homeIn.Peek())
-							}))
+							})}
+							if i == 0 {
+								opts = append(opts, ant.Primary())
+							}
+							ant.Button(tr(act.LabelKey), opts...)
 						}
 					})
 				}

@@ -60,6 +60,10 @@ func TestGhAuditEmptyLaterPageKeepsPagerAndResetsPageState(t *testing.T) {
 		tt := mgo.NewTester(a.View, 1440, 1000)
 		defer tt.Close()
 		tt.Frame()
+		if err := tt.Click(i18n.T(i18n.ZhHans, "gh.tab_repo")); err != nil {
+			t.Fatalf("open repo downloads tab: %v", err)
+		}
+		tt.Frame()
 		texts := strings.Join(tt.Texts(), " | ")
 		if !strings.Contains(texts, "已到最后一页：本页没有更多仓库") || !strings.Contains(texts, "上一页") {
 			t.Fatalf("empty later page should keep end-of-results hint and pager; texts=%s", texts)

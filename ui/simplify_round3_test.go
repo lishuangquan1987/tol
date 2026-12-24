@@ -44,15 +44,21 @@ func TestConvertModeSelectorReplacesDirectionButtons(t *testing.T) {
 	if a.lastConvOp != "from_csv" || a.convMode.Peek() != 2 || !tt.HasText(tr("common.result_op", tr("convert.from_csv"))) {
 		t.Fatalf("segment click should run from_csv: op=%q mode=%d texts=%s", a.lastConvOp, a.convMode.Peek(), testerTexts(tt))
 	}
-	// 「更多」段：下拉当前项立即执行；选 SQL 后下拉同步到方言标签。
+	// 「更多」段只展开列表，不执行默认项；选 SQL 后才执行并同步到方言标签。
 	if err := tt.Click(tr("common.more")); err != nil {
 		t.Fatalf("click segment 更多: %v", err)
 	}
 	tt.Frame()
-	if a.lastConvOp != convertMoreOps[0] || a.convMode.Peek() != convModeMore {
-		t.Fatalf("more segment should run the dropdown's current op: op=%q mode=%d", a.lastConvOp, a.convMode.Peek())
+	if a.lastConvOp != "from_csv" || a.convMode.Peek() != convModeMore {
+		t.Fatalf("more segment should not execute by itself: op=%q mode=%d", a.lastConvOp, a.convMode.Peek())
 	}
-	a.runConvert("to_sql")
+	if err := tt.Click(tr("convert.to_toml")); err != nil {
+		t.Fatalf("open the More direction dropdown: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(tr("convert.to_sql_mysql")); err != nil {
+		t.Fatalf("choose SQL from the dropdown: %v", err)
+	}
 	tt.Frame()
 	if a.convMore.Peek() != "to_sql" || !tt.HasText(tr("convert.to_sql_mysql")) {
 		t.Fatalf("explicit SQL direction should be reflected by the dropdown: more=%q texts=%s", a.convMore.Peek(), testerTexts(tt))
@@ -86,6 +92,9 @@ func TestTextModeSelectorReplacesOperationGroups(t *testing.T) {
 			t.Fatalf("low-frequency op %s must be tucked into More: %s", gone, texts)
 		}
 	}
+	if tt.HasExactText(tr("text.find")) {
+		t.Fatalf("find/replace inputs should start collapsed on desktop too: %s", texts)
+	}
 	if err := tt.Click(tr("text.op_dedupe")); err != nil {
 		t.Fatalf("click segment 去重: %v", err)
 	}
@@ -93,7 +102,20 @@ func TestTextModeSelectorReplacesOperationGroups(t *testing.T) {
 	if a.textOp.Peek() != "dedupe" || a.textMode.Peek() != 1 || a.textOut.Peek() != "b\na\n\n" {
 		t.Fatalf("segment click should dedupe: op=%q mode=%d out=%q", a.textOp.Peek(), a.textMode.Peek(), a.textOut.Peek())
 	}
-	a.applyText("crlf_to_lf")
+	if err := tt.Click(tr("common.more")); err != nil {
+		t.Fatalf("open text More: %v", err)
+	}
+	tt.Frame()
+	if a.textOp.Peek() != "dedupe" || a.textMode.Peek() != textModeMore {
+		t.Fatalf("opening More must not execute the hidden default: op=%q mode=%d", a.textOp.Peek(), a.textMode.Peek())
+	}
+	if err := tt.Click(tr("text.op_dedupe_ci")); err != nil {
+		t.Fatalf("open text More dropdown: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(tr("text.op_crlf_to_lf")); err != nil {
+		t.Fatalf("choose CRLF→LF from More: %v", err)
+	}
 	tt.Frame()
 	if a.textMore.Peek() != "crlf_to_lf" || a.textMode.Peek() != textModeMore || !tt.HasText(tr("text.op_crlf_to_lf")) {
 		t.Fatalf("explicit more op should be reflected by the dropdown: more=%q mode=%d", a.textMore.Peek(), a.textMode.Peek())
@@ -101,6 +123,13 @@ func TestTextModeSelectorReplacesOperationGroups(t *testing.T) {
 	a.clearText()
 	if a.textMode.Peek() != 0 || strings.TrimSpace(a.textOut.Peek()) != "" {
 		t.Fatalf("clear should reset the mode and result: mode=%d out=%q", a.textMode.Peek(), a.textOut.Peek())
+	}
+	if err := tt.Click(tr("text.replace_title")); err != nil {
+		t.Fatalf("toggle find/replace on desktop: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasExactText(tr("text.find")) {
+		t.Fatalf("find/replace should expand from the toolbar on desktop: %s", testerTexts(tt))
 	}
 	if !hasPrimaryAction("text") {
 		t.Fatal("text page should support the primary action (run the selected op)")
@@ -128,6 +157,9 @@ func TestInputFocusesOnPageEnterOnly(t *testing.T) {
 		t.Fatalf("json input should be focused after navigating: %s", testerTexts(tt))
 	}
 	// 焦点在 jq 字段时切换主题（整页重建）：不再把焦点抢回主输入框。
+	// jq 输入只在选中 jq 操作后出现（默认首屏只露格式化）。
+	a.runJSON("jq")
+	tt.Frame()
 	if err := tt.Focus(tr("json.jq_aria")); err != nil {
 		t.Fatalf("focus jq: %v", err)
 	}

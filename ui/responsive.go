@@ -34,6 +34,66 @@ func (a *App) section(title string, body func()) {
 	col.Children(body)
 }
 
+// advancedSignal 返回某个页面「高级选项」的展开状态。只保存在本次会话内存里，
+// 不写偏好；navigate 换页时清空，避免下一次打开页面时首屏仍是展开的选项墙。
+func (a *App) advancedSignal(key string) *mgo.Signal[bool] {
+	if a.advanced == nil {
+		a.advanced = map[string]*mgo.Signal[bool]{}
+	}
+	if sig, ok := a.advanced[key]; ok {
+		return sig
+	}
+	sig := mgo.NewSignal(false)
+	a.advanced[key] = sig
+	return sig
+}
+
+// advancedDisclosure 是单栏页面统一的「主任务之外的选项」入口：默认只占一行，
+// 标题 + 当前生效值摘要 + 展开箭头；展开后才构建选项本体。标题行使用
+// RoleDisclosure / Expanded，读屏能听到折叠状态；整行可点、用主题色与主题间距。
+func (a *App) advancedDisclosure(key, title, summary string, body func()) {
+	t := mgoUntrackTheme()
+	open := a.advancedSignal(key)
+	mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+		mgo.Dynamic(func() {
+			expanded := open.Get()
+			icon := ant.Right
+			if expanded {
+				icon = ant.Down
+			}
+			label := title
+			if summary != "" {
+				label = title + ", " + summary
+			}
+			btn := mgo.ButtonBase().Role(mgo.RoleDisclosure).Label(label).Expanded(expanded).
+				Style(
+					s.Width(s.Fill), s.Justify(s.Start), s.Align(s.Center), s.Gap(t.Space(1)),
+					s.Padding(t.Space(1), t.Space(2)), s.Radius(t.Radius),
+					s.Hover(s.Background(t.SurfaceHover)),
+				)
+			if a.isMobile() {
+				btn.Style(s.MinHeight(ant.Light().Spacing * 10))
+			}
+			btn.OnClick(func() { open.Set(!open.Peek()) })
+			btn.Children(func() {
+				ant.Icon(icon, ant.IconSizeDIP(t.Space(3)), ant.IconColor(t.TextMuted))
+				mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
+					ant.Paragraph(title, ant.TextStrong())
+					if summary != "" {
+						hintParagraph(summary, ant.TextSecondary())
+					}
+				})
+			})
+		})
+		mgo.Dynamic(func() {
+			if !open.Get() {
+				return
+			}
+			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(body)
+		})
+	})
+}
+
 // mgoUntrackTheme 返回当前主题（不跟踪信号，供布局度量使用）。
 func mgoUntrackTheme() *mgo.Theme {
 	return mgo.Untrack(mgo.Current().Theme)

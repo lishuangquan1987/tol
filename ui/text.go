@@ -101,7 +101,12 @@ func (a *App) textPage() {
 					return
 				}
 				ant.Segmented(a.textMode, []string{tr(textOpLabelKey(textPrimary[0])), tr(textOpLabelKey(textPrimary[1])), tr(textOpLabelKey(textPrimary[2])), tr("common.more")},
-					ant.Size(ant.Small), ant.AriaLabel(tr("text.mode_aria")), ant.OnChange(func() { a.applyText(a.textCurrentOp()) }))
+					ant.Size(ant.Small), ant.AriaLabel(tr("text.mode_aria")), ant.OnChange(func() {
+						// 「更多」只是展开低频操作菜单，不悄悄执行其当前项。
+						if a.textMode.Peek() != textModeMore {
+							a.applyText(a.textCurrentOp())
+						}
+					}))
 				mgo.Dynamic(func() {
 					if a.textMode.Get() != textModeMore {
 						return
@@ -111,13 +116,11 @@ func (a *App) textPage() {
 			}
 			// 一行工具条：「分段（3 个常用操作 + 更多）… 示例 清空 运行」，控件小一号。
 			a.fillToolbar(modePicker, func() {
-				if a.isMobile() {
-					// 面板展开用显式信号：选择「查找与替换」后也可以再次点它收起，
-					// 不再被 textOp == replace 强制锁死展开。
-					a.smallText(tr("text.replace_title"), func() {
-						a.textReplaceExpanded().Set(!a.textReplaceExpanded().Peek())
-					})
-				}
+				// 查找替换是低频任务：桌面和手机都默认收起；选择「更多 → 查找与替换」
+				// 会自动展开，工具栏这个入口也允许再次点它收起。
+				a.smallText(tr("text.replace_title"), func() {
+					a.textReplaceExpanded().Set(!a.textReplaceExpanded().Peek())
+				})
 				a.smallText(tr("common.fill_sample"), a.fillTextSample)
 				a.smallText(tr("common.clear"), a.clearText)
 				ant.Button(tr("common.run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.applyText(a.textCurrentOp()) }))
@@ -135,26 +138,16 @@ func (a *App) textPage() {
 						field("text.repl", "text.repl_ph", "text.repl_aria", a.textRepl)
 						mgo.Column().Style(s.Gap(t.Space(1))).Children(func() {
 							ant.Checkbox(a.textIgnoreCase, tr("text.ignore_case"), ant.OnChange(a.scheduleText))
-							mgo.Dynamic(func() {
-								if a.textOp.Get() == "replace" {
-									ant.Button(tr("text.replace_btn"), ant.Primary(), ant.OnClick(a.applyReplace))
-								} else {
-									ant.Button(tr("text.replace_btn"), ant.OnClick(a.applyReplace))
-								}
-							})
+							ant.Button(tr("text.replace_btn"), ant.OnClick(a.applyReplace))
 						})
 					})
 				})
 			}
-			if a.isMobile() {
-				mgo.Dynamic(func() {
-					if a.textReplaceExpanded().Get() {
-						replaceSection()
-					}
-				})
-			} else {
-				replaceSection()
-			}
+			mgo.Dynamic(func() {
+				if a.textReplaceExpanded().Get() {
+					replaceSection()
+				}
+			})
 			mgo.Dynamic(func() {
 				if a.textAutoPaused.Get() {
 					liveAlert(tr("text.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("text.live_paused_desc", textAutoMaxBytes/1024)))
@@ -362,7 +355,7 @@ func (a *App) clearText() {
 	a.textAutoPaused.Set(false)
 }
 
-// textReplaceExpanded 暴露手机端「查找与替换」面板的展开状态。测试会手工构造
+// textReplaceExpanded 暴露「查找与替换」面板的展开状态。测试会手工构造
 // 仅带必要信号的 App，此时字段为零值；第一次访问按默认折叠补建。
 func (a *App) textReplaceExpanded() *mgo.Signal[bool] {
 	if a.textReplaceOpen == nil {

@@ -27,7 +27,7 @@ func TestWorkbenchToolbarAboveAndPanesAligned(t *testing.T) {
 		fill               func()
 	}
 	pages := []pageCase{
-		{"json", "json.aria", "json.jq_run", func() {
+		{"json", "json.aria", "common.run", func() {
 			a.jsonIn.Set(`{"b":2,"a":1}`)
 			a.runJSON("format")
 		}},

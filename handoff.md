@@ -4,12 +4,17 @@
 
 ## 当前状态
 
+- **Round 38 首批主任务优先简化（进行中）**：8 个只读代理分页组检查 37 页，主代理筛选后已落地 JSON / 二维码 / GitHub / 文本处理 / 时间戳五个最拥挤页面 + 共享「高级选项」与「更多只展开不执行」交互；完整结论、未采纳意见和后续批次见 [`docs/superpowers/specs/2026-12-25-primary-task-disclosure-design.md`](docs/superpowers/specs/2026-12-25-primary-task-disclosure-design.md) 与 `docs/04-feature-specs.md` §4.87。其余页仍按待办推进，不视为已完成。
 - **Round 37 全站多智能体 UI/UX 审核与收尾已完成**：11 个只读审查代理按页组检查 37 页（首页 / 35 个工具 / 设置），覆盖 zh-Hans / English、亮 / 暗、常规 / compact、1440×900 / 390×844 / 1440×2000 等 8 变体无头渲染；逐条修复后由原代理多轮复审。规格与结论见 `docs/04-feature-specs.md` §4.86，回归测试见 `ui/ux_audit_fixes_test.go`。
-- **最近已推送提交**：`25e6e9a fix(ui): 全站多智能体 UX 审核与收尾`；`cf4c0ec fix(ui): 回退 ant 占位符绕过并补充上游反馈规范`。之后仅做了 `AGENTS.md` / `handoff.md` 文档整理，最新提交以 `git log -1` 为准。
-- **最近验证（回退 placeholder 样式绕过之后）**：`gofmt -l .` 为空、`go vet ./...` 通过、`mygo vet .` 通过、`go test -count=1 ./...` 全绿；Web 构建与 `go run ./tools/pages` 通过（当时 wasm gzip 7.31 MB）。
+- **最近已推送提交**：`fdcc8e4 docs: 分离 AGENTS 约束与 handoff 进度`。本分支还有本地提交 `8917c62 fix(platform): 补齐非 Windows 的 ICMP 回退并记录 Docker 测试方式` 与 Round 38 首批改动**未成功推送**；推送失败原因见「推送受限」。
+- **最近验证（Round 37 之后）**：Round 37 当时的 `gofmt -l .` / `go vet ./...` / `mygo vet .` / `go test -count=1 ./...` 全绿与 Web 构建（wasm gzip 7.31 MB）见 `docs/04` §4.86；Round 38 的 Docker 验证见本节与 §4.87。新增平台回退后 Linux 编译恢复。
 - **本地测试环境**：WSL 自带的 `go` 仍是 1.10.8，不能构建本仓库；Windows 侧 Go 1.27.5（`/mnt/d/Install/go1.27.3/bin/go.exe`）可跑测试，但 `./ui` 一轮约 8 分钟且有两个时序用例受环境影响。推荐用 Docker 的 Go 1.27.4 镜像跑无头 Tester，见下节。
 
 ## 活跃问题与上游依赖
+
+### 推送受限（2026-12-25）
+
+- WSL 的 `git push origin main` 两次报 `could not read Username for 'https://github.com'`；改走 Windows Git（`git.exe`）重试报 `Recv failure: Connection was aborted`。本机当前无法推送 GitHub，但本地提交均保留；网络 / 凭据恢复后执行 `git push origin main`。
 
 ### 本地测试环境（Docker 中的 Go 1.27.4 镜像）
 
@@ -25,8 +30,9 @@ docker run --rm \
   sh -c 'go test -count=1 ./ui'
 ```
 
-- 仅跑部分用例时把 `./ui` 换成 `./ui -run 'TestName'`；全仓编译检查用 `go test ./... -run '^$'`。
+- 仅跑部分用例时把 `./ui` 换成 `./ui -run 'TestName'`；全仓编译检查用 `go test ./... -run '^$'`。Linux Docker 的 `./ui` 全量已通过（约 69 秒）；Windows 侧 Go 1.27.5 的两个时序抖动（GitHub 下载取消、OCR 镜像竞速）在 Docker 中稳定通过。
 - 原先 Linux 编译失败于 `internal/platform/netscan_ping.go` 引用只在 Windows 定义的 `icmpPing`；已新增 `internal/platform/netscan_icmp_other.go`（`!windows && !js`）提供同签名回退桩。Windows 原生 ICMP 行为不变。
+- 固定版本 CLI 可用 `go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 <命令>`；容器内需再加 `-e GOFLAGS=-buildvcs=false`，否则挂载目录属主不同会让 Go 报 `error obtaining VCS status: exit status 128`。`mygo build -platform web -o /tmp/tol-web ./cmd/tol` 的产物在 `/tmp/tol-web/web/`，`tools/pages -dir` 要指向这个子目录（本轮 wasm gzip 约 7.32 MB）。
 
 ### mygo-antdesign issue #17（open）
 
@@ -53,8 +59,19 @@ docker run --rm \
 - 回归：`ui/ux_audit_fixes_test.go`、`json_ux_test.go`、`mobile_overflow_test.go`、`tools/pages/main_test.go` 等更新；本轮完整 `go test ./...` 已通过。
 - 规则：`AGENTS.md` 现在只写约束；历史进度 / 问题移动到本文件。旧快照可用 `git show cf4c0ec:AGENTS.md` 查看（仍然包含整理前的 Round 6–37 日志；`docs/04` §4.51–§4.86 是更详细的规格归档）。
 
+## Round 38 首批摘要
+
+- **共享**：`advancedSignal` / `advancedDisclosure` 单层折叠（会话内保持、换页复位）；JSON 单一 `jsonOp` 当前操作；文本 / 转义 / 转换的「更多」只展开，选中才执行；`Ctrl/Cmd+Enter` 与可见运行对齐；首页结果只保留首颗主按钮。
+- **JSON**：默认只露格式化选择器、示例 / 清空 / 运行；其他操作收进下拉；格式选项收进高级并显示当前值；jq 条件显示；结果启用只读折叠。
+- **二维码**：生成 / 模板 / 解码三模式；默认生成；保存 PNG / SVG 紧跟预览；Logo / 配色 / 纠错 / 批量收进高级；移除常驻 SVG 源码块。
+- **GitHub**：桌面端链接转换 / 仓库下载 / 更多加速；默认链接；Web 只留链接 + 一句桌面说明。
+- **文本 / 时间**：查找替换默认收起；时间戳逐格式复制前移，多时区折叠且只保留 `转换全部` 主按钮。
+- **验证**：Docker Linux 中 `gofmt -l .` 无输出、`go vet ./...` 通过、`go test -count=1 ./...` 全绿（`ui` 约 69 秒）；固定版本 `mygo 1.0.0-beta.13` 的 `mygo vet .` 与 Web 构建通过，`tools/pages` 输出 wasm gzip 约 7.32 MB；新测试文件 `ui/simplify_round4_test.go`。平台/字体相关的测试条件化见 `docs/04` §4.87。
+
 ## 下一步 / 留给下一位
 
-1. 等待并跟进 mygo-antdesign issue #17；如上游提供修复版本，先确认其修复方式能覆盖默认 Light / Dark（不是只有 HighContrast），再升级依赖并复测 placeholder 对比度。
-2. 清理 `docs/04` §4.86 中“已知依赖限制”与 `handoff.md` 此处状态后再关闭问题；不要再本地复制输入控件绕过。
-3. 新发现的问题、进度、未完成事项写进本文件；不要写进 `AGENTS.md`。
+1. **Round 38 后续批次**：按设计文档待办表推进其余页（转义智能候选默认、正则替换模式、JWT 验签折叠、HMAC/AES 页级模式、网络扫描单主操作、图片结果前移、Docker 环境收拢、证书链折叠、Recipe 分享折叠、Mock 种子折叠、MD5 说明/枚举折叠、ID 条件字段、日期计算模式、设置/首页/截图/密码箱收拢等）。不要给本来简单的页面硬加折叠；完整任务不要塞进高级选项。
+2. **安全跟进（独立任务）**：URL 解析页把含 `userinfo` 的原始 URL 写入本地历史，应脱敏或禁止写历史；本轮只记录未改。
+3. 等待并跟进 mygo-antdesign issue #17；如上游提供修复版本，先确认其修复方式能覆盖默认 Light / Dark（不是只有 HighContrast），再升级依赖并复测 placeholder 对比度。
+4. 清理 `docs/04` §4.86 中“已知依赖限制”与 `handoff.md` 此处状态后再关闭问题；不要再本地复制输入控件绕过。
+5. 推送受限解除后执行 `git push origin main`，并把最新提交状态同步回本文件；新发现的问题、进度、未完成事项写进本文件，不要写进 `AGENTS.md`。

@@ -62,7 +62,12 @@ func (a *App) escapePage() {
 					return
 				}
 				ant.Segmented(a.escMode, []string{tr("escape.unescape"), tr("escape.b64_enc"), tr("escape.b64_dec"), tr("common.more")},
-					ant.Size(ant.Small), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runEscape(a.escModeOp()) }))
+					ant.Size(ant.Small), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() {
+						// 「更多」只展开低频操作，不执行其当前项。
+						if a.escMode.Peek() != escModeMore {
+							a.runEscape(a.escModeOp())
+						}
+					}))
 				mgo.Dynamic(func() {
 					if a.escMode.Get() != escModeMore {
 						return

@@ -38,7 +38,12 @@ func (a *App) convertPage() {
 					return
 				}
 				ant.Segmented(a.convMode, []string{tr(convertOpLabelKey(convertPrimary[0])), tr(convertOpLabelKey(convertPrimary[1])), tr(convertOpLabelKey(convertPrimary[2])), tr("common.more")},
-					ant.Size(ant.Small), ant.AriaLabel(tr("convert.mode_aria")), ant.OnChange(func() { a.runConvert(a.convCurrentOp()) }))
+					ant.Size(ant.Small), ant.AriaLabel(tr("convert.mode_aria")), ant.OnChange(func() {
+						// 「更多」只展开低频方向，不执行其当前项。
+						if a.convMode.Peek() != convModeMore {
+							a.runConvert(a.convCurrentOp())
+						}
+					}))
 				mgo.Dynamic(func() {
 					if a.convMode.Get() != convModeMore {
 						return

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -419,7 +420,11 @@ func TestDockerPullDirectSuccessFailureAndGuard(t *testing.T) {
 		t.Fatalf("pull calls = %+v", calls)
 	}
 	mu.Unlock()
-	for _, want := range []string{"$ wsl.exe -d Ubuntu-24.04 -u root -e docker pull nginx:1.27", "pulling layers...", "Pull complete"} {
+	pullCmd := "$ docker pull nginx:1.27"
+	if runtime.GOOS == "windows" {
+		pullCmd = "$ wsl.exe -d Ubuntu-24.04 -u root -e docker pull nginx:1.27"
+	}
+	for _, want := range []string{pullCmd, "pulling layers...", "Pull complete"} {
 		if !strings.Contains(a.docker.log, want) {
 			t.Errorf("pull log missing %q: %q", want, a.docker.log)
 		}

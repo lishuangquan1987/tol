@@ -63,6 +63,7 @@ type App struct {
 	editors      map[*mgo.Signal[string]]*editor.State // 带行号输入编辑器的状态缓存，仅 UI 线程读写
 	viewers      map[string]*editor.State              // 只读结果视图的状态缓存，仅 UI 线程读写
 	tabs         map[string]*mgo.Signal[int]           // 结果区 tab 选中下标缓存，仅 UI 线程读写
+	advanced     map[string]*mgo.Signal[bool]          // 页面内「高级选项」展开状态，仅 UI 线程读写；切换页面时复位
 	diffVS       *editor.DiffState                     // 文本对比页的左右对齐 diff 视图状态，仅 UI 线程读写
 	historyRev   *mgo.Signal[int]
 	history      []historyItem // 只在 UI 线程读写；变更后 bump historyRev
@@ -128,9 +129,7 @@ type App struct {
 	jsonSort        *mgo.Signal[bool]
 	jsonEscapeASCII *mgo.Signal[bool]
 	jsonInB         *mgo.Signal[string]
-	jsonMode        *mgo.Signal[int]    // 模式分段：0 格式化 / 1 压缩 / 2 校验 / 3 更多
-	jsonMore        *mgo.Signal[string] // 「更多」下拉当前操作（go / ts / stream_* / ndjson / struct_diff / schema）
-	jsonOpAll       *mgo.Signal[string] // 手机端全量操作下拉当前项
+	jsonOp          *mgo.Signal[string] // 当前操作（也即最近一次执行的操作；默认 format）
 	jsonAutoPaused  *mgo.Signal[bool]
 	jsonErrCtx      *mgo.Signal[*jsonErrorContext]
 	timeAutoPaused  *mgo.Signal[bool]
@@ -572,7 +571,6 @@ type App struct {
 	cryptoAesErrRaw  error // 仅 UI 线程读写，语言切换后据此重译 AES 错误
 
 	// 最近一次操作（语言切换后据此重算带文案的结果；只在 UI 线程读写）
-	lastJSONOp        string
 	jsonAutoGen       int
 	timeAutoGen       int
 	snowAutoGen       int
@@ -727,9 +725,7 @@ func NewApp(version string) *App {
 		jsonSort:        mgo.NewSignal(false),
 		jsonEscapeASCII: mgo.NewSignal(false),
 		jsonInB:         mgo.NewSignal(""),
-		jsonMode:        mgo.NewSignal(0),
-		jsonMore:        mgo.NewSignal("go"),
-		jsonOpAll:       mgo.NewSignal("format"),
+		jsonOp:          mgo.NewSignal("format"),
 		jsonAutoPaused:  mgo.NewSignal(false),
 		jsonErrCtx:      mgo.NewSignal[*jsonErrorContext](nil),
 		timeAutoPaused:  mgo.NewSignal(false),
@@ -1169,8 +1165,8 @@ func (a *App) switchLanguage(next i18n.Lang) {
 func (a *App) refreshOutputs() {
 	a.suppressHis = true
 	defer func() { a.suppressHis = false }()
-	if (a.jsonOut.Peek() != "" || a.jsonErr.Peek() != "") && a.lastJSONOp != "" {
-		a.runJSON(a.lastJSONOp)
+	if a.jsonOut.Peek() != "" || a.jsonErr.Peek() != "" {
+		a.runJSON(a.jsonOp.Peek())
 	}
 	if a.escIn.Peek() == "" {
 		// 清空输入后 180 ms 防抖尚未执行就切语言时，不能再拿旧 lastEscOp
@@ -1711,6 +1707,8 @@ func (a *App) navigate(id string) {
 		a.ensureAutostartRegistered()
 	}
 	a.selected.Set(id)
+	// 高级选项只服务当前这次查看：换页后回到默认折叠，首屏保持干净。
+	a.advanced = nil
 	a.recordRecent(id)
 	if _, ok := registry.Get(id); ok {
 		_ = platform.StoreSet(lastToolKey, id)

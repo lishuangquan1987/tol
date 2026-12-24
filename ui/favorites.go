@@ -279,26 +279,18 @@ func (a *App) runPrimary() {
 	switch a.selected.Peek() {
 	case "json":
 		if strings.TrimSpace(a.jsonIn.Peek()) != "" {
-			a.runJSON("format")
+			a.runJSON(a.jsonCurrentOp())
 		}
 	case "escape":
 		if strings.TrimSpace(a.escIn.Peek()) == "" {
 			return
 		}
-		op := a.lastEscOp
-		if op == "" {
-			op = "unescape"
-		}
-		a.runEscape(op)
+		a.runEscape(a.escCurrentOp())
 	case "convert":
 		if strings.TrimSpace(a.convIn.Peek()) == "" {
 			return
 		}
-		op := a.lastConvOp
-		if op == "" {
-			op = "to_yaml"
-		}
-		a.runConvert(op)
+		a.runConvert(a.convCurrentOp())
 	case "naming":
 		if strings.TrimSpace(a.nameIn.Peek()) != "" {
 			a.runNaming()

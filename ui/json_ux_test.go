@@ -21,8 +21,7 @@ func newJSONTestApp() *App {
 		jsonSort:        mgo.NewSignal(false),
 		jsonEscapeASCII: mgo.NewSignal(false),
 		jsonInB:         mgo.NewSignal(""),
-		jsonMode:        mgo.NewSignal(0),
-		jsonMore:        mgo.NewSignal("go"),
+		jsonOp:          mgo.NewSignal("format"),
 		jsonAutoPaused:  mgo.NewSignal(false),
 		jsonErrCtx:      mgo.NewSignal[*jsonErrorContext](nil),
 		suppressHis:     true,
@@ -51,8 +50,8 @@ func TestJSONScheduleAutoFormatsAndKeepsLastOperation(t *testing.T) {
 	a.jsonIn.Set(`{"b":2,"a":1}`)
 	a.scheduleJSON()
 	waitJSONAuto(t, done)
-	if a.lastJSONOp != "format" || a.jsonOut.Peek() != "{\n  \"b\": 2,\n  \"a\": 1\n}" {
-		t.Fatalf("initial auto format: op=%q out=%q err=%q", a.lastJSONOp, a.jsonOut.Peek(), a.jsonErr.Peek())
+	if a.jsonOp.Peek() != "format" || a.jsonOut.Peek() != "{\n  \"b\": 2,\n  \"a\": 1\n}" {
+		t.Fatalf("initial auto format: op=%q out=%q err=%q", a.jsonOp.Peek(), a.jsonOut.Peek(), a.jsonErr.Peek())
 	}
 	if len(a.history) != 0 {
 		t.Fatalf("auto run should not write history, got %d entries", len(a.history))
@@ -68,14 +67,14 @@ func TestJSONScheduleAutoFormatsAndKeepsLastOperation(t *testing.T) {
 
 	// 显式生成 Go struct 后，改动输入继续用同一操作实时重算。
 	a.runJSON("go")
-	if a.lastJSONOp != "go" || !strings.Contains(a.jsonOut.Peek(), "type Root struct") {
-		t.Fatalf("explicit go result: op=%q out=%q err=%q", a.lastJSONOp, a.jsonOut.Peek(), a.jsonErr.Peek())
+	if a.jsonOp.Peek() != "go" || !strings.Contains(a.jsonOut.Peek(), "type Root struct") {
+		t.Fatalf("explicit go result: op=%q out=%q err=%q", a.jsonOp.Peek(), a.jsonOut.Peek(), a.jsonErr.Peek())
 	}
 	a.jsonIn.Set(`{"x":1}`)
 	a.scheduleJSON()
 	waitJSONAuto(t, done)
-	if a.lastJSONOp != "go" || !strings.Contains(a.jsonOut.Peek(), "X int64") {
-		t.Fatalf("auto go result: op=%q out=%q err=%q", a.lastJSONOp, a.jsonOut.Peek(), a.jsonErr.Peek())
+	if a.jsonOp.Peek() != "go" || !strings.Contains(a.jsonOut.Peek(), "X int64") {
+		t.Fatalf("auto go result: op=%q out=%q err=%q", a.jsonOp.Peek(), a.jsonOut.Peek(), a.jsonErr.Peek())
 	}
 
 	// jq 输入变化直接进入 jq 操作，不会被当前 format / go 操作吞掉。
@@ -83,11 +82,11 @@ func TestJSONScheduleAutoFormatsAndKeepsLastOperation(t *testing.T) {
 	a.jsonJQ.Set(".tags[]")
 	a.scheduleJSONJQ()
 	waitJSONAuto(t, done)
-	if a.lastJSONOp != "jq" || a.jsonOut.Peek() != "\"a\"\n\"b\"" {
-		t.Fatalf("auto jq result: op=%q out=%q err=%q", a.lastJSONOp, a.jsonOut.Peek(), a.jsonErr.Peek())
+	if a.jsonOp.Peek() != "jq" || a.jsonOut.Peek() != "\"a\"\n\"b\"" {
+		t.Fatalf("auto jq result: op=%q out=%q err=%q", a.jsonOp.Peek(), a.jsonOut.Peek(), a.jsonErr.Peek())
 	}
-	if a.jsonCurrentOp() != "jq" || a.jsonMode.Peek() != jsonModeMore || a.jsonMore.Peek() != "jq" {
-		t.Fatalf("jq auto run must sync the mode selector: current=%q mode=%d more=%q", a.jsonCurrentOp(), a.jsonMode.Peek(), a.jsonMore.Peek())
+	if a.jsonCurrentOp() != "jq" {
+		t.Fatalf("jq auto run must sync the operation selector: current=%q", a.jsonCurrentOp())
 	}
 	seen := map[string]bool{}
 	for _, op := range jsonAllOps {
@@ -161,7 +160,7 @@ func TestJSONAutoPausesForLargeInputAndResumes(t *testing.T) {
 	}
 
 	// 对比 / Schema 同时使用 B 时，两边的总大小共同决定是否自动执行。
-	a.lastJSONOp = "schema"
+	a.jsonOp.Set("schema")
 	a.jsonIn.Set(`{}`)
 	a.jsonInB.Set(strings.Repeat(" ", jsonAutoMaxBytes))
 	a.scheduleJSON()
@@ -184,8 +183,8 @@ func TestJSONClearCancelsPendingAutoRun(t *testing.T) {
 	a.scheduleJSON()
 	a.clearJSON()
 	waitJSONAuto(t, done)
-	if a.jsonIn.Peek() != "" || a.jsonOut.Peek() != "" || a.lastJSONOp != "" {
-		t.Fatalf("cleared run leaked state: in=%q out=%q op=%q", a.jsonIn.Peek(), a.jsonOut.Peek(), a.lastJSONOp)
+	if a.jsonIn.Peek() != "" || a.jsonOut.Peek() != "" || a.jsonOp.Peek() != "format" {
+		t.Fatalf("cleared run leaked state: in=%q out=%q op=%q", a.jsonIn.Peek(), a.jsonOut.Peek(), a.jsonOp.Peek())
 	}
 }
 

@@ -17,6 +17,13 @@ import (
 // ghSearchPerPage 是每页仓库数。
 const ghSearchPerPage = 15
 
+// GitHub 页的桌面端任务分层：默认链接转换；仓库下载与镜像工具是独立任务。
+const (
+	ghTabLink = iota
+	ghTabRepo
+	ghTabMore
+)
+
 const ghAutoDelay = 160 * time.Millisecond
 
 // ghRepoNode 是搜索结果树的一个仓库节点：点击头部展开就地拉取 Releases。
@@ -55,227 +62,246 @@ func (a *App) ghPageView() {
 		ant.Title(tr("gh.title"), ant.H3)
 		ant.Paragraph(tr("gh.desc"))
 
+		mode := a.tabState("gh")
+		if platform.IsDesktop() {
+			ant.Segmented(mode,
+				[]string{tr("gh.tab_link"), tr("gh.tab_repo"), tr("gh.tab_more")},
+				ant.Size(ant.Small), ant.AriaLabel(tr("gh.mode_aria")))
+		}
+
 		// 卡片 0：仓库浏览（搜索结果树：仓库行折叠展开 Releases，
 		// Release 行折叠展开附件；展开过有缓存，点刷新才重取。桌面专属）
-		a.section(tr("gh.browse_title"), func() {
-			if !platform.IsDesktop() {
-				liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
-				return
-			}
-			// SearchInput 自带主色搜索图标按钮并支持 Enter；不再重复放文字按钮。
-			ant.SearchInput(a.ghQuery, ant.Placeholder(tr("gh.search_ph")), ant.AriaLabel(tr("gh.search_aria")), ant.OnSubmit(a.runGhSearch)).Style(s.Width(s.Fill))
-			// 状态与错误行
-			mgo.Dynamic(func() {
-				a.ghTreeRev.Get()
-				if msg := a.ghBrowseMsg.Get(); msg != "" {
-					liveHintParagraph(msg, ant.TextSecondary())
-				}
-				if e := a.ghBrowseErr.Get(); e != "" {
-					liveAlert(e, ant.AlertType(ant.StatusError))
-				}
-			})
-			// 结果树
-			mgo.Dynamic(func() {
-				a.ghTreeRev.Get()
-				a.ghDlRev.Get()
-				a.ghBrowseErr.Get()
-				if len(a.ghTree) == 0 {
-					if a.ghBrowseMsg.Get() != "" {
-						return
-					}
-					if a.ghQueryText == "" {
-						if a.ghBrowseErr.Get() == "" {
-							hintParagraph(tr("gh.search_empty_hint"), ant.TextSecondary())
-						}
-						return
-					}
-					if a.ghBrowseErr.Get() == "" {
-						if a.ghPage > 1 {
-							// 恰好满页后翻到空页：保留上一页入口与分页条，不要误报整次搜索无结果。
-							hintParagraph(tr("gh.page_empty"), ant.TextSecondary())
-							a.ghPager(t, tr)
-						} else {
-							hintParagraph(tr("gh.search_no_result", a.ghQueryText), ant.TextSecondary())
-						}
-					}
+		mgo.Show(func() bool { return platform.IsDesktop() && mode.Get() == ghTabRepo }, func() {
+			a.section(tr("gh.browse_title"), func() {
+				if !platform.IsDesktop() {
+					liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 					return
 				}
-				for ni := range a.ghTree {
-					a.ghRepoNodeView(ni)
-				}
-				a.ghPager(t, tr)
+				// SearchInput 自带主色搜索图标按钮并支持 Enter；不再重复放文字按钮。
+				ant.SearchInput(a.ghQuery, ant.Placeholder(tr("gh.search_ph")), ant.AriaLabel(tr("gh.search_aria")), ant.OnSubmit(a.runGhSearch)).Style(s.Width(s.Fill))
+				// 状态与错误行
+				mgo.Dynamic(func() {
+					a.ghTreeRev.Get()
+					if msg := a.ghBrowseMsg.Get(); msg != "" {
+						liveHintParagraph(msg, ant.TextSecondary())
+					}
+					if e := a.ghBrowseErr.Get(); e != "" {
+						liveAlert(e, ant.AlertType(ant.StatusError))
+					}
+				})
+				// 结果树
+				mgo.Dynamic(func() {
+					a.ghTreeRev.Get()
+					a.ghDlRev.Get()
+					a.ghBrowseErr.Get()
+					if len(a.ghTree) == 0 {
+						if a.ghBrowseMsg.Get() != "" {
+							return
+						}
+						if a.ghQueryText == "" {
+							if a.ghBrowseErr.Get() == "" {
+								hintParagraph(tr("gh.search_empty_hint"), ant.TextSecondary())
+							}
+							return
+						}
+						if a.ghBrowseErr.Get() == "" {
+							if a.ghPage > 1 {
+								// 恰好满页后翻到空页：保留上一页入口与分页条，不要误报整次搜索无结果。
+								hintParagraph(tr("gh.page_empty"), ant.TextSecondary())
+								a.ghPager(t, tr)
+							} else {
+								hintParagraph(tr("gh.search_no_result", a.ghQueryText), ant.TextSecondary())
+							}
+						}
+						return
+					}
+					for ni := range a.ghTree {
+						a.ghRepoNodeView(ni)
+					}
+					a.ghPager(t, tr)
+				})
 			})
 		})
 
 		// 卡片 1：链接转换（完全离线）
-		a.section(tr("gh.mirrors_result"), func() {
-			textArea(a.ghIn, 3, tr("gh.placeholder"), tr("gh.aria"), a.scheduleGh)
-			prefixField := func() {
-				ant.TextInput(a.ghPrefix, ant.Placeholder(tr("gh.custom_ph")), ant.AriaLabel(tr("gh.custom_aria")), ant.OnChange(a.scheduleGh))
-			}
-			if a.isMobile() {
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-					mgo.Column().Style(s.Width(s.Fill)).Children(func() {
-						hintParagraph(tr("gh.custom_prefix"), ant.TextSecondary())
-						prefixField()
+		mgo.Show(func() bool { return !platform.IsDesktop() || mode.Get() == ghTabLink }, func() {
+			a.section(tr("gh.mirrors_result"), func() {
+				textArea(a.ghIn, 3, tr("gh.placeholder"), tr("gh.aria"), a.scheduleGh)
+				prefixField := func() {
+					ant.TextInput(a.ghPrefix, ant.Placeholder(tr("gh.custom_ph")), ant.AriaLabel(tr("gh.custom_aria")), ant.OnChange(a.scheduleGh))
+				}
+				if a.isMobile() {
+					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+						mgo.Column().Style(s.Width(s.Fill)).Children(func() {
+							hintParagraph(tr("gh.custom_prefix"), ant.TextSecondary())
+							prefixField()
+						})
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh))
+							ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+								a.ghIn.Set(tr("gh.sample"))
+								a.scheduleGh()
+							}))
+							ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearGh))
+						})
 					})
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh))
+				} else {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
+						mgo.Column().Style(a.fieldStyle(), s.Gap(t.Space(1))).Children(func() {
+							hintParagraph(tr("gh.custom_prefix"), ant.TextSecondary())
+							prefixField()
+						})
+						ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh)).Style(s.AlignSelf(s.End))
 						ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
 							a.ghIn.Set(tr("gh.sample"))
 							a.scheduleGh()
-						}))
-						ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearGh))
+						})).Style(s.AlignSelf(s.End))
+						ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearGh)).Style(s.AlignSelf(s.End))
 					})
-				})
-			} else {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
-					mgo.Column().Style(a.fieldStyle(), s.Gap(t.Space(1))).Children(func() {
-						hintParagraph(tr("gh.custom_prefix"), ant.TextSecondary())
-						prefixField()
-					})
-					ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh)).Style(s.AlignSelf(s.End))
-					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-						a.ghIn.Set(tr("gh.sample"))
-						a.scheduleGh()
-					})).Style(s.AlignSelf(s.End))
-					ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearGh)).Style(s.AlignSelf(s.End))
-				})
-			}
-			hintParagraph(tr("gh.link_hint"), ant.TextSecondary())
+				}
+				hintParagraph(tr("gh.link_hint"), ant.TextSecondary())
 
-			mgo.Dynamic(func() {
-				if e := a.ghErr.Get(); e != "" {
-					liveAlert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(e))
-					return
-				}
-				if kind := a.ghKindOut.Get(); kind != "" {
-					ant.Tag(kind)
-				}
-				if mirrors := a.ghMirrorsOut.Get(); mirrors != "" {
-					urls := make([]string, 0, 4)
-					for _, line := range strings.Split(mirrors, "\n") {
-						if _, url, ok := strings.Cut(line, "|"); ok && url != "" {
-							urls = append(urls, url)
-						}
+				mgo.Dynamic(func() {
+					if e := a.ghErr.Get(); e != "" {
+						liveAlert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(e))
+						return
 					}
-					if kind := a.ghKindOut.Get(); kind != "" && len(urls) > 0 {
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-								hintParagraph(tr("gh.mirrors_summary", kind, len(urls)), ant.TextSecondary())
-							})
-							all := strings.Join(urls, "\n")
-							ant.Button(tr("gh.copy_all_mirrors"), ant.ButtonText(), ant.OnClick(func() { a.copyText(all) }))
-						})
+					if kind := a.ghKindOut.Get(); kind != "" {
+						ant.Tag(kind)
 					}
-					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+					if mirrors := a.ghMirrorsOut.Get(); mirrors != "" {
+						urls := make([]string, 0, 4)
 						for _, line := range strings.Split(mirrors, "\n") {
-							if line == "" {
-								continue
+							if _, url, ok := strings.Cut(line, "|"); ok && url != "" {
+								urls = append(urls, url)
 							}
-							// ssh 提示行没有竖线分隔，直接文本展示；
-							// 镜像行格式为 name|URL，URL 提供复制按钮。
-							name, url, hasURL := strings.Cut(line, "|")
-							mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+						}
+						if kind := a.ghKindOut.Get(); kind != "" && len(urls) > 0 {
+							mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 								mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+									hintParagraph(tr("gh.mirrors_summary", kind, len(urls)), ant.TextSecondary())
+								})
+								all := strings.Join(urls, "\n")
+								ant.Button(tr("gh.copy_all_mirrors"), ant.ButtonText(), ant.OnClick(func() { a.copyText(all) }))
+							})
+						}
+						mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+							for _, line := range strings.Split(mirrors, "\n") {
+								if line == "" {
+									continue
+								}
+								// ssh 提示行没有竖线分隔，直接文本展示；
+								// 镜像行格式为 name|URL，URL 提供复制按钮。
+								name, url, hasURL := strings.Cut(line, "|")
+								mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+									mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+										if hasURL {
+											ant.Tag(name)
+											ant.Paragraph(url)
+										} else {
+											hintParagraph(line, ant.TextSecondary())
+										}
+									})
 									if hasURL {
-										ant.Tag(name)
-										ant.Paragraph(url)
-									} else {
-										hintParagraph(line, ant.TextSecondary())
+										text := url
+										ant.Button(tr("gh.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(text) }))
 									}
 								})
-								if hasURL {
-									text := url
-									ant.Button(tr("gh.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(text) }))
-								}
-							})
-						}
+							}
+						})
+					}
+				})
+			})
+
+			// git 配置片段结果（跟随主结果）
+			mgo.Dynamic(func() {
+				a.ghErr.Get()
+				git := a.ghGitOut.Get()
+				if a.ghErr.Peek() != "" {
+					return
+				}
+				if git != "" {
+					a.section(tr("gh.git_result"), func() {
+						a.codeBlock(git)
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+							ant.Button(tr("gh.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(git) }))
+						})
 					})
 				}
 			})
-		})
-
-		// git 配置片段结果（跟随主结果）
-		mgo.Dynamic(func() {
-			a.ghErr.Get()
-			git := a.ghGitOut.Get()
-			if a.ghErr.Peek() != "" {
-				return
-			}
-			if git != "" {
-				a.section(tr("gh.git_result"), func() {
-					a.codeBlock(git)
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-						ant.Button(tr("gh.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(git) }))
-					})
-				})
-			}
 		})
 
 		// 卡片 2：镜像测速（桌面专属）
-		a.section(tr("gh.speed_title"), func() {
-			if !platform.IsDesktop() {
-				liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
-				return
-			}
-			mgo.Dynamic(func() {
-				running := a.ghSpeedRunning.Get()
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					ant.Button(tr("gh.speed_run"), ant.Primary(), ant.Disabled(running), ant.OnClick(a.runGhSpeed))
-				})
-				if running {
-					liveHintParagraph(tr("gh.speed_running"), ant.TextSecondary())
+		mgo.Show(func() bool { return platform.IsDesktop() && mode.Get() == ghTabMore }, func() {
+			a.section(tr("gh.speed_title"), func() {
+				if !platform.IsDesktop() {
+					liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 					return
 				}
-				if e := a.ghSpeedErr.Get(); e != "" {
-					liveHintErrorParagraph(e, ant.TextSecondary())
-					return
-				}
-				if out := a.ghSpeedOut.Get(); out != "" {
-					a.codeBlock(out)
-				}
-			})
-		})
-
-		// 卡片 3：hosts 拉取（桌面专属）
-		a.section(tr("gh.hosts_title"), func() {
-			hintParagraph(tr("gh.hosts_desc"), ant.TextSecondary())
-			if !platform.IsDesktop() {
-				liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning))
-				return
-			}
-			mgo.Dynamic(func() {
-				running := a.ghHostsRunning.Get()
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					ant.Button(tr("gh.hosts_fetch"), ant.Disabled(running), ant.OnClick(a.runGhHosts))
-				})
-				if running {
-					liveHintParagraph(tr("gh.hosts_fetching"), ant.TextSecondary())
-					return
-				}
-				if e := a.ghHostsErr.Get(); e != "" {
-					liveHintErrorParagraph(e, ant.TextSecondary())
-					return
-				}
-				if out := a.ghHostsOut.Get(); out != "" {
-					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-						a.codeBlock(out)
-						ant.Button(tr("gh.hosts_copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.ghHostsOut.Peek()) }))
+				mgo.Dynamic(func() {
+					running := a.ghSpeedRunning.Get()
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						ant.Button(tr("gh.speed_run"), ant.Primary(), ant.Disabled(running), ant.OnClick(a.runGhSpeed))
 					})
-				}
+					if running {
+						liveHintParagraph(tr("gh.speed_running"), ant.TextSecondary())
+						return
+					}
+					if e := a.ghSpeedErr.Get(); e != "" {
+						liveHintErrorParagraph(e, ant.TextSecondary())
+						return
+					}
+					if out := a.ghSpeedOut.Get(); out != "" {
+						a.codeBlock(out)
+					}
+				})
 			})
-			hintParagraph(tr("gh.hosts_path_win"), ant.TextSecondary())
-			hintParagraph(tr("gh.hosts_path_mac"), ant.TextSecondary())
-			hintParagraph(tr("gh.hosts_path_nix"), ant.TextSecondary())
+
+			// 卡片 3：hosts 拉取（桌面专属）
+			a.section(tr("gh.hosts_title"), func() {
+				hintParagraph(tr("gh.hosts_desc"), ant.TextSecondary())
+				if !platform.IsDesktop() {
+					liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning))
+					return
+				}
+				mgo.Dynamic(func() {
+					running := a.ghHostsRunning.Get()
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						ant.Button(tr("gh.hosts_fetch"), ant.Disabled(running), ant.OnClick(a.runGhHosts))
+					})
+					if running {
+						liveHintParagraph(tr("gh.hosts_fetching"), ant.TextSecondary())
+						return
+					}
+					if e := a.ghHostsErr.Get(); e != "" {
+						liveHintErrorParagraph(e, ant.TextSecondary())
+						return
+					}
+					if out := a.ghHostsOut.Get(); out != "" {
+						mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+							a.codeBlock(out)
+							ant.Button(tr("gh.hosts_copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.ghHostsOut.Peek()) }))
+						})
+					}
+				})
+				hintParagraph(tr("gh.hosts_path_win"), ant.TextSecondary())
+				hintParagraph(tr("gh.hosts_path_mac"), ant.TextSecondary())
+				hintParagraph(tr("gh.hosts_path_nix"), ant.TextSecondary())
+			})
+
+			// 卡片 4：深度加速指引
+			a.section(tr("gh.deep_title"), func() {
+				ant.Paragraph(tr("gh.deep_desc"))
+				hintParagraph(tr("gh.dev_sidecar"), ant.TextSecondary())
+				hintParagraph(tr("gh.fastgithub"), ant.TextSecondary())
+				hintParagraph(tr("gh.ghproxy_ref"), ant.TextSecondary())
+			})
 		})
 
-		// 卡片 4：深度加速指引
-		a.section(tr("gh.deep_title"), func() {
-			ant.Paragraph(tr("gh.deep_desc"))
-			hintParagraph(tr("gh.dev_sidecar"), ant.TextSecondary())
-			hintParagraph(tr("gh.fastgithub"), ant.TextSecondary())
-			hintParagraph(tr("gh.ghproxy_ref"), ant.TextSecondary())
+		// Web 只保留可用的链接转换，其余桌面能力用一句说明带过，不重复三条 Alert。
+		mgo.Show(func() bool { return !platform.IsDesktop() }, func() {
+			hintParagraph(tr("gh.web_desktop_note"), ant.TextSecondary())
+			ant.Link(tr("shot.desktop_download"), "https://github.com/lishuangquan1987/tol/releases/latest")
 		})
 	})
 }

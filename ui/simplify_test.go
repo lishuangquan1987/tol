@@ -6,6 +6,7 @@ import (
 	"time"
 
 	mgo "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lishuangquan1987/tol/internal/i18n"
 	"github.com/lishuangquan1987/tol/internal/platform"
@@ -124,35 +125,60 @@ func TestNavGroupOpenFollowsSelectionUnlessExplicit(t *testing.T) {
 	}
 }
 
-// JSON 页：8 个同权重操作按钮改为「格式化 | 压缩 | 校验 | 更多…」分段 + 「更多」下拉 + 一颗「运行」；
-// 分段即当前模式，结果标题点明操作；结构对比 / Schema 收进「更多」，B 面板不再重复入口。
-func TestJSONModeSelectorReplacesButtonWall(t *testing.T) {
+// JSON 页：默认只露「当前操作（格式化）」下拉与一颗运行；压缩 / 校验 / jq / 结构导出都收进
+// 下拉，格式选项收进「高级选项」，jq 输入只在选中 jq 时出现，结果视图支持折叠。
+func TestJSONPrimaryFormatAdvancedOptionsAndFolding(t *testing.T) {
 	a := NewApp("ux-test")
 	a.lang.Set(i18n.ZhHans)
 	a.dark.Set(false)
 	a.suppressHis = true
 	a.selected.Set("json")
+	a.jsonIn.Set(`{"b":2,"a":1}`)
+	a.runJSON("format")
 	tt := mgo.NewTester(a.View, 1440, 1000)
 	defer tt.Close()
 	tr := func(key string, args ...any) string { return i18n.T(i18n.ZhHans, key, args...) }
-	a.jsonIn.Set(`{"b":2,"a":1}`)
 	tt.Frame()
 	texts := testerTexts(tt)
-	for _, gone := range []string{"json.stream_format", "json.ndjson", "json.gen_ts", "json.schema_check"} {
+	for _, gone := range []string{"json.stream_format", "json.ndjson", "json.gen_ts", "json.schema_check",
+		"json.seg4", "json.sort", "json.escape_ascii", "json.jq_aria"} {
 		if tt.HasText(tr(gone)) {
-			t.Fatalf("low-frequency op %s must be tucked into More: %s", gone, texts)
+			t.Fatalf("secondary control %s must stay tucked away by default: %s", gone, texts)
 		}
 	}
-	if !tt.HasText(tr("common.run")) || !tt.HasText(tr("common.more")) {
-		t.Fatalf("mode row should expose Run and More: %s", texts)
+	if !tt.HasText(tr("json.format")) || !tt.HasText(tr("common.run")) || !tt.HasText(tr("common.advanced")) {
+		t.Fatalf("default view should expose only current op, Run and Advanced options: %s", texts)
 	}
-	// 切到「压缩」：立即执行压缩，标题点明操作，自动执行跟随当前模式。
-	if err := tt.Click(tr("json.minify")); err != nil {
-		t.Fatalf("click segment 压缩: %v", err)
+	// JSON 结果使用只读折叠视图（不显示折叠箭头的通用视图保持原样）。
+	st, ok := a.viewers["json_out"]
+	if !ok || st.NoFolding {
+		t.Fatalf("json result viewer should be foldable: ok=%v state=%+v", ok, st)
+	}
+	if !st.Run(editor.FoldAll) || len(st.Folded()) == 0 {
+		t.Fatalf("json result should fold grouped lines: folded=%v", st.Folded())
+	}
+	st.Run(editor.UnfoldAll)
+	if err := tt.Click(tr("common.advanced")); err != nil {
+		t.Fatalf("open advanced options: %v", err)
 	}
 	tt.Frame()
-	if a.lastJSONOp != "minify" || a.jsonMode.Peek() != 1 {
-		t.Fatalf("segment click should run minify: op=%q mode=%d", a.lastJSONOp, a.jsonMode.Peek())
+	for _, shown := range []string{"json.seg4", "json.sort", "json.escape_ascii"} {
+		if !tt.HasText(tr(shown)) {
+			t.Fatalf("advanced option %s should be visible after expanding: %s", shown, testerTexts(tt))
+		}
+	}
+	// 从操作选择器切换到压缩：立即执行，结果标题与当前操作同步；当前操作不读取的
+	// 缩进 / 排序选项不再展示。
+	if err := tt.Click(tr("json.format")); err != nil {
+		t.Fatalf("open op select: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(tr("json.minify")); err != nil {
+		t.Fatalf("choose 压缩: %v", err)
+	}
+	tt.Frame()
+	if a.jsonOp.Peek() != "minify" {
+		t.Fatalf("selecting 压缩 should run minify: op=%q", a.jsonOp.Peek())
 	}
 	if a.jsonOut.Peek() != `{"b":2,"a":1}` {
 		t.Fatalf("minify keeps key order (sort is a separate option): %q", a.jsonOut.Peek())
@@ -160,7 +186,13 @@ func TestJSONModeSelectorReplacesButtonWall(t *testing.T) {
 	if !tt.HasText(tr("common.result_op", tr("json.minify"))) {
 		t.Fatalf("result title should name the operation: %s", testerTexts(tt))
 	}
-	// 在输入框里继续输入：220 ms 后自动执行跟随当前模式（压缩），而不是回到格式化。
+	if tt.HasText(tr("json.seg4")) || tt.HasText(tr("json.sort")) {
+		t.Fatalf("minify must not show irrelevant indent/sort controls: %s", testerTexts(tt))
+	}
+	if !tt.HasText(tr("json.escape_ascii")) {
+		t.Fatalf("minify should still expose its escape option: %s", testerTexts(tt))
+	}
+	// 压缩状态下继续输入：自动执行跟随当前操作，而不是回到格式化。
 	a.jsonIn.Set(`{"c":3}`)
 	tt.Frame()
 	if err := tt.Focus(tr("json.aria")); err != nil {
@@ -170,24 +202,31 @@ func TestJSONModeSelectorReplacesButtonWall(t *testing.T) {
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
 	if a.jsonOut.Peek() != `{"c":3}` {
-		t.Fatalf("auto run should follow the selected mode: %q", a.jsonOut.Peek())
+		t.Fatalf("auto run should follow the current op: %q", a.jsonOut.Peek())
 	}
-	// 「更多」：下拉出现并执行其当前项（Go 结构体），选另一项（NDJSON）即切换。
-	if err := tt.Click(tr("common.more")); err != nil {
-		t.Fatalf("click segment 更多: %v", err)
+	// jq 只有显式选中时才显示输入框。
+	if err := tt.Click(tr("json.minify")); err != nil {
+		t.Fatalf("open op select for jq: %v", err)
 	}
 	tt.Frame()
-	if a.lastJSONOp != "go" || a.jsonMode.Peek() != jsonModeMore || !tt.HasText(tr("json.go_struct")) {
-		t.Fatalf("more segment should run the dropdown's current op: op=%q mode=%d texts=%s", a.lastJSONOp, a.jsonMode.Peek(), testerTexts(tt))
+	if err := tt.Click(tr("json.jq_op")); err != nil {
+		t.Fatalf("choose jq: %v", err)
 	}
-	a.runJSON("ndjson")
 	tt.Frame()
-	if a.jsonMore.Peek() != "ndjson" || a.jsonMode.Peek() != jsonModeMore || !tt.HasText(tr("json.ndjson")) {
-		t.Fatalf("explicit more op should be reflected by the dropdown: more=%q mode=%d", a.jsonMore.Peek(), a.jsonMode.Peek())
+	if a.jsonOp.Peek() != "jq" || !tt.HasText(tr("json.jq_aria")) {
+		t.Fatalf("jq input should appear only when jq is the current op: op=%q texts=%s", a.jsonOp.Peek(), testerTexts(tt))
 	}
-	// 结构对比与 Schema 校验只剩「更多」一个入口；B 面板保留输入与示例。
-	if !tt.HasText(tr("json.compare_label")) {
-		t.Fatalf("compare card should still hold the B input and samples: %s", testerTexts(tt))
+	// 回到格式化并检查对比 / Schema 面板仍保留 B 输入与示例。
+	if err := tt.Click(tr("json.jq_op")); err != nil {
+		t.Fatalf("open op select back: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(tr("json.format")); err != nil {
+		t.Fatalf("choose 格式化: %v", err)
+	}
+	tt.Frame()
+	if a.jsonOp.Peek() != "format" || !tt.HasText(tr("json.compare_label")) {
+		t.Fatalf("return to format and keep compare tab: op=%q texts=%s", a.jsonOp.Peek(), testerTexts(tt))
 	}
 	// B 面板在结果区的「对比 / Schema」tab 里：切过去能看到示例按钮。
 	if err := tt.Click(tr("json.compare_label")); err != nil {
@@ -201,14 +240,14 @@ func TestJSONModeSelectorReplacesButtonWall(t *testing.T) {
 	tt.Frame()
 	// 清空回到默认「格式化」。
 	a.clearJSON()
-	if a.jsonMode.Peek() != 0 || a.lastJSONOp != "" {
-		t.Fatalf("clear should reset the mode to format: mode=%d op=%q", a.jsonMode.Peek(), a.lastJSONOp)
+	if a.jsonOp.Peek() != "format" {
+		t.Fatalf("clear should reset the op to format: op=%q", a.jsonOp.Peek())
 	}
-	// 首页带入 → 格式化，与直达即出格式化结果一致。
-	a.jsonMode.Set(3)
+	// 结构导出等操作不会在首屏常驻；被收进下拉后仍可由首页带入 / 当前操作路径触发。
+	a.jsonOp.Set("ndjson")
 	a.openWith("json", `{"x":1}`)
-	if a.jsonMode.Peek() != 0 || a.lastJSONOp != "format" {
-		t.Fatalf("openWith should select the format segment: mode=%d op=%q", a.jsonMode.Peek(), a.lastJSONOp)
+	if a.jsonOp.Peek() != "format" {
+		t.Fatalf("openWith should reset to format: op=%q", a.jsonOp.Peek())
 	}
 }
 
@@ -243,18 +282,25 @@ func TestEscapeModeSelectorDesktopAndMobile(t *testing.T) {
 	if !tt.HasText(tr("common.result_op", tr("escape.b64_enc"))) {
 		t.Fatalf("result title should name the operation: %s", testerTexts(tt))
 	}
-	// 「更多」段：下拉当前项（URL 编码）立即执行，智能候选采用后下拉同步到该操作。
+	// 「更多」段只展开下拉，不替用户执行当前项；选中下拉里的 URL 编码后才执行。
 	if err := tt.Click(tr("common.more")); err != nil {
 		t.Fatalf("click segment 更多: %v", err)
 	}
 	tt.Frame()
-	if a.lastEscOp != "urlenc" || a.escMode.Peek() != escModeMore || !tt.HasText(tr("escape.url_enc")) {
-		t.Fatalf("more segment should run the dropdown's current op: op=%q mode=%d texts=%s", a.lastEscOp, a.escMode.Peek(), testerTexts(tt))
+	if a.lastEscOp != "b64enc" || a.escMode.Peek() != escModeMore || !tt.HasText(tr("escape.url_enc")) {
+		t.Fatalf("more segment should reveal the dropdown without executing it: op=%q mode=%d texts=%s", a.lastEscOp, a.escMode.Peek(), testerTexts(tt))
 	}
-	a.runEscape("htmlenc")
+	// 隐藏操作在下拉里：先打开下拉，再选一个具体操作（HTML 转义）才执行。
+	if err := tt.Click(tr("escape.url_enc")); err != nil {
+		t.Fatalf("open More dropdown: %v", err)
+	}
 	tt.Frame()
-	if a.escMore.Peek() != "htmlenc" || a.escMode.Peek() != escModeMore || !tt.HasText(tr("escape.html_enc")) {
-		t.Fatalf("explicit more op should be reflected by the dropdown: more=%q mode=%d", a.escMore.Peek(), a.escMode.Peek())
+	if err := tt.Click(tr("escape.html_enc")); err != nil {
+		t.Fatalf("choose HTML escape from the dropdown: %v", err)
+	}
+	tt.Frame()
+	if a.lastEscOp != "htmlenc" || a.escMore.Peek() != "htmlenc" || a.escMode.Peek() != escModeMore {
+		t.Fatalf("choosing from the dropdown should execute and sync it: op=%q more=%q mode=%d", a.lastEscOp, a.escMore.Peek(), a.escMode.Peek())
 	}
 	a.clearEscape()
 	if a.escMode.Peek() != 0 || a.escOpAll.Peek() != "unescape" || a.lastEscOp != "" {

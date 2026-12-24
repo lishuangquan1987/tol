@@ -76,29 +76,19 @@ func (a *App) jsonPage() {
 		// 也是页面唯一的主按钮。
 		a.workbench(t, func() {
 			a.fillToolbar(func() {
-				if a.isMobile() && a.jsonOpAll != nil {
-					// 手机：一个全量下拉列出所有操作（与转义 / 转换 / 文本页一致），选中即执行；
-					// 分段在窄屏会把「运行」挤到下一行单独一个按钮。
-					items := make([]ant.SelectItem[string], 0, len(jsonAllOps))
-					for _, op := range jsonAllOps {
-						items = append(items, ant.SelectItem[string]{Label: tr(jsonOpLabelKey(op)), Value: op})
-					}
-					ant.SelectOf(a.jsonOpAll, items, ant.Size(ant.Small), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonOpAll.Peek()) })).
-						Style(s.Width(s.Fill))
-					return
+				// 一页只有「当前操作」一个选择器：默认格式化，压缩 / 校验 / jq / 结构导出
+				// 全部收进下拉，不再在首屏铺一排同权重按钮。选中即执行。
+				items := make([]ant.SelectItem[string], 0, len(jsonAllOps))
+				for _, op := range jsonAllOps {
+					items = append(items, ant.SelectItem[string]{Label: tr(jsonOpLabelKey(op)), Value: op})
 				}
-				ant.Segmented(a.jsonMode, []string{tr("json.format"), tr("json.minify"), tr("json.validate"), tr("common.more")},
-					ant.Size(ant.Small), ant.AriaLabel(tr("common.op_aria")), ant.OnChange(func() { a.runJSON(a.jsonCurrentOp()) }))
-				mgo.Dynamic(func() {
-					if a.jsonMode.Get() != jsonModeMore {
-						return
-					}
-					items := make([]ant.SelectItem[string], 0, len(jsonMoreOps))
-					for _, op := range jsonMoreOps {
-						items = append(items, ant.SelectItem[string]{Label: tr(jsonOpLabelKey(op)), Value: op})
-					}
-					ant.SelectOf(a.jsonMore, items, ant.Size(ant.Small), ant.AriaLabel(tr("common.more_aria")), ant.OnChange(func() { a.runJSON(a.jsonMore.Peek()) }))
-				})
+				sel := ant.SelectOf(a.jsonOp, items, ant.Size(ant.Small), ant.AriaLabel(tr("common.op_aria")),
+					ant.OnChange(func() { a.runJSON(a.jsonOp.Peek()) }))
+				if a.isMobile() {
+					sel.Style(s.Width(s.Fill))
+				} else {
+					sel.Style(s.Width(t.Space(46)))
+				}
 			}, func() {
 				a.smallText(tr("common.fill_sample"), func() {
 					a.jsonIn.Set(sampleJSON)
@@ -107,16 +97,39 @@ func (a *App) jsonPage() {
 				a.smallText(tr("common.clear"), a.clearJSON)
 				ant.Button(tr("common.run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runJSON(a.jsonCurrentOp()) }))
 			})
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")}, ant.Size(ant.Small), ant.OnChange(a.scheduleJSON))
-				ant.Checkbox(a.jsonSort, tr("json.sort"), ant.Size(ant.Small), ant.OnChange(a.scheduleJSON))
-				ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"), ant.Size(ant.Small), ant.OnChange(a.scheduleJSON))
+
+			// jq 是低频操作：只有当前操作选中 jq 时才出现输入框，不再常驻首屏。
+			mgo.Dynamic(func() {
+				if a.jsonOp.Get() != "jq" {
+					return
+				}
+				ant.TextInput(a.jsonJQ, ant.Size(ant.Small), ant.Placeholder(tr("json.jq_placeholder")),
+					ant.AriaLabel(tr("json.jq_aria")), ant.OnChange(a.scheduleJSON)).
+					Style(s.Width(s.Fill))
 			})
 
-			a.inlineFieldRow(t, func() {
-				ant.TextInput(a.jsonJQ, ant.Size(ant.Small), ant.Placeholder(tr("json.jq_placeholder")), ant.AriaLabel(tr("json.jq_aria")), ant.OnChange(a.scheduleJSONJQ))
-			}, func() {
-				ant.Button(tr("json.jq_run"), ant.Size(ant.Small), ant.OnClick(func() { a.runJSON("jq") }))
+			// 格式化选项按操作生效：不读取这些选项的操作（校验 / jq / 结构导出）不展示它们；
+			// 默认格式化的缩进、排序、非 ASCII 转义统一收在一层「高级选项」里。
+			mgo.Dynamic(func() {
+				op := a.jsonOp.Get()
+				if !jsonOpUsesOptions(op) {
+					return
+				}
+				summary := jsonOptionsSummary(tr, op, a.jsonIndent.Peek(), a.jsonSort.Peek(), a.jsonEscapeASCII.Peek())
+				a.advancedDisclosure("json", tr("common.advanced"), summary, func() {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+						if jsonOpUsesIndent(op) {
+							ant.Segmented(a.jsonIndent, []string{tr("json.seg2"), tr("json.seg4"), tr("json.segtab")},
+								ant.Size(ant.Small), ant.AriaLabel(tr("json.indent_aria")), ant.OnChange(a.scheduleJSON))
+						}
+						if jsonOpUsesSort(op) {
+							ant.Checkbox(a.jsonSort, tr("json.sort"), ant.Size(ant.Small), ant.OnChange(a.scheduleJSON))
+						}
+						if jsonOpUsesEscape(op) {
+							ant.Checkbox(a.jsonEscapeASCII, tr("json.escape_ascii"), ant.Size(ant.Small), ant.OnChange(a.scheduleJSON))
+						}
+					})
+				})
 			})
 			mgo.Dynamic(func() {
 				if a.jsonAutoPaused.Get() {
@@ -134,20 +147,20 @@ func (a *App) jsonPage() {
 				if a.tabState("json").Get() != 0 {
 					return
 				}
-				_ = a.jsonMode.Get()
-				_ = a.jsonMore.Get()
+				_ = a.jsonOp.Get()
 				out := a.jsonOut.Get()
 				if strings.TrimSpace(out) == "" {
 					return
 				}
+				op := a.jsonOp.Get()
 				note := ""
-				switch a.lastJSONOp {
+				switch op {
 				case "stream_format", "stream_minify", "ndjson":
 					note = tr("json.stream_note")
 				}
-				a.resultHeader(tr("common.result_op", tr(jsonOpLabelKey(a.lastJSONOp))), note, func() {
+				a.resultHeader(tr("common.result_op", tr(jsonOpLabelKey(op))), note, func() {
 					a.linkButton(tr("common.copy_result"), func() { a.copyText(a.jsonOut.Peek()) })
-					if a.lastJSONOp == "format" || a.lastJSONOp == "minify" || a.lastJSONOp == "stream_format" || a.lastJSONOp == "stream_minify" {
+					if op == "format" || op == "minify" || op == "stream_format" || op == "stream_minify" {
 						a.linkButton(tr("json.use_result"), a.applyJSONResult)
 					}
 				})
@@ -174,9 +187,8 @@ func (a *App) jsonPage() {
 				func() {
 					mgo.Dynamic(func() {
 						out := a.jsonOut.Get()
-						// 模式信号一并读取：切换操作但输出恰好相同时，标题仍随操作刷新。
-						_ = a.jsonMode.Get()
-						_ = a.jsonMore.Get()
+						// 操作信号一并读取：切换操作但输出恰好相同时，结果仍随操作刷新。
+						_ = a.jsonOp.Get()
 						if strings.TrimSpace(out) == "" {
 							// 有错误或已暂停时上方已有提示，不再叠一块「在左侧粘贴」的空状态。
 							if a.jsonErr.Get() == "" && !a.jsonAutoPaused.Get() {
@@ -184,7 +196,7 @@ func (a *App) jsonPage() {
 							}
 							return
 						}
-						a.codeViewer("json_out", a.clip(out))
+						a.jsonCodeViewer("json_out", a.clip(out))
 					})
 				},
 				func() {
@@ -195,16 +207,13 @@ func (a *App) jsonPage() {
 	})
 }
 
-// jsonModeMore 是分段选择器「更多」段的下标：0 格式化 / 1 压缩 / 2 校验 / 3 更多。
-const jsonModeMore = 3
+// jsonAllOps 是操作选择器的全部选项（也是结果标题与命令面板的文案来源）。
+var jsonAllOps = []string{
+	"format", "minify", "validate", "jq", "go", "ts",
+	"stream_format", "stream_minify", "ndjson", "struct_diff", "schema",
+}
 
-// jsonMoreOps 是收进「更多」下拉的低频操作（下拉展示顺序）。
-var jsonMoreOps = []string{"jq", "go", "ts", "stream_format", "stream_minify", "ndjson", "struct_diff", "schema"}
-
-// jsonAllOps 是手机端全量操作下拉的顺序：先 3 个常用操作，再「更多」里的低频操作。
-var jsonAllOps = append([]string{"format", "minify", "validate"}, jsonMoreOps...)
-
-// jsonOpLabelKey 返回操作在界面上的文案 key（分段 / 下拉项 / 结果标题共用）。
+// jsonOpLabelKey 返回操作在界面上的文案 key（下拉项 / 结果标题共用）。
 func jsonOpLabelKey(op string) string {
 	switch op {
 	case "go":
@@ -222,47 +231,59 @@ func jsonOpLabelKey(op string) string {
 	}
 }
 
-// jsonCurrentOp 返回模式选择器当前指向的操作：前 3 段直接映射，「更多」段取下拉当前项。
-func (a *App) jsonCurrentOp() string {
-	switch a.jsonMode.Peek() {
+// jsonCurrentOp 返回当前操作（默认格式化）；自动执行与显式运行都跟随它。
+func (a *App) jsonCurrentOp() string { return a.jsonOp.Peek() }
+
+// jsonOpUsesIndent / jsonOpUsesSort / jsonOpUsesEscape 判断某个操作是否读取对应选项，
+// 让「高级选项」只露真正会改变当前结果的控件。
+func jsonOpUsesIndent(op string) bool {
+	return op == "format" || op == "stream_format" || op == "ndjson"
+}
+
+func jsonOpUsesSort(op string) bool {
+	return op == "format" || op == "stream_format"
+}
+
+func jsonOpUsesEscape(op string) bool {
+	return op == "format" || op == "minify" || op == "stream_format" || op == "stream_minify"
+}
+
+func jsonOpUsesOptions(op string) bool {
+	return jsonOpUsesIndent(op) || jsonOpUsesSort(op) || jsonOpUsesEscape(op)
+}
+
+func jsonIndentLabelKey(idx int) string {
+	switch idx {
 	case 1:
-		return "minify"
+		return "json.seg4"
 	case 2:
-		return "validate"
-	case jsonModeMore:
-		return a.jsonMore.Peek()
+		return "json.segtab"
 	default:
-		return "format"
+		return "json.seg2"
 	}
 }
 
-// syncJSONMode 让模式选择器反映刚显式执行的操作（按钮 / 首页带入 / Ctrl+Enter / 切语言重跑）。
-// 自动执行沿用上次操作、不改变模式，因此不需要同步。
-func (a *App) syncJSONMode(op string) {
-	for _, known := range jsonAllOps {
-		if known == op {
-			if a.jsonOpAll != nil {
-				a.jsonOpAll.Set(op)
-			}
-			break
-		}
+// jsonOptionsSummary 把折叠状态下实际生效的值写在入口上；没有适用选项时返回空串。
+func jsonOptionsSummary(tr func(string, ...any) string, op string, indent int, sort, escape bool) string {
+	parts := make([]string, 0, 3)
+	if jsonOpUsesIndent(op) {
+		parts = append(parts, tr("json.indent_summary", tr(jsonIndentLabelKey(indent))))
 	}
-	switch op {
-	case "format":
-		a.jsonMode.Set(0)
-	case "minify":
-		a.jsonMode.Set(1)
-	case "validate":
-		a.jsonMode.Set(2)
-	default:
-		for _, more := range jsonMoreOps {
-			if more == op {
-				a.jsonMore.Set(op)
-				a.jsonMode.Set(jsonModeMore)
-				return
-			}
+	if jsonOpUsesSort(op) {
+		key := "json.sort_off"
+		if sort {
+			key = "json.sort"
 		}
+		parts = append(parts, tr(key))
 	}
+	if jsonOpUsesEscape(op) {
+		key := "json.escape_off"
+		if escape {
+			key = "json.escape_ascii"
+		}
+		parts = append(parts, tr(key))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func (a *App) jsonIndentStr() string {
@@ -292,10 +313,12 @@ func (a *App) scheduleJSONWith(forceOp string) {
 	}
 	op := forceOp
 	if op == "" {
-		op = a.lastJSONOp
+		op = a.jsonOp.Peek()
 		if op == "" {
 			op = "format"
 		}
+	} else {
+		a.jsonOp.Set(op)
 	}
 	size := len(src)
 	if op == "struct_diff" || op == "schema" {
@@ -311,9 +334,6 @@ func (a *App) scheduleJSONWith(forceOp string) {
 		oldSuppress := a.suppressHis
 		a.suppressHis = true
 		a.runJSONNow(op)
-		// jq 自动执行也属于当前操作，模式选择器必须跟着切换；否则上一次显示
-		// 「格式化」、顶栏运行再点却跑格式化，与结果标题的 jq 状态相矛盾。
-		a.syncJSONMode(op)
 		a.suppressHis = oldSuppress
 	})
 }
@@ -327,14 +347,12 @@ func (a *App) clearJSONResult() {
 }
 
 // clearJSON 清空主输入与所有结果并取消尚未触发的自动执行；
-// 与既有行为一致，保留缩进 / 排序 / 转义选项和 jq 表达式；模式回到默认的「格式化」，
-// 与清空后再次输入自动执行格式化保持一致。
+// 与既有行为一致，保留缩进 / 排序 / 转义选项和 jq 表达式；当前操作回到默认的「格式化」。
 func (a *App) clearJSON() {
 	a.jsonAutoGen++
 	a.jsonIn.Set("")
-	a.lastJSONOp = ""
+	a.jsonOp.Set("format")
 	a.jsonAutoPaused.Set(false)
-	a.syncJSONMode("format")
 	a.clearJSONResult()
 }
 
@@ -488,14 +506,18 @@ func jsonDisplayWidth(r []rune) int {
 
 func (a *App) runJSON(op string) {
 	a.jsonAutoGen++
+	a.jsonOp.Set(op)
+	if strings.TrimSpace(a.jsonIn.Peek()) == "" {
+		a.clearJSONResult()
+		return
+	}
 	a.runJSONNow(op)
-	a.syncJSONMode(op)
 }
 
 func (a *App) runJSONNow(op string) {
 	src := a.jsonIn.Peek()
 	srcB := a.jsonInB.Peek()
-	a.lastJSONOp = op
+	a.jsonOp.Set(op)
 	a.jsonErr.Set("")
 	a.jsonErrCtx.Set(nil)
 	a.jsonAutoPaused.Set(false)

@@ -84,22 +84,31 @@ func (a *App) timePage() {
 
 		a.resultCard(tr("time.result_title"), a.timeOut)
 
-		a.section(tr("time.zone_card"), func() {
-			hintParagraph(tr("time.zone_hint"), ant.TextSecondary())
-			zones := timex.Zones()
-			a.inlineFieldRow(t, func() {
-				items := make([]ant.SelectItem[int], 0, len(zones))
-				for i, z := range zones {
-					items = append(items, ant.SelectItem[int]{Label: tr(z.NameKey), Value: i})
-				}
-				ant.SelectOf(a.timeZone, items, ant.AriaLabel(tr("time.zone_aria")), ant.OnChange(a.runTimeZones))
-			}, func() {
-				ant.Button(tr("time.zone_btn"), ant.Primary(), ant.OnClick(a.runTimeZones))
-			})
-			a.resultCard(tr("time.zone_result"), a.timeZoneOut)
-		})
+		// 逐格式复制紧跟主结果：拿到时间的人通常下一步就是复制某一种格式。
 		a.timeQuickCopyCard(t, tr, lang)
 
+		// 多时区是低频配置：默认折叠，展开后再选择时区 / 查看并列结果；页面只保留
+		// 「转换全部」一颗主按钮，时区选择变化仍会自动刷新。
+		mgo.Dynamic(func() {
+			zones := timex.Zones()
+			idx := a.timeZone.Get()
+			if idx < 0 || idx >= len(zones) {
+				idx = 0
+			}
+			a.advancedDisclosure("time", tr("time.zone_card"), tr("time.zone_summary", tr(zones[idx].NameKey)), func() {
+				hintParagraph(tr("time.zone_hint"), ant.TextSecondary())
+				a.inlineFieldRow(t, func() {
+					items := make([]ant.SelectItem[int], 0, len(zones))
+					for i, z := range zones {
+						items = append(items, ant.SelectItem[int]{Label: tr(z.NameKey), Value: i})
+					}
+					ant.SelectOf(a.timeZone, items, ant.AriaLabel(tr("time.zone_aria")), ant.OnChange(a.runTimeZones))
+				}, func() {
+					ant.Button(tr("time.zone_btn"), ant.OnClick(a.runTimeZones))
+				})
+				a.resultCard(tr("time.zone_result"), a.timeZoneOut)
+			})
+		})
 	})
 }
 

@@ -43,9 +43,9 @@ func TestFillPagesShowCenteredEmptyState(t *testing.T) {
 	}
 }
 
-// 手机端 JSON 操作选择器用全量下拉（与转义 / 转换 / 文本页一致）：选中即执行，
-// 「示例 / 清空 / 运行」单独成行，不再把「运行」挤到下一行单独一个按钮。
-func TestJSONMobileUsesAllOpsSelect(t *testing.T) {
+// 手机端 JSON 也保持一个「当前操作」下拉：选中即执行，「示例 / 清空 / 运行」单独成行，
+// 与桌面一样默认只露格式化。
+func TestJSONMobileUsesOperationSelect(t *testing.T) {
 	a := NewApp("ux-test")
 	a.lang.Set(i18n.ZhHans)
 	a.dark.Set(false)
@@ -72,14 +72,14 @@ func TestJSONMobileUsesAllOpsSelect(t *testing.T) {
 		t.Fatalf("choose minify in mobile op select: %v", err)
 	}
 	tt.Frame()
-	if a.lastJSONOp != "minify" || a.jsonOpAll.Peek() != "minify" || a.jsonOut.Peek() != `{"b":2,"a":1}` {
-		t.Fatalf("mobile op select should run minify: op=%q all=%q out=%q", a.lastJSONOp, a.jsonOpAll.Peek(), a.jsonOut.Peek())
+	if a.jsonOp.Peek() != "minify" || a.jsonOut.Peek() != `{"b":2,"a":1}` {
+		t.Fatalf("mobile op select should run minify: op=%q out=%q", a.jsonOp.Peek(), a.jsonOut.Peek())
 	}
 	// 清空回到默认「格式化」。
 	a.clearJSON()
 	tt.Frame()
-	if a.jsonOpAll.Peek() != "format" || !tt.HasText(tr("json.format")) {
-		t.Fatalf("clear should reset the mobile op select to format: %q", a.jsonOpAll.Peek())
+	if a.jsonOp.Peek() != "format" || !tt.HasText(tr("json.format")) {
+		t.Fatalf("clear should reset the mobile op select to format: %q", a.jsonOp.Peek())
 	}
 }
 
