@@ -7,9 +7,26 @@
 - **Round 37 全站多智能体 UI/UX 审核与收尾已完成**：11 个只读审查代理按页组检查 37 页（首页 / 35 个工具 / 设置），覆盖 zh-Hans / English、亮 / 暗、常规 / compact、1440×900 / 390×844 / 1440×2000 等 8 变体无头渲染；逐条修复后由原代理多轮复审。规格与结论见 `docs/04-feature-specs.md` §4.86，回归测试见 `ui/ux_audit_fixes_test.go`。
 - **最近已推送提交**：`25e6e9a fix(ui): 全站多智能体 UX 审核与收尾`；`cf4c0ec fix(ui): 回退 ant 占位符绕过并补充上游反馈规范`。之后仅做了 `AGENTS.md` / `handoff.md` 文档整理，最新提交以 `git log -1` 为准。
 - **最近验证（回退 placeholder 样式绕过之后）**：`gofmt -l .` 为空、`go vet ./...` 通过、`mygo vet .` 通过、`go test -count=1 ./...` 全绿；Web 构建与 `go run ./tools/pages` 通过（当时 wasm gzip 7.31 MB）。
-- **无活跃后台作业**。工作区在本次文档整理提交后干净。
+- **本地测试环境**：WSL 自带的 `go` 仍是 1.10.8，不能构建本仓库；Windows 侧 Go 1.27.5（`/mnt/d/Install/go1.27.3/bin/go.exe`）可跑测试，但 `./ui` 一轮约 8 分钟且有两个时序用例受环境影响。推荐用 Docker 的 Go 1.27.4 镜像跑无头 Tester，见下节。
 
 ## 活跃问题与上游依赖
+
+### 本地测试环境（Docker 中的 Go 1.27.4 镜像）
+
+- 镜像：`golang:1.27.4-bookworm`。注意仓库 `go.mod` 要求 `go >= 1.27.5`，而镜像内只有 1.27.4；容器里要显式 `-e GOTOOLCHAIN=go1.27.5 -e GOPROXY=https://goproxy.cn,direct`，让 Go 自动下载 1.27.5 工具链（不要用默认 `proxy.golang.org`，本机网络会超时）。
+- 推荐命令（模块与 build cache 挂命名卷，避免每次重下）：
+
+```bash
+docker run --rm \
+  -e GOTOOLCHAIN=go1.27.5 -e GOPROXY=https://goproxy.cn,direct \
+  -v /mnt/e/Project2026/tol:/src -w /src \
+  -v tol-go-mod:/go/pkg/mod -v tol-go-cache:/root/.cache/go-build \
+  golang:1.27.4-bookworm \
+  sh -c 'go test -count=1 ./ui'
+```
+
+- 仅跑部分用例时把 `./ui` 换成 `./ui -run 'TestName'`；全仓编译检查用 `go test ./... -run '^$'`。
+- 原先 Linux 编译失败于 `internal/platform/netscan_ping.go` 引用只在 Windows 定义的 `icmpPing`；已新增 `internal/platform/netscan_icmp_other.go`（`!windows && !js`）提供同签名回退桩。Windows 原生 ICMP 行为不变。
 
 ### mygo-antdesign issue #17（open）
 
