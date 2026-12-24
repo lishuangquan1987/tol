@@ -20,6 +20,12 @@
   发布后为 Linux / Windows / macOS 构建安装包与更新文件，`-version` 使用 Release
   tag 去掉开头 `v` 的版本号；作业用 `gh release upload` 上传更新归档、清单和安装包，
   最终的 `SHA256SUMS` 只由校验和作业生成一次。
+- **真实发布验证（2026-12-24）**：配置 Secret 后发布 `v0.4.1`，Release 工作流
+  run `51505024409` 的 7 个作业（解析 / Linux / Windows / macOS / Web / SHA256SUMS
+  / Homebrew·Scoop）全部成功，Release 共 27 个附件，含 5 个目标
+  （linux-amd64/arm64、windows-amd64/arm64、darwin-universal）的
+  `update-<target>.json` 与更新归档；这是首个带更新器的版本，尚无更早的更新清单，
+  所以本次没有 `.delta`（下一个版本会自动生成）。
 
 ## 2. 密钥与配置（一次配置）
 
@@ -117,8 +123,8 @@ Open(ctx context.Context, url string) (io.ReadCloser, error)
   1.5 秒、总耗时约 2.6 秒；最初把整个探测上下文限制在 2 秒，结果 16 个镜像全部
   超时、`Open` 直接报「所有镜像都无法下载」。改为「单镜像探测上限 8 秒 + 首个成功
   后最多等 2 秒」后，`TOL_UPDATE_REAL_TEST=1 go test ./internal/updates -run TestRealOpenViaMirrors`
-  在约 5.7 秒内通过（完整下载并解压校验了 TOL v0.3.1 的
-  `tol-0.3.1-darwin-arm64.tar.gz`，6.8 MB）。
+  在约 5.3 秒内通过（经真实镜像读到最新清单 `version=0.4.1`，再下载并解压校验了
+  11,457,129 字节的 `tol-0.4.1-windows-amd64.tar.gz`）。
 - **探测请求的 Range 兼容性**：不能假设镜像都支持 Range；忽略 Range 返回整文件时
   靠客户端 `io.LimitReader` 截断样本，不能把整包读完再比较。`206` 与 `200` 都接受。
 - **镜像可能在 200 下返回 HTML 或中途断流**：只在请求错误 / 非 200 时换镜像不够，
@@ -261,9 +267,10 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat "$APPDATA/mygo/update-keys/mygo-update.key")" \
   解析、URL / 后缀限制、全部失败本地化错误、取消、共享镜像清单均通过；
   `TestManifestChoosesFirstValidMirror` 连跑 10 次无失败（HTML 与合法镜像通过
   通道同步，不依赖 goroutine 调度顺序）。
-- `TestRealOpenViaMirrors`：经真实 16 个镜像从 TOL v0.3.1 下载并解压校验
-  `tol-0.3.1-darwin-arm64.tar.gz`（6.8 MB），5.7 秒完成；本机曾因 2 秒总超时
-  失败，调整超时策略后通过（见 §3.3）。
+- `TestRealOpenViaMirrors`：经真实 16 个镜像读取最新清单（`version=0.4.1`），再用
+  清单里的 URL 下载并解压校验 `tol-0.4.1-windows-amd64.tar.gz`
+  （11,457,129 字节），5.3 秒完成；本机曾因 2 秒总超时失败，调整超时策略后通过
+  （见 §3.3）。
 - 本地 `mygo build -platform windows/amd64 -version 0.5.0`（beta.13，设置
   `MYGO_UPDATER_PRIVATE_KEY`）成功生成 `update-windows-amd64.json`（402 字节，
   `url` 指向 `https://github.com/lishuangquan1987/tol/releases/download/v0.5.0/tol-0.5.0-windows-amd64.tar.gz`）、
@@ -274,11 +281,24 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat "$APPDATA/mygo/update-keys/mygo-update.key")" \
   注入后，`Updater.Check` 经 `internal/updates.Source` 清单竞速返回了 `9.9.9` 版本
   的 `Update`。这验证了 MyGo UpdateSource 接口契约、公钥 / feed 注入和版本比较的
   端到端对接。
+- **真实 CI 发布验收**：配置 Secret 后由 API 创建并发布 `v0.4.1`（目标提交
+  `9640491`），Release 工作流 run `51505024409` 的 7 个作业全部成功；Release 附件
+  27 个，含 5 个 `update-<target>.json`、5 个带签名的更新归档、全部安装包、两个
+  便携 zip、安装脚本与一份 17 行的 `SHA256SUMS`；通过 `gh-proxy.com` 读取
+  `update-windows-amd64.json` 确认 `version=0.4.1`、`size=11457129`、
+  `signature` / `signature2` 非空；`SHA256SUMS` 覆盖两个 Windows 便携 zip、
+  Universal 更新归档与所有安装程序 / 更新归档。
+- **真实 `Updater.Check`**：同一份公钥以 `-ldflags` 注入 `packageUpdateKey` /
+  `packageUpdateFeed` / `packageUpdateTarget=windows-amd64` / `production=1`，把
+  `MyGo.App.Version` 设为 `0.3.1`，一次性的真实环境测试经镜像更新源读到了
+  `v0.4.1` 清单并由 MyGo `Updater.Check` 返回 `Update.Version == "0.4.1"`
+  （约 1.5 秒）。
 
-**尚未在本次环境实测的部分**：GitHub Actions 真正运行并上传到 Release（需要先把
-上面的私钥 Secret 配到 GitHub 仓库并触发真实 Release）；真实下载并替换应用的端到端
-安装过程。单元 / 本地构建 / 本地 `Updater.Check` 已验证生成、签名、清单与镜像
-下载、续传路径；配置 secret 后即可用。
+**尚未在本次环境实测的部分**：`Update.Install` 真正下载、验证签名并替换本机已安装
+应用后重启进入新版本的 GUI 端到端过程。`v0.4.1` 是首个带更新器的版本，要等发布
+`v0.4.2` 或更高版本时，在装有 `v0.4.1` 的 Windows / macOS 实机上再验证一次「下载 →
+替换 → 重启」；当前已验证真实清单、真实归档下载 / 长度 / gzip / 签名元数据以及
+MyGo `Updater.Check` 的版本比较。
 
 ## 7. 故障排查
 
