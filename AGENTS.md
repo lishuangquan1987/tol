@@ -62,6 +62,8 @@
 
 - Round 31 截图全屏避开任务栏（`docs/04` §4.80）：Windows 全屏截图时工具栏落在整屏底部被任务栏遮住。`shotDisplayFor(disp)` 优先用 MyGo `Display.WorkArea`（rcWork，不含任务栏 / appbar、Dock / 菜单栏；零尺寸回退 Bounds）作为抓取范围与覆盖层几何；`shotDisplay.WorkArea` + `platform.DisplayTarget.WorkArea` 传给 `openShotWindow` 的 `ed.target`（探测 / 取色原点 = 工作区物理原点）；`display_windows.go` 记录 `rcWork` 物理矩形与 DIP，并在 `WorkArea` 时解析到它；`dispH` = 工作区高度故全屏选区时工具栏底边 = workH−8（任务栏上方）。本机实测：显示器 1920×1080 → 工作区 1032（48px 任务栏），另一屏 1792×1120 → 1792×1072；`TestResolveAndCaptureDisplayWorkArea` 真机通过（抓取图不含任务栏），`TestShotDisplayUsesWorkAreaAboveTaskbar` 通过；`shot.desc` 中英更新。全量 `-skip TestWindowProbeSkipsOwnOverlayChild` 通过（该探针用例被始终置顶的 DeepSeek Harness 窗口覆盖夹具，HEAD `199649e` 隔离 worktree 同样复现，非本次引入）；go vet / mygo vet / 六端编译通过。
 
+- Round 32 GitHub 镜像清单更新 + Docker 镜像页（`docs/04` §4.81）：按本机实测报告把 16 个 raw + release 复测通过的前缀写入 `ghx.Mirrors()`（按平均耗时排序）；实测仅 6 个能代理 `api.github.com`，新增 `ghx.APIMirrors()` 供 `APIURLVariants` 使用，避免只支持 raw / release 的前缀返回 HTML 污染搜索。新增工具 `docker`（桌面专属，Web 只显示降级说明）：搜索 Docker Hub 镜像（1ms.run 公开搜索 / 标签 API 优先，失败回退 Docker Hub 官方 v2 API）→ 点镜像取标签 → 拉取镜像 / TOL 加速拉取（`dockerx.Mirrors()` 5 个在 WSL Docker 中实测 pull hello-world 成功的镜像站，失败逐个切换后回退直连，成功后 `docker tag` 回规范名）/ 重命名（`docker tag` + `docker rmi`，`NormalizeRef` 校验）；完整命令行与 stdout/stderr 流式日志、单飞作业、取消、本地化错误。Windows 经 `wsl.exe -d <distro> -u root -e docker …`：检测 WSL / 发行版 / docker / 守护进程，缺 WSL 或发行版时「安装 WSL」走 PowerShell `Start-Process -Verb RunAs` + `wsl --install -d Ubuntu-24.04 --no-launch`，缺 Docker 时在 WSL 内一键跑 `get.docker.com`（失败回退 apt docker.io）并尝试启动；Linux / macOS 只检测本机 docker，不装 WSL。文件：`internal/tools/dockerx`、`internal/platform/docker_*.go`、`ui/docker*.go`、`internal/i18n/catalog_docker.go`、registry 第 34 个工具；测试：dockerx / platform / ui 新用例（环境探测与安装流程、generation 丢弃过期搜索与标签、直连 / TOL 回退 / 全部失败 / 取消 / 重命名校验与 rmi 失败、桌面 / 手机 / 缺环境渲染），`TOL_DOCKER_REAL_TEST=1` 实测真实 1ms.run 搜索标签与 WSL Docker 中 `hello-world` TOL 加速拉取 → 重命名 → 清理通过；一键安装提权路径仅桩测，待缺 WSL / Docker 的 Windows 实机验收。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）
@@ -165,6 +167,8 @@ go vet ./...                                           # 静态检查
 gofmt -l .                                             # 输出必须为空
 ```
 
+**测试时不得弹出 UIA Probe 窗口**：`internal/platform` 的原生 UI 探针测试会创建置顶、可见、抢焦点的窗口（`TOL UIA Probe Window` 等），运行 `go test ./...` 时不能在用户桌面上闪现这些框。相关测试（`TestUIAWindowsControlLevelDetection`、`TestUIAIndexesAreCorrect`、`TestWindowRectAtPointFallbackOnProbeWindow`、`TestWindowProbeSkipsOwnOverlayChild`、`TestWindowCloakedReadsDwmCloakAttribute`、`TestWindowProbeSkipsCloakedWindow`）已默认 Skip，只有显式设置 `TOL_ALLOW_VISIBLE_PROBE_TESTS=1` 才会创建窗口；普通测试不要设置该变量，也不要为了让它们跑起来删掉 `allowVisibleProbeWindows` 闸门。确需实机复验 UIA / 吸图时，先告知用户会短暂弹出探针窗口并取得同意，再显式 `TOL_ALLOW_VISIBLE_PROBE_TESTS=1 go test ./internal/platform -run '<单个用例>'`。
+
 前置：Go 1.27.3+；`mygo` CLI 版本与 go.mod 一致：`go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13`。
 
 ## 4. 开发工作流
@@ -189,7 +193,7 @@ gofmt -l .                                             # 输出必须为空
    - 是否符合 2.1–2.7 的红线：无 cgo、无 v1 写法、颜色 / 间距走主题、`internal/tools` 不 import UI、视图在动态区域内正确读信号；
    - 是否带入无关改动、临时文件、调试输出或构建产物；
    - 文档 / 注释 / 提交说明是否与代码一致（没做的不写已完成）。
-2. **跑测试与检查**：按改动范围至少跑 `gofmt -l .`、`go vet ./...`、`go test ./...`；涉及 UI 加跑 `mygo vet .`；涉及 Web 构建或依赖时再跑一次 `mygo build -platform web -o dist ./cmd/tol` 与 `tools/pages` 体积校验。失败就修到全绿，**不要带病提交**。
+2. **跑测试与检查**：按改动范围至少跑 `gofmt -l .`、`go vet ./...`、`go test ./...`；涉及 UI 加跑 `mygo vet .`；涉及 Web 构建或依赖时再跑一次 `mygo build -platform web -o dist ./cmd/tol` 与 `tools/pages` 体积校验。失败就修到全绿，**不要带病提交**。测试期间不得弹出可见的 UIA Probe 窗口（见第 3 节）：不要设置 `TOL_ALLOW_VISIBLE_PROBE_TESTS`，除非用户明确同意后做单次实机复验。
 3. **没问题就提交并推送**：复查与测试通过后立刻提交（一个任务一个提交）并 `git push origin main`；推送失败先重试一次，仍失败如实报告，**不要声称已推送成功**。
 4. **修了再测再推**：复查或测试发现问题时，先修复，再回到第 1 步重新复查、跑测试，确认没问题后再提交推送。
 

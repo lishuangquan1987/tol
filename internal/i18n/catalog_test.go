@@ -35,8 +35,16 @@ func TestCatalogsAligned(t *testing.T) {
 func TestAllCodeKeysExist(t *testing.T) {
 	root, _ := filepath.Abs("../..")
 	prefixes := []string{"common", "group", "tool", "detect", "home", "json", "escape", "time", "hash", "strength", "regex", "diff", "convert", "naming", "net", "qr", "jwt", "recipe", "mock", "compose", "image", "shot", "settings", "cli", "schema", "err", "id", "barcode", "cert", "text", "base", "crypto",
-		"urlparams", "cidr", "snowflake", "cron", "datecalc", "password", "md5crack"}
+		"urlparams", "cidr", "snowflake", "cron", "datecalc", "password", "md5crack", "docker"}
 	keyRe := regexp.MustCompile(`^(` + strings.Join(prefixes, "|") + `)\.[a-z0-9_]+(\.[a-z0-9_]+)*$`)
+	// dockerx 里的 Docker Hub 域名恰好也符合 docker.<key> 形状（如 docker.io、
+	// docker.1ms.run）；它们不是界面文案 key，显式排除，避免误报。
+	ignoredLiterals := map[string]bool{
+		"docker.io":            true,
+		"docker.1ms.run":       true,
+		"docker.m.daocloud.io": true,
+		"docker.1panel.live":   true,
+	}
 	skipDirs := map[string]bool{"qrcodegen": true, "dist": true, "node_modules": true}
 	seen := map[string]string{}
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
@@ -57,7 +65,7 @@ func TestAllCodeKeysExist(t *testing.T) {
 			return err
 		}
 		for _, m := range regexp.MustCompile(`"([^"\\]*)"`).FindAllStringSubmatch(string(b), -1) {
-			if keyRe.MatchString(m[1]) {
+			if keyRe.MatchString(m[1]) && !ignoredLiterals[m[1]] {
 				if _, ok := zhHans[m[1]]; !ok {
 					rel, _ := filepath.Rel(root, path)
 					seen[m[1]] = rel

@@ -350,6 +350,9 @@ type App struct {
 	ghAvatarTried    map[string]bool            // 已请求过（含加载中 / 失败负缓存）
 	ghAvatarMu       sync.Mutex
 
+	// Docker 镜像（桌面专属：Windows 在 WSL 内执行 docker，Linux/macOS 用本机 docker）
+	docker dockerState
+
 	// 密码箱（桌面专属：全局加密文件 + 主口令）
 	vaultUnlocked     bool           // 本次会话已解锁（主口令校验通过）
 	vaultPass         string         // 主口令（仅内存，永不落盘）
@@ -887,6 +890,8 @@ func NewApp(version string) *App {
 		ghBrowseMsg:   mgo.NewSignal(""),
 		ghBrowseErr:   mgo.NewSignal(""),
 
+		docker: newDockerState(),
+
 		vaultRev:        mgo.NewSignal(0),
 		vaultUiRev:      mgo.NewSignal(0),
 		vaultErr:        mgo.NewSignal(""),
@@ -1244,6 +1249,7 @@ func (a *App) refreshOutputs() {
 		a.ghBrowseMsgKey != "" || a.ghSpeedReady || a.ghSpeedErrRaw != nil || a.ghHostsReady || a.ghHostsErrRaw != nil {
 		a.refreshGhTexts()
 	}
+	a.refreshDockerOutputs()
 	if a.idErr.Peek() != "" {
 		a.runID()
 	}
@@ -1337,6 +1343,7 @@ var toolKeywords = map[string]string{
 	"net":       "url cidr 解析 子网 掩码 ip 网段 链接 query lianjie ziwang",
 	"cidr":      "cidr 子网 掩码 网段 ip 范围 网络 subnet mask zi wangduan",
 	"github":    "github 加速 镜像 ghproxy clone release 下载 hosts 搜索 仓库 分页 api token gitclone jiasu jingxiang mirror sousuo cangku",
+	"docker":    "docker 镜像 容器 image container 拉取 pull 重命名 rename tag 搜索 仓库 registry hub wsl xiangji rongqi laqu chongmingming sousuo",
 	"qr":        "qr qrcode 二维码 扫码 erweima",
 	"jwt":       "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
 	"time":      "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian shijianchuo sjc",
@@ -1494,6 +1501,8 @@ func (a *App) page(id string) {
 		a.cidrPage()
 	case "github":
 		a.ghPageView()
+	case "docker":
+		a.dockerPageView()
 	case "qr":
 		a.qrPage()
 	case "jwt":

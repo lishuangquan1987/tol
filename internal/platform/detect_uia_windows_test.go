@@ -268,6 +268,18 @@ func TestUIAProbeHelperProcess(t *testing.T) {
 	}
 }
 
+// allowVisibleProbeWindows 是这些原生 UI 测试的同意闸门：它们会创建置顶、
+// 居中、可见并抢焦点的探针窗口（TOL UIA Probe Window 等）。普通
+// `go test ./...` 不应在用户桌面上闪现窗口，因此默认 Skip，只有显式设置
+// TOL_ALLOW_VISIBLE_PROBE_TESTS=1 并单独 -run 对应测试时才运行。
+// 参见 AGENTS.md「测试时不得弹出 UIA Probe 窗口」。
+func allowVisibleProbeWindows(t *testing.T) {
+	t.Helper()
+	if os.Getenv("TOL_ALLOW_VISIBLE_PROBE_TESTS") != "1" {
+		t.Skip("skips tests that create visible UIA probe windows; set TOL_ALLOW_VISIBLE_PROBE_TESTS=1 to opt in")
+	}
+}
+
 // launchExternalUIAProbeWindow 启动辅助进程，拿到另一个进程拥有的带按钮窗口。
 func launchExternalUIAProbeWindow(t *testing.T, extraEnv ...string) (*uiaProbeWindow, func()) {
 	t.Helper()
@@ -349,6 +361,7 @@ func absInt(v int) int {
 }
 
 func TestUIAWindowsControlLevelDetection(t *testing.T) {
+	allowVisibleProbeWindows(t)
 	if !uiaEnsure() {
 		t.Skip("UI Automation unavailable in this session (CUIAutomation creation failed)")
 	}
@@ -438,6 +451,7 @@ func TestUIAWindowsControlLevelDetection(t *testing.T) {
 // IID 错误时 CoCreateInstance 直接失败；索引错位时属性读取会得到错误 HRESULT
 // 或与 Win32 窗口矩形不一致的边界。仅在 UIA 可用的会话执行。
 func TestUIAIndexesAreCorrect(t *testing.T) {
+	allowVisibleProbeWindows(t)
 	if !uiaEnsure() {
 		t.Skip("UI Automation unavailable in this session")
 	}
@@ -488,6 +502,7 @@ func TestUIAIndexesAreCorrect(t *testing.T) {
 // 必须用客户区坐标命中（旧实现传屏幕坐标会返回 0 / 错误子窗口），最终返回
 // 不含 DWM 不可见边框的可见窗口矩形与标题。
 func TestWindowRectAtPointFallbackOnProbeWindow(t *testing.T) {
+	allowVisibleProbeWindows(t)
 	info, cleanup := launchExternalUIAProbeWindow(t)
 	defer cleanup()
 	time.Sleep(250 * time.Millisecond)

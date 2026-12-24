@@ -37,13 +37,44 @@ var githubHosts = map[string]bool{
 func IsGitHubHost(host string) bool { return githubHosts[strings.ToLower(host)] }
 
 // Mirrors 返回内置加速镜像清单（前缀代理型，见 hunshcn/gh-proxy 系）。
-// 镜像站可能随时间失效，UI 层提供测速与自定义前缀兜底。
+// 清单来自 2026-12-24 的本地实测报告（GitHub镜像探测报告.md）：以下 16 个
+// 前缀的 raw 与 release 附件均在同一轮复测中通过内容级校验（非 HTML、正文
+// 匹配），按报告里的平均耗时从快到慢排列。镜像站可能随时间失效，UI 层提供
+// 测速与自定义前缀兜底；失效时不要删除这里的候选，先复测再更新清单。
 func Mirrors() []string {
 	return []string{
-		"https://ghfast.top/",
 		"https://gh-proxy.com/",
+		"https://github.chenc.dev/",
+		"https://rapidgit.jjda.de5.net/",
+		"https://jiashu.1win.eu.org/",
+		"https://fastgit.cc/",
+		"https://github.tbap.top/",
+		"https://github.dpik.top/",
 		"https://ghproxy.net/",
-		"https://hub.gitmirror.com/",
+		"https://v6.gh-proxy.org/",
+		"https://gh.monlor.com/",
+		"https://gh-proxy.org/",
+		"https://gh.dpik.top/",
+		"https://gh.sixyin.com/",
+		"https://git.669966.xyz/",
+		"https://cdn.gh-proxy.com/",
+		"https://pull.bhop.si/",
+	}
+}
+
+// APIMirrors 返回实测可以代理 api.github.com 的镜像前缀（2026-12-24 逐个
+// 请求 /repos/cli/cli 核对：返回 200 且正文是含 full_name=cli/cli 的 JSON）。
+// GitHub 搜索 / Releases 的竞速请求只走这份清单：其余前缀只支持 raw /
+// release，包装 API 地址后会返回 403 / 404 或门户 HTML，混进竞速会误选中
+// 无法解析的响应。它们仍保留在 Mirrors() 中供附件下载、OCR 与链接转换使用。
+func APIMirrors() []string {
+	return []string{
+		"https://gh-proxy.com/",
+		"https://rapidgit.jjda.de5.net/",
+		"https://v6.gh-proxy.org/",
+		"https://gh-proxy.org/",
+		"https://cdn.gh-proxy.com/",
+		"https://pull.bhop.si/",
 	}
 }
 

@@ -35,6 +35,7 @@ var entries = []Entry{
 	{ID: "cidr", NameKey: "tool.cidr.name", Group: "group.dev", SummaryKey: "tool.cidr.summary"},
 	{ID: "jwt", NameKey: "tool.jwt.name", Group: "group.dev", SummaryKey: "tool.jwt.summary"},
 	{ID: "github", NameKey: "tool.github.name", Group: "group.dev", SummaryKey: "tool.github.summary"},
+	{ID: "docker", NameKey: "tool.docker.name", Group: "group.dev", SummaryKey: "tool.docker.summary", DesktopOnly: true},
 	{ID: "compose", NameKey: "tool.compose.name", Group: "group.dev", SummaryKey: "tool.compose.summary"},
 	{ID: "cert", NameKey: "tool.cert.name", Group: "group.dev", SummaryKey: "tool.cert.summary"},
 	{ID: "crypto", NameKey: "tool.crypto.name", Group: "group.dev", SummaryKey: "tool.crypto.summary"},

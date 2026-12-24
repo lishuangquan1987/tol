@@ -20,6 +20,7 @@ var procReviewFindWindowW = user32.NewProc("FindWindowW")
 // find the topmost foreign window underneath; otherwise every hover over a
 // real screenshot overlay returns false and no application is highlighted.
 func TestWindowProbeSkipsOwnOverlayChild(t *testing.T) {
+	allowVisibleProbeWindows(t)
 	target, cleanupTarget := launchExternalUIAProbeWindow(t)
 	defer cleanupTarget()
 	own, cleanupOwn, err := startUIAProbeWindow()
@@ -86,6 +87,7 @@ func assertRectNear(t *testing.T, label string, got, want Rect) {
 }
 
 func TestWindowCloakedReadsDwmCloakAttribute(t *testing.T) {
+	allowVisibleProbeWindows(t)
 	fixture, cleanup, err := startUIAProbeWindow()
 	if err != nil {
 		t.Skipf("cannot create native fixture: %v", err)
@@ -125,6 +127,7 @@ func TestDesktopShellWindowIsNotProbeTarget(t *testing.T) {
 // window (invisible UWP windows are WS_VISIBLE and often cover the whole screen)
 // and find the visible target underneath.
 func TestWindowProbeSkipsCloakedWindow(t *testing.T) {
+	allowVisibleProbeWindows(t)
 	target, cleanupTarget := launchExternalUIAProbeWindow(t)
 	defer cleanupTarget()
 	cloaked, cleanupCloaked := launchExternalUIAProbeWindow(t, "TOL_UIA_PROBE_CLOAK=1")

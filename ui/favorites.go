@@ -264,7 +264,7 @@ func (a *App) toggleNavGroup(group string) {
 // hasPrimaryAction 报告工具是否支持 Ctrl/Cmd+Enter 的主操作。
 func hasPrimaryAction(id string) bool {
 	switch id {
-	case "json", "escape", "convert", "naming", "recipe", "net", "github", "qr", "jwt",
+	case "json", "escape", "convert", "naming", "recipe", "net", "github", "docker", "qr", "jwt",
 		"time", "hash", "crypto", "id", "barcode", "cert", "regex", "diff", "mock",
 		"compose", "unit", "color", "base", "image", "text",
 		"urlparams", "cidr", "snowflake", "cron", "datecalc", "password", "md5crack":
@@ -316,6 +316,10 @@ func (a *App) runPrimary() {
 	case "github":
 		if strings.TrimSpace(a.ghIn.Peek()) != "" {
 			a.runGh()
+		}
+	case "docker":
+		if strings.TrimSpace(a.docker.query.Peek()) != "" {
+			a.runDockerSearch()
 		}
 	case "qr":
 		if strings.TrimSpace(a.qrIn.Peek()) != "" {

@@ -178,12 +178,13 @@ func APIPaths(apiURL string) string {
 	return u.Path + "?" + u.RawQuery
 }
 
-// APIURLVariants 返回一个 API 请求的全部候选地址：直连优先，其余为可代理
-// API 的镜像包装（镜像前缀 + 完整原始 URL）。镜像是否真能代理 API 由
-// 运行时竞速决定——失败的地址自然在竞速中落选。
+// APIURLVariants 返回一个 API 请求的全部候选地址：直连优先，其余为实测可
+// 代理 API 的镜像包装（镜像前缀 + 完整原始 URL，见 APIMirrors）。不能代理
+// API 的前缀会返回门户 HTML / 403，既拉低竞速速度也可能先返回无法解析的
+// 200 正文，因此不在这里使用完整的 Mirrors() 清单。
 func APIURLVariants(apiURL string) []string {
 	out := []string{apiURL}
-	for _, m := range Mirrors() {
+	for _, m := range APIMirrors() {
 		out = append(out, m+apiURL)
 	}
 	return out

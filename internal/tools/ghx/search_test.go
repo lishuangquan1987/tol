@@ -111,16 +111,25 @@ func TestReleasesAPIURL(t *testing.T) {
 func TestAPIURLVariants(t *testing.T) {
 	api := SearchAPIURL("x", 10, 1)
 	got := APIURLVariants(api)
-	if len(got) != len(Mirrors())+1 {
-		t.Fatalf("variants=%d want %d", len(got), len(Mirrors())+1)
+	if len(got) != len(APIMirrors())+1 {
+		t.Fatalf("variants=%d want %d", len(got), len(APIMirrors())+1)
 	}
 	if got[0] != api {
 		t.Errorf("直连应排首: %s", got[0])
 	}
-	for i, m := range Mirrors() {
+	for i, m := range APIMirrors() {
 		want := m + api
 		if got[i+1] != want {
 			t.Errorf("variants[%d]=%s want %s", i+1, got[i+1], want)
+		}
+	}
+	all := map[string]bool{}
+	for _, m := range Mirrors() {
+		all[m] = true
+	}
+	for _, m := range APIMirrors() {
+		if !all[m] {
+			t.Errorf("API 镜像 %q 不在完整镜像清单中", m)
 		}
 	}
 }
@@ -159,7 +168,8 @@ func TestMirrorFallbacks(t *testing.T) {
 	}
 	got := MirrorFallbacks(probes)
 	// 可用按延迟升序、失败垫底、探测清单外补内置清单
-	want := []string{"https://b/", "https://a/", "https://c/", Mirrors()[0], Mirrors()[1], Mirrors()[2], Mirrors()[3]}
+	want := []string{"https://b/", "https://a/", "https://c/"}
+	want = append(want, Mirrors()...)
 	if len(got) != len(want) {
 		t.Fatalf("got %v", got)
 	}
