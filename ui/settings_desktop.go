@@ -673,10 +673,9 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 			hintParagraph(tr("settings.md5key_desc"), ant.TextSecondary())
 			a.inlineFieldRow(t, func() {
-				mutedTextInput(a.md5decryptKey, tr("settings.md5key_ph"), tr("settings.md5key_aria"), false,
-					func() {
-						_ = platform.StoreSet("md5decrypt.key", a.md5decryptKey.Peek())
-					}).Style(s.Width(s.Fill))
+				ant.TextInput(a.md5decryptKey, ant.Placeholder(tr("settings.md5key_ph")), ant.AriaLabel(tr("settings.md5key_aria")), ant.OnChange(func() {
+					_ = platform.StoreSet("md5decrypt.key", a.md5decryptKey.Peek())
+				})).Style(s.Width(s.Fill))
 			}, func() {
 				ant.Button(tr("settings.md5_clear"), ant.ButtonText(), ant.OnClick(func() {
 					a.md5decryptKey.Set("")

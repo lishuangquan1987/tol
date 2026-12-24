@@ -83,7 +83,7 @@ func (a *App) regexPage() {
 			})
 
 			a.inlineFieldRow(t, func() {
-				mutedTextInput(a.reRepl, tr("regex.repl_placeholder"), tr("regex.repl_aria"), true, a.scheduleRegex)
+				ant.TextInput(a.reRepl, ant.Size(ant.Small), ant.Placeholder(tr("regex.repl_placeholder")), ant.AriaLabel(tr("regex.repl_aria")), ant.OnChange(a.scheduleRegex))
 			}, func() {
 				ant.Button(tr("regex.find"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runRegex("find") }))
 				ant.Button(tr("regex.replace"), ant.Size(ant.Small), ant.OnClick(func() { a.runRegex("replace") }))

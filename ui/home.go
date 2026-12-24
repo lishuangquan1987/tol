@@ -309,7 +309,7 @@ func (a *App) historyCard(lang i18n.Lang) {
 				hintParagraph(tr("home.history_empty"), ant.TextSecondary())
 				return
 			}
-			mutedTextInput(a.homeHistoryQuery, tr("home.history_search"), tr("home.history_search_aria"), false, nil).Style(s.Width(s.Fill))
+			ant.TextInput(a.homeHistoryQuery, ant.Placeholder(tr("home.history_search")), ant.AriaLabel(tr("home.history_search_aria"))).Style(s.Width(s.Fill))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 					if q != "" {

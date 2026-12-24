@@ -118,7 +118,7 @@ func (a *App) qrPage() {
 						mgo.Box().Style(s.Width(t.Space(5)), s.Height(t.Space(5)), s.Background(c), s.BorderWidth(1), s.BorderColor(border), s.Radius(4))
 					})
 					mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-						mutedTextInput(sig, fallback, tr(labelKey), false, a.scheduleQR)
+						ant.TextInput(sig, ant.AriaLabel(tr(labelKey)), ant.Placeholder(fallback), ant.OnChange(a.scheduleQR))
 					})
 				})
 			})
@@ -633,7 +633,7 @@ func (a *App) qrTemplateFields(kind string, tr func(string, ...any) string, t *m
 	textField := func(label string, sig *mgo.Signal[string]) {
 		mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(18)), s.Gap(t.Space(1))).Children(func() {
 			ant.Paragraph(label, ant.TextStrong())
-			mutedTextInput(sig, "", label, false, a.scheduleQRTemplate)
+			ant.TextInput(sig, ant.AriaLabel(label), ant.OnChange(a.scheduleQRTemplate))
 		})
 	}
 	row := func(fn func()) {

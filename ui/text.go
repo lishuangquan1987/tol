@@ -128,7 +128,7 @@ func (a *App) textPage() {
 						field := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
 							mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 								ant.Paragraph(tr(labelKey), ant.TextStrong())
-								mutedTextInput(sig, tr(phKey), tr(ariaKey), false, a.scheduleText)
+								ant.TextInput(sig, ant.Placeholder(tr(phKey)), ant.AriaLabel(tr(ariaKey)), ant.OnChange(a.scheduleText))
 							})
 						}
 						field("text.find", "text.find_ph", "text.find_aria", a.textFind)

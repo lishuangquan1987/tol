@@ -28,7 +28,7 @@ func (a *App) dateCalcPage() {
 				if primary {
 					mainTextInput(sig, ph, tr(labelKey), a.scheduleDate)
 				} else {
-					mutedTextInput(sig, ph, tr(labelKey), false, a.scheduleDate)
+					ant.TextInput(sig, ant.Placeholder(ph), ant.AriaLabel(tr(labelKey)), ant.OnChange(a.scheduleDate))
 				}
 			})
 		}

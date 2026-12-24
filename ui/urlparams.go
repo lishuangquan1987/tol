@@ -40,7 +40,7 @@ func (a *App) urlParamsPage() {
 				row := a.queryRows[i]
 				keyField := func() {
 					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						mutedTextInput(row.key, tr("escape.query_key"), tr("escape.query_key"), false, a.syncQuery)
+						ant.TextInput(row.key, ant.Placeholder(tr("escape.query_key")), ant.AriaLabel(tr("escape.query_key")), ant.OnChange(a.syncQuery))
 					})
 				}
 				valField := func(grow bool) {
@@ -49,7 +49,7 @@ func (a *App) urlParamsPage() {
 						style = append(style, s.Grow(1))
 					}
 					mgo.Box().Style(style...).Children(func() {
-						mutedTextInput(row.val, tr("escape.query_val"), tr("escape.query_val"), false, a.syncQuery)
+						ant.TextInput(row.val, ant.Placeholder(tr("escape.query_val")), ant.AriaLabel(tr("escape.query_val")), ant.OnChange(a.syncQuery))
 					})
 				}
 				deleteButton := func() {

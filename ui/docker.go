@@ -197,7 +197,7 @@ func (a *App) dockerEnvSection(t *mgo.Theme, tr func(string, ...any) string) {
 
 // dockerSearchSection 渲染搜索框、热门镜像快捷入口、搜索状态与结果列表。
 func (a *App) dockerSearchSection(t *mgo.Theme, tr func(string, ...any) string) {
-	mutedSearchInput(a.docker.query, tr("docker.search.placeholder"), tr("docker.search.aria"), tr("common.search"), nil, a.runDockerSearch).Style(s.Width(s.Fill))
+	ant.SearchInput(a.docker.query, ant.Placeholder(tr("docker.search.placeholder")), ant.AriaLabel(tr("docker.search.aria")), ant.OnSubmit(a.runDockerSearch)).Style(s.Width(s.Fill))
 	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		hintParagraph(tr("docker.search.try"), ant.TextSecondary())
 		for _, sample := range dockerSearchSamples {
@@ -352,7 +352,7 @@ func (a *App) dockerDetailView(t *mgo.Theme, tr func(string, ...any) string, idx
 
 		// 重命名（docker tag + docker rmi 旧标签）
 		ant.Paragraph(tr("docker.rename.title"), ant.TextStrong())
-		mutedTextInput(a.docker.rename, tr("docker.rename.placeholder"), tr("docker.rename.aria"), false, nil)
+		ant.TextInput(a.docker.rename, ant.Placeholder(tr("docker.rename.placeholder")), ant.AriaLabel(tr("docker.rename.aria")))
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("docker.rename.action"), ant.Disabled(!ready), ant.OnClick(a.dockerRename))
 		})

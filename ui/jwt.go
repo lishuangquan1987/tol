@@ -153,7 +153,7 @@ func (a *App) jwtPage() {
 						fieldLabel := label
 						mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(1))).Children(func() {
 							ant.Paragraph(fieldLabel, ant.TextStrong())
-							mutedTextInput(sig, "", fieldLabel, false, nil)
+							ant.TextInput(sig, ant.AriaLabel(fieldLabel))
 						})
 					}
 					row(func() {

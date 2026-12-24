@@ -70,7 +70,7 @@
 
 - Round 36 截图文字黑色背景修复（`docs/04` §4.85）：用户反馈截图写文字选红色时文字带黑色背景。根因是画布文字标注绘制先画一份偏移 1.5 DIP、60% 透明度的黑色文字副本当「阴影」，中文笔画密集时黑影露出右下边缘像黑色背景；而导出图像（`shotx.drawTextWithFace`）从来没有这层——预览 ≠ 导出。修复：删除画布阴影副本，画布与导出一致（纯选色字形、无任何背景）；白色文字在浅色截图上的可见性与导出行为一致（所见即所得）。`go test ./...` 全绿。
 
-- Round 37 全站多智能体 UI/UX 审核与收尾（`docs/04` §4.86）：11 个只读子代理分页组审查 37 页在 zh/en、亮/暗、常规/compact、1440×900 与 390×844 下 8 变体无头渲染，主代理逐条复核并修到关闭，再由原子代理复审；修复 `fillToolbar` / `resultHeader` 手机与 960 窄桌面动作孤行（工作台栏头改顶部对齐）、桌面侧栏 compact 截断、单行超长 SVG 折叠、`hintParagraph` 提升 190+ 处说明对比度、占位符 / 导航灰字与 25 处 ant 原生输入占位符改用主题 `TextMuted`、Alert/Spinner/错误与段落式异步进度加入 `RoleStatus`/`RoleAlert`；GitHub Disclosure 与截图工具栏 / 极窄钉图 a11y、Web 加载页双语（localStorage `mygo:locale` 或浏览器语言）、JWT 验签语义与手机工具条、证书错误/暂停结果面板、JSON jq 模式同步、URL 参数手机整行、QR 原生位图 224 DIP 预览与保存状态、单位英文标签、颜色 / MD5 操作分组、无密码箱 TOL 备份首屏恢复与表单互斥、录制态 signal 刷新、MD5 取消等待回调、文本替换模式同步。新增 `ui/ux_audit_fixes_test.go` 等回归，全量无头重渲染与关键截图验收；剩余仅英文证书指纹按字符换行、密码 Eye 图标无状态色等低优取舍。
+- Round 37 全站多智能体 UI/UX 审核与收尾（`docs/04` §4.86）：11 个只读子代理分页组审查 37 页在 zh/en、亮/暗、常规/compact、1440×900 与 390×844 下 8 变体无头渲染，主代理逐条复核并修到关闭，再由原子代理复审；修复 `fillToolbar` / `resultHeader` 手机与 960 窄桌面动作孤行（工作台栏头改顶部对齐）、桌面侧栏 compact 截断、单行超长 SVG 折叠、`hintParagraph` 提升 190+ 处说明对比度、自绘输入框占位符 / 导航灰字改用主题 `TextMuted`、Alert/Spinner/错误与段落式异步进度加入 `RoleStatus`/`RoleAlert`（ant 原生输入 placeholder 对比度问题已提上游 issue #17，不以项目内样式绕过）；GitHub Disclosure 与截图工具栏 / 极窄钉图 a11y、Web 加载页双语（localStorage `mygo:locale` 或浏览器语言）、JWT 验签语义与手机工具条、证书错误/暂停结果面板、JSON jq 模式同步、URL 参数手机整行、QR 原生位图 224 DIP 预览与保存状态、单位英文标签、颜色 / MD5 操作分组、无密码箱 TOL 备份首屏恢复与表单互斥、录制态 signal 刷新、MD5 取消等待回调、文本替换模式同步。新增 `ui/ux_audit_fixes_test.go` 等回归，全量无头重渲染与关键截图验收；剩余低优取舍为英文证书指纹按字符换行；上游 mygo-antdesign 原生输入 placeholder 对比度（issue #17）待修复，未在项目内以样式绕过。
 
 ## 2. 必须遵守的硬规则
 
@@ -80,6 +80,7 @@
 2. **不要引入** Wails / Electron / 前端框架 / `syscall/js` 手写桥 / cgo。UI 用 MyGo 的 `ui` 包 + `ant` 控件库；Web 端只通过 `mygo build -platform web` 产出。
 3. **保持无 cgo**：所有依赖必须纯 Go，保证交叉编译出 Windows / macOS / Linux。
 4. 不要 Fork 或修改 MyGo、mygo-antdesign 源码；它们是 go.mod 里的依赖。
+5. **mygo-antdesign 组件问题先提上游 issue，不自行改样式绕过**：发现组件缺陷（布局、交互、对比度 / 无障碍、主题 token 等）时，先在 https://github.com/lishuangquan1987/mygo-antdesign/issues 查重并提交 issue，附**最小复现**、实际 / 期望结果与**版本信息**（go.mod 的模块版本 / 伪版本 commit、`mygo` 版本、Go 版本与 OS）。不要改依赖源码，也不要用项目内自写样式、复制替代控件等方式静默绕过；修复前把 issue 链接记入 `docs/04` 的已知限制，上游修复并升级后移除临时处置。确需临时兼容时必须先告知用户并关联该 issue。
 
 ### 2.2 MyGo v2 模型铁律（写错会静默失效）
 

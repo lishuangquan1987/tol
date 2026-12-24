@@ -63,7 +63,7 @@ func (a *App) ghPageView() {
 				return
 			}
 			// SearchInput 自带主色搜索图标按钮并支持 Enter；不再重复放文字按钮。
-			mutedSearchInput(a.ghQuery, tr("gh.search_ph"), tr("gh.search_aria"), tr("common.search"), nil, a.runGhSearch).Style(s.Width(s.Fill))
+			ant.SearchInput(a.ghQuery, ant.Placeholder(tr("gh.search_ph")), ant.AriaLabel(tr("gh.search_aria")), ant.OnSubmit(a.runGhSearch)).Style(s.Width(s.Fill))
 			// 状态与错误行
 			mgo.Dynamic(func() {
 				a.ghTreeRev.Get()
@@ -111,7 +111,7 @@ func (a *App) ghPageView() {
 		a.section(tr("gh.mirrors_result"), func() {
 			textArea(a.ghIn, 3, tr("gh.placeholder"), tr("gh.aria"), a.scheduleGh)
 			prefixField := func() {
-				mutedTextInput(a.ghPrefix, tr("gh.custom_ph"), tr("gh.custom_aria"), false, a.scheduleGh)
+				ant.TextInput(a.ghPrefix, ant.Placeholder(tr("gh.custom_ph")), ant.AriaLabel(tr("gh.custom_aria")), ant.OnChange(a.scheduleGh))
 			}
 			if a.isMobile() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {

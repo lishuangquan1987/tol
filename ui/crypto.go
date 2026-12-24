@@ -49,7 +49,7 @@ func (a *App) cryptoPage() {
 				})
 				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("crypto.hmac_key"), ant.TextStrong())
-					mutedTextInput(a.cryptoHmacKey, tr("crypto.hmac_key_ph"), tr("crypto.hmac_key_aria"), false, a.scheduleHMAC)
+					ant.TextInput(a.cryptoHmacKey, ant.Placeholder(tr("crypto.hmac_key_ph")), ant.AriaLabel(tr("crypto.hmac_key_aria")), ant.OnChange(a.scheduleHMAC))
 				})
 			})
 
@@ -84,7 +84,7 @@ func (a *App) cryptoPage() {
 			a.inlineFieldRow(t, func() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("crypto.aes_pass"), ant.TextStrong())
-					mutedTextInput(a.cryptoPass, tr("crypto.aes_pass_ph"), tr("crypto.aes_pass_aria"), false, a.scheduleAES)
+					ant.TextInput(a.cryptoPass, ant.Placeholder(tr("crypto.aes_pass_ph")), ant.AriaLabel(tr("crypto.aes_pass_aria")), ant.OnChange(a.scheduleAES))
 				})
 			}, func() {
 				ant.Button(tr("crypto.gen_key"), ant.ButtonText(), ant.OnClick(func() {

@@ -47,10 +47,10 @@ func (a *App) mockPage() {
 				})
 			}
 			countField := func() {
-				mutedTextInput(a.mockCount, "", tr("mock.count"), false, a.scheduleMock)
+				ant.TextInput(a.mockCount, ant.AriaLabel(tr("mock.count")), ant.OnChange(a.scheduleMock))
 			}
 			seedField := func() {
-				mutedTextInput(a.mockSeed, "", tr("mock.seed"), false, a.scheduleMock)
+				ant.TextInput(a.mockSeed, ant.AriaLabel(tr("mock.seed")), ant.OnChange(a.scheduleMock))
 			}
 			localeField := func() {
 				mgo.Dynamic(func() {

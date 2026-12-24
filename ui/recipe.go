@@ -208,7 +208,7 @@ func (a *App) recipeStepCard(i int) {
 					return
 				}
 				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(24))).Children(func() {
-					mutedTextInput(st.arg, tr("recipe.arg_jq"), tr("recipe.arg_aria", i+1), false, a.recipeStepsEdited)
+					ant.TextInput(st.arg, ant.Placeholder(tr("recipe.arg_jq")), ant.AriaLabel(tr("recipe.arg_aria", i+1)), ant.OnChange(a.recipeStepsEdited))
 				})
 			})
 			if i > 0 {

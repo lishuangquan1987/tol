@@ -114,7 +114,7 @@ func (a *App) jsonPage() {
 			})
 
 			a.inlineFieldRow(t, func() {
-				mutedTextInput(a.jsonJQ, tr("json.jq_placeholder"), tr("json.jq_aria"), true, a.scheduleJSONJQ)
+				ant.TextInput(a.jsonJQ, ant.Size(ant.Small), ant.Placeholder(tr("json.jq_placeholder")), ant.AriaLabel(tr("json.jq_aria")), ant.OnChange(a.scheduleJSONJQ))
 			}, func() {
 				ant.Button(tr("json.jq_run"), ant.Size(ant.Small), ant.OnClick(func() { a.runJSON("jq") }))
 			})

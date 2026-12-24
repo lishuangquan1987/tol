@@ -92,7 +92,7 @@ func (a *App) barcodePage() {
 
 		a.section(tr("barcode.card"), func() {
 			ant.Paragraph(tr("barcode.input_label"), ant.TextStrong())
-			mutedTextInput(a.barcodeIn, tr("barcode.placeholder"), tr("barcode.aria"), false, a.scheduleBarcode).Style(s.Width(s.Fill))
+			ant.TextInput(a.barcodeIn, ant.Placeholder(tr("barcode.placeholder")), ant.AriaLabel(tr("barcode.aria")), ant.OnChange(a.scheduleBarcode)).Style(s.Width(s.Fill))
 			mgo.Dynamic(func() {
 				if barcodex.Symbology(a.barcodeSym.Get()) == barcodex.EAN13 {
 					hintParagraph(tr("barcode.hint_ean13"), ant.TextSecondary())

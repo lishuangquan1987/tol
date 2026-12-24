@@ -82,15 +82,15 @@ func (a *App) imagePage() {
 				})
 				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.quality"), ant.TextStrong())
-					mutedTextInput(a.imgQuality, "", tr("image.quality"), false, a.scheduleImage)
+					ant.TextInput(a.imgQuality, ant.AriaLabel(tr("image.quality")), ant.OnChange(a.scheduleImage))
 				})
 				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.maxw"), ant.TextStrong())
-					mutedTextInput(a.imgMaxW, "", tr("image.maxw"), false, a.scheduleImage)
+					ant.TextInput(a.imgMaxW, ant.AriaLabel(tr("image.maxw")), ant.OnChange(a.scheduleImage))
 				})
 				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.maxh"), ant.TextStrong())
-					mutedTextInput(a.imgMaxH, "", tr("image.maxh"), false, a.scheduleImage)
+					ant.TextInput(a.imgMaxH, ant.AriaLabel(tr("image.maxh")), ant.OnChange(a.scheduleImage))
 				})
 			})
 			hintParagraph(tr("image.quality_hint"), ant.TextSecondary())
