@@ -1556,7 +1556,10 @@ func (ed *shotEditor) view() {
 						sizeDIP = 6
 					}
 					layout := p.ShapeText(an.Text, s.FontSize(sizeDIP), 0)
-					p.Text(layout, x1+1.5, y1+1.5, s.RGBA(0, 0, 0, 0.6))
+					// 纯色文字，与导出（shotx.drawTextWithFace）完全一致：不再画
+					// 半透明黑色偏移副本当阴影——红色等彩色文字会被它衬出「黑色
+					// 背景」（密集中文的黑影露出右下边缘），且导出图像里本来
+					// 就没有这层，预览必须与保存结果一致。
 					p.Text(layout, x1, y1, col)
 				}
 			}

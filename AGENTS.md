@@ -68,6 +68,8 @@
 
 - Round 35 网络扫描（`docs/04` §4.84；规格 `docs/superpowers/specs/2026-12-24-netscan-design.md`；用户需求：局域网看哪些 IP 存活 + 对具体 IP 端口扫描，要求并发；确认用 ping、只要界面不做 CLI）：新增工具 `netscan`（第 35 个，「网络与开发」组，`DesktopOnly`，Web 只显示降级 Alert）。`internal/tools/netscan` 纯函数：`PlanTargets`（CIDR / 完整 IP 范围 / 末段范围 / 单 IP 混合，去重升序，上限 65536，IPv6 前缀拒绝展开）、`ParsePortSpec`（1–65535 去重排序，上限 65535）、`CommonPorts`（101 端口）、`ServiceName`、`LocalIPv4Addrs`、结果结构与 `FormatMS`；`internal/platform`：`PingSweep`（256 worker 池，实时 onHost / onProgress 回调，ctx 取消）与 `ScanPorts`（512 worker，`net.Dialer.DialContext`，Open / Closed(ECONNREFUSED) / Filtered 三态，只逐条回调 Open）。关键实测：① Windows 每目标起 ping.exe 在企业安全软件下退化到 5.6–10.5 秒（单次 ping 实际 1.06 秒，瓶颈是进程创建）→ 改 iphlpapi `IcmpSendEcho` 原生 ICMP（纯 syscall 无 cgo、无需管理员，Status==IP_SUCCESS 判定 + 直读 RTT，IPv6 回退系统 ping），/24 实测 **1.05 秒**；② 本机地址直接标记存活（Windows 防火墙默认拦 ICMP，否则「自己不在线」）；③ 成功判定看输出 `TTL=` / `time=` 不依赖退出码（中文系统「时间=3ms」可解析 RTT）；Linux `-W` 秒 / macOS `-W` 毫秒故放平台层。UI 四件套：两个独立单飞作业（存活卡实时列表按 IP 排序 + 行内「扫描端口」把 IP 带入端口卡并立即开始；端口卡留空 = 常用端口、开放端口行显示 `ip:port + 服务名 + RTT`、汇总「开放 x · 关闭 y · 过滤 z」）、复制按钮、取消、gen 丢弃过期回调、错误按语言重译；`Ctrl/Cmd+Enter` = 存活扫描。i18n `catalog_netscan.go` 中英全量 + `catalog_test` 前缀加 netscan；命令面板关键词含拼音。测试：netscan 脏输入全表、platform pingArgs / 中文输出解析 / 并发上限 / 取消 / 本机特判 / ECONNREFUSED 桩三态 / 真实回环（`TOL_NETSCAN_REAL_TEST=1` 门控）、UI 流程 / 取消 / 迟到回调 / 行联动 / 390×844 / 英文渲染；全量 `go test ./...`、`go vet`、`mygo vet`、六端交叉编译通过。本机行为记录：安全软件对测试二进制的端口扫描会丢已关闭端口的 RST（拒绝→Filtered），真实测试接受两种 not-open 分类、拒绝路径用桩确定性覆盖。
 
+- Round 36 截图文字黑色背景修复（`docs/04` §4.85）：用户反馈截图写文字选红色时文字带黑色背景。根因是画布文字标注绘制先画一份偏移 1.5 DIP、60% 透明度的黑色文字副本当「阴影」，中文笔画密集时黑影露出右下边缘像黑色背景；而导出图像（`shotx.drawTextWithFace`）从来没有这层——预览 ≠ 导出。修复：删除画布阴影副本，画布与导出一致（纯选色字形、无任何背景）；白色文字在浅色截图上的可见性与导出行为一致（所见即所得）。`go test ./...` 全绿。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）
