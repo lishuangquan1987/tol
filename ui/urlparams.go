@@ -30,7 +30,7 @@ func (a *App) urlParamsPage() {
 			}))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearURLParams))
 		})
-		ant.Paragraph(tr("escape.query_hint"), ant.TextSecondary())
+		hintParagraph(tr("escape.query_hint"), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			_ = a.queryRev.Get()
 			if len(a.queryRows) == 0 {
@@ -38,22 +38,41 @@ func (a *App) urlParamsPage() {
 			}
 			for i := range a.queryRows {
 				row := a.queryRows[i]
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+				keyField := func() {
 					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						ant.TextInput(row.key,
-							ant.Placeholder(tr("escape.query_key")),
-							ant.AriaLabel(tr("escape.query_key")),
-							ant.OnChange(a.syncQuery))
+						mutedTextInput(row.key, tr("escape.query_key"), tr("escape.query_key"), false, a.syncQuery)
 					})
-					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						ant.TextInput(row.val,
-							ant.Placeholder(tr("escape.query_val")),
-							ant.AriaLabel(tr("escape.query_val")),
-							ant.OnChange(a.syncQuery))
+				}
+				valField := func(grow bool) {
+					style := []s.Attr{s.Width(s.Fill), s.MinWidth(0)}
+					if grow {
+						style = append(style, s.Grow(1))
+					}
+					mgo.Box().Style(style...).Children(func() {
+						mutedTextInput(row.val, tr("escape.query_val"), tr("escape.query_val"), false, a.syncQuery)
 					})
+				}
+				deleteButton := func() {
 					ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Close), ant.AriaLabel(tr("escape.query_del")), ant.OnClick(func() {
 						a.deleteQueryRow(i)
 					}))
+				}
+				if a.isMobile() {
+					// 手机端 key / 值各占整行：并排时每个输入框只剩约 150 DIP，
+					// 长 URL 参数几乎无法看清和编辑；删除按钮留在 key 行末尾。
+					mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Padding(0, 0, t.Space(1))).Children(func() {
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+							keyField()
+							deleteButton()
+						})
+						valField(false)
+					})
+					continue
+				}
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+					keyField()
+					valField(true)
+					deleteButton()
 				})
 			}
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {

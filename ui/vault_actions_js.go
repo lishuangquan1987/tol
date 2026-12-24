@@ -46,6 +46,8 @@ func (a *App) vaultPickImportFile() {}
 
 func (a *App) vaultDoImport() {}
 
+func (a *App) vaultStartRestore() {}
+
 func (a *App) vaultExport() {}
 
 var _ = vaultx.ErrLocked

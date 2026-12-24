@@ -92,7 +92,7 @@ func (a *App) escapePage() {
 			a.errorAlert(a.escErr)
 			mgo.Dynamic(func() {
 				if a.escAutoPaused.Get() {
-					ant.Alert(tr("escape.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("escape.live_paused_desc", escapeAutoMaxBytes/1024)))
+					liveAlert(tr("escape.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("escape.live_paused_desc", escapeAutoMaxBytes/1024)))
 				}
 			})
 		}, func() {
@@ -379,7 +379,7 @@ func (a *App) escapeSmartCard(t *mgo.Theme, tr func(string, ...any) string) {
 			return
 		}
 		a.section(tr("escape.smart_title"), func() {
-			ant.Paragraph(tr("escape.smart_hint"), ant.TextSecondary())
+			hintParagraph(tr("escape.smart_hint"), ant.TextSecondary())
 			for _, cand := range shown {
 				cand := cand
 				label := tr(escapeCandidateLabelKey(cand.Operation))

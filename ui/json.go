@@ -114,17 +114,13 @@ func (a *App) jsonPage() {
 			})
 
 			a.inlineFieldRow(t, func() {
-				ant.TextInput(a.jsonJQ,
-					ant.Size(ant.Small),
-					ant.Placeholder(tr("json.jq_placeholder")),
-					ant.AriaLabel(tr("json.jq_aria")),
-					ant.OnChange(a.scheduleJSONJQ))
+				mutedTextInput(a.jsonJQ, tr("json.jq_placeholder"), tr("json.jq_aria"), true, a.scheduleJSONJQ)
 			}, func() {
 				ant.Button(tr("json.jq_run"), ant.Size(ant.Small), ant.OnClick(func() { a.runJSON("jq") }))
 			})
 			mgo.Dynamic(func() {
 				if a.jsonAutoPaused.Get() {
-					ant.Alert(tr("json.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("json.live_paused_desc", jsonAutoMaxBytes/1024)))
+					liveAlert(tr("json.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("json.live_paused_desc", jsonAutoMaxBytes/1024)))
 				}
 			})
 			a.errorAlert(a.jsonErr)
@@ -203,7 +199,7 @@ func (a *App) jsonPage() {
 const jsonModeMore = 3
 
 // jsonMoreOps 是收进「更多」下拉的低频操作（下拉展示顺序）。
-var jsonMoreOps = []string{"go", "ts", "stream_format", "stream_minify", "ndjson", "struct_diff", "schema"}
+var jsonMoreOps = []string{"jq", "go", "ts", "stream_format", "stream_minify", "ndjson", "struct_diff", "schema"}
 
 // jsonAllOps 是手机端全量操作下拉的顺序：先 3 个常用操作，再「更多」里的低频操作。
 var jsonAllOps = append([]string{"format", "minify", "validate"}, jsonMoreOps...)
@@ -315,6 +311,9 @@ func (a *App) scheduleJSONWith(forceOp string) {
 		oldSuppress := a.suppressHis
 		a.suppressHis = true
 		a.runJSONNow(op)
+		// jq 自动执行也属于当前操作，模式选择器必须跟着切换；否则上一次显示
+		// 「格式化」、顶栏运行再点却跑格式化，与结果标题的 jq 状态相矛盾。
+		a.syncJSONMode(op)
 		a.suppressHis = oldSuppress
 	})
 }
@@ -360,7 +359,7 @@ func (a *App) jsonErrorContext(tr func(string, ...any) string) {
 		if ctx == nil || ctx.Snippet == "" {
 			return
 		}
-		ant.Paragraph(tr("json.err_context_at", ctx.Line, ctx.Col), ant.TextSecondary())
+		hintParagraph(tr("json.err_context_at", ctx.Line, ctx.Col), ant.TextSecondary())
 		a.codeBlock(ctx.Snippet)
 	})
 }

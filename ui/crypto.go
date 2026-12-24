@@ -49,10 +49,7 @@ func (a *App) cryptoPage() {
 				})
 				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("crypto.hmac_key"), ant.TextStrong())
-					ant.TextInput(a.cryptoHmacKey,
-						ant.Placeholder(tr("crypto.hmac_key_ph")),
-						ant.AriaLabel(tr("crypto.hmac_key_aria")),
-						ant.OnChange(a.scheduleHMAC))
+					mutedTextInput(a.cryptoHmacKey, tr("crypto.hmac_key_ph"), tr("crypto.hmac_key_aria"), false, a.scheduleHMAC)
 				})
 			})
 
@@ -63,15 +60,21 @@ func (a *App) cryptoPage() {
 
 			mgo.Dynamic(func() {
 				if a.cryptoHmacPaused.Get() {
-					ant.Alert(tr("crypto.hmac_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("crypto.hmac_paused_desc", cryptoAutoMaxBytes/1024)))
+					liveAlert(tr("crypto.hmac_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("crypto.hmac_paused_desc", cryptoAutoMaxBytes/1024)))
 				}
 			})
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("crypto.hmac_run"), ant.ButtonText(), ant.OnClick(a.runHMAC))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillHMACSample))
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearHMAC))
+				a.smallText(tr("crypto.hmac_run"), a.runHMAC)
+				a.smallText(tr("crypto.hmac_sample"), a.fillHMACSample)
+				a.smallText(tr("crypto.hmac_clear"), a.clearHMAC)
 			})
 			a.errorAlert(a.cryptoHmacErr)
+			mgo.Dynamic(func() {
+				if a.cryptoHmacHex.Get() == "" && a.cryptoHmacB64.Get() == "" &&
+					a.cryptoHmacErr.Get() == "" && !a.cryptoHmacPaused.Get() {
+					hintParagraph(tr("crypto.hmac_empty"), ant.TextSecondary())
+				}
+			})
 			a.hmacResultCard(t, tr)
 		})
 
@@ -81,10 +84,7 @@ func (a *App) cryptoPage() {
 			a.inlineFieldRow(t, func() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("crypto.aes_pass"), ant.TextStrong())
-					ant.TextInput(a.cryptoPass,
-						ant.Placeholder(tr("crypto.aes_pass_ph")),
-						ant.AriaLabel(tr("crypto.aes_pass_aria")),
-						ant.OnChange(a.scheduleAES))
+					mutedTextInput(a.cryptoPass, tr("crypto.aes_pass_ph"), tr("crypto.aes_pass_aria"), false, a.scheduleAES)
 				})
 			}, func() {
 				ant.Button(tr("crypto.gen_key"), ant.ButtonText(), ant.OnClick(func() {
@@ -99,14 +99,13 @@ func (a *App) cryptoPage() {
 				ant.Paragraph(tr("crypto.aes_input"), ant.TextStrong())
 				textArea(a.cryptoAesIn, 5, tr("crypto.aes_input_ph"), tr("crypto.aes_input_aria"), a.scheduleAES)
 			})
-			ant.Paragraph(tr("crypto.aes_hint"), ant.TextSecondary())
+			hintParagraph(tr("crypto.aes_hint"), ant.TextSecondary())
 			mgo.Dynamic(func() {
 				if a.cryptoAesPaused.Get() {
-					ant.Alert(tr("crypto.aes_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("crypto.aes_paused_desc", cryptoAutoMaxBytes/1024)))
+					liveAlert(tr("crypto.aes_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("crypto.aes_paused_desc", cryptoAutoMaxBytes/1024)))
 				}
 			})
 			a.errorAlert(a.cryptoAesErr)
-			a.aesResultCard(t, tr)
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				mgo.Dynamic(func() {
 					if a.cryptoAesMode.Get() == "decrypt" {
@@ -117,9 +116,15 @@ func (a *App) cryptoPage() {
 						ant.Button(tr("crypto.decrypt"), ant.OnClick(func() { a.runAES("decrypt") }))
 					}
 				})
-				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearAES))
-				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(a.fillAESSample))
+				a.smallText(tr("crypto.aes_sample"), a.fillAESSample)
+				a.smallText(tr("crypto.aes_clear"), a.clearAES)
 			})
+			mgo.Dynamic(func() {
+				if a.cryptoAesOut.Get() == "" && a.cryptoAesErr.Get() == "" && !a.cryptoAesPaused.Get() {
+					hintParagraph(tr("crypto.aes_empty"), ant.TextSecondary())
+				}
+			})
+			a.aesResultCard(t, tr)
 		})
 	})
 }
@@ -159,7 +164,7 @@ func (a *App) hmacResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					ant.Paragraph(tr(labelKey), ant.TextStrong())
 					mgo.Box().Style(s.Grow(1))
-					ant.Button(tr(copyKey), ant.ButtonText(), ant.OnClick(func() { a.copyText(body) }))
+					a.linkButton(tr(copyKey), func() { a.copyText(body) })
 				})
 				a.codeBlock(a.clip(body))
 			}
@@ -169,7 +174,7 @@ func (a *App) hmacResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 			if b64Digest != "" {
 				section("crypto.hmac_base64", "crypto.copy_base64", b64Digest)
 			}
-			ant.Button(tr("crypto.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.cryptoHmacOut.Peek()) }))
+			a.linkButton(tr("crypto.copy_all"), func() { a.copyText(a.cryptoHmacOut.Peek()) })
 		})
 	})
 }
@@ -191,8 +196,8 @@ func (a *App) aesResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		a.section(tr(titleKey), func() {
 			a.codeBlock(a.clip(out))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.cryptoAesOut.Peek()) }))
-				ant.Button(tr("crypto.apply_input"), ant.ButtonText(), ant.OnClick(a.applyAESResult))
+				a.linkButton(tr("common.copy_result"), func() { a.copyText(a.cryptoAesOut.Peek()) })
+				a.linkButton(tr("crypto.apply_input"), a.applyAESResult)
 			})
 		})
 	})

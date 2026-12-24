@@ -42,6 +42,11 @@ func (a *App) idPage() {
 					ant.SelectOf[string](a.idKind, items,
 						ant.AriaLabel(tr("id.aria_kind")),
 						ant.OnChange(rerunIfShown)).Style(s.Width(s.Fill))
+					// ULID 输出大小写（对标 ulid.org 的 lower / capital）：紧跟类型，
+					// 只在 ULID 时出现；切换后立即按新选项重生成。
+					if a.idKind.Get() == string(idgen.ULID) {
+						ant.Checkbox(a.idLowerULID, tr("id.lower_ulid"), ant.OnChange(rerunIfShown))
+					}
 				})
 			}
 			countField := func() {
@@ -52,15 +57,19 @@ func (a *App) idPage() {
 					ant.OnChange(rerunIfShown)).Style(s.Width(s.Fill))
 			}
 			lengthField := func() {
-				ant.NumberInput(a.idLength,
-					ant.NumberRange(idgen.MinNanoLength, idgen.MaxNanoLength),
-					ant.NumberStep(1),
-					ant.AriaLabel(tr("id.aria_length")),
-					ant.OnChange(func() {
-						if a.idKind.Peek() == string(idgen.NanoID) {
-							rerunIfShown()
-						}
-					})).Style(s.Width(s.Fill))
+				mgo.Dynamic(func() {
+					// 只有 NanoID 用这个长度；其他类型时灰显禁用，避免改了没反应。
+					ant.NumberInput(a.idLength,
+						ant.NumberRange(idgen.MinNanoLength, idgen.MaxNanoLength),
+						ant.NumberStep(1),
+						ant.AriaLabel(tr("id.aria_length")),
+						ant.Disabled(a.idKind.Get() != string(idgen.NanoID)),
+						ant.OnChange(func() {
+							if a.idKind.Peek() == string(idgen.NanoID) {
+								rerunIfShown()
+							}
+						})).Style(s.Width(s.Fill))
+				})
 			}
 			if a.isMobile() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
@@ -74,17 +83,10 @@ func (a *App) idPage() {
 					field("id.kind", kindField)
 					field("id.count", countField)
 					field("id.length", lengthField)
-					ant.Button(tr("id.generate"), ant.Primary(), ant.OnClick(a.runID))
+					ant.Button(tr("id.generate"), ant.Primary(), ant.OnClick(a.runID)).Style(s.AlignSelf(s.End))
 				})
 			}
-			// ULID 输出大小写（对标 ulid.org 的 lower / capital）：仅选 ULID 时出现，
-			// 切换后立即重新生成一批，避免旧结果与新选项不一致。
-			mgo.Dynamic(func() {
-				if a.idKind.Get() == string(idgen.ULID) {
-					ant.Checkbox(a.idLowerULID, tr("id.lower_ulid"), ant.OnChange(rerunIfShown))
-				}
-			})
-			ant.Paragraph(tr("id.length_hint"), ant.TextSecondary())
+			hintParagraph(tr("id.length_hint"), ant.TextSecondary())
 		})
 
 		a.errorAlert(a.idErr)
@@ -130,7 +132,7 @@ func (a *App) idResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 			metaKey = "id.meta_time"
 		}
 		a.section(tr("id.result_title"), func() {
-			ant.Paragraph(tr(metaKey, len(rows), tr(idgen.KindLabelKey(kind)), charLen), ant.TextSecondary())
+			hintParagraph(tr(metaKey, len(rows), tr(idgen.KindLabelKey(kind)), charLen), ant.TextSecondary())
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 				for i, id := range rows {
 					id := id

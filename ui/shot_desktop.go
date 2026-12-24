@@ -28,6 +28,11 @@ import (
 
 var shotColors = []string{"#ff3b30", "#ffcc00", "#2f80ed", "#34c759", "#ffffff", "#000000"}
 
+var shotColorLabelKeys = []string{
+	"shot.color.red", "shot.color.yellow", "shot.color.blue",
+	"shot.color.green", "shot.color.white", "shot.color.black",
+}
+
 // shotDisplay 是覆盖层所在显示器的屏幕几何（DIP）。
 type shotDisplay struct {
 	Label         string
@@ -1635,13 +1640,14 @@ func (ed *shotEditor) view() {
 			)
 			// 分段工具栏里的图标按钮：32×32 命中区、圆角、选中用主题强调色，
 			// 非选中悬停只变表面色，保持安静且不出现对比度不足的图标。
-			iconBox := func(id, label string, active bool, onClick func()) {
+			iconBox := func(id, label string, active bool, onClick func(), disabled ...bool) {
 				bg := s.Transparent
 				icoColor := t.Text
 				hoverBg := t.SurfacePressed
 				if active {
 					bg, icoColor, hoverBg = t.Accent, t.AccentText, t.AccentHover
 				}
+				off := len(disabled) > 0 && disabled[0]
 				ant.Tooltip(label, func() {
 					mgo.Box().Style(
 						s.Width(t.Space(8)), s.Height(t.Space(8)),
@@ -1649,7 +1655,7 @@ func (ed *shotEditor) view() {
 						s.Radius(t.Space(1.5)),
 						s.Align(s.Center), s.Justify(s.Center),
 						s.Hover(s.Background(hoverBg)),
-					).OnClick(onClick).Children(func() {
+					).Role(mgo.RoleButton).Label(label).Selected(active).Focusable().Disabled(off).OnClick(onClick).Children(func() {
 						ant.Icon(shotToolIcons[id], ant.IconSizeDIP(16), ant.IconColor(icoColor))
 					})
 				})
@@ -1682,8 +1688,8 @@ func (ed *shotEditor) view() {
 							iconBox(tb.id, tb.label, ed.tool == tb.id, func() { ed.setTool(tb.id) })
 						}
 						mgo.Box().Style(s.Width(1), s.Height(t.Space(4)), s.Background(t.Border), s.Margin(0, t.Space(0.5)))
-						iconBox("undo", tr("shot.tool.undo"), false, ed.undo)
-						iconBox("redo", tr("shot.tool.redo"), false, ed.redoLast)
+						iconBox("undo", tr("shot.tool.undo"), false, ed.undo, len(ed.anns) == 0)
+						iconBox("redo", tr("shot.tool.redo"), false, ed.redoLast, len(ed.redo) == 0)
 					})
 				})
 				sep()
@@ -1698,8 +1704,8 @@ func (ed *shotEditor) view() {
 						s.Radius(t.Space(1.75)),
 						s.Align(s.Center),
 					).Children(func() {
-						for _, col := range shotColors {
-							col := col
+						for i, col := range shotColors {
+							i, col := i, col
 							c := shotx.ParseColor(col)
 							bw := float32(1)
 							bc := t.Border
@@ -1713,7 +1719,9 @@ func (ed *shotEditor) view() {
 								s.BorderColor(bc),
 								s.Align(s.Center), s.Justify(s.Center),
 								s.Hover(s.BorderColor(t.Accent)),
-							).OnClick(func() { ed.setColor(col) }).Children(func() {
+							).Role(mgo.RoleButton).Label(tr(shotColorLabelKeys[i])).
+								Selected(ed.color == col).Focusable().
+								OnClick(func() { ed.setColor(col) }).Children(func() {
 								mgo.Box().Style(
 									s.Width(t.Space(3.5)), s.Height(t.Space(3.5)),
 									s.Radius(t.Space(1.75)),
@@ -1745,7 +1753,8 @@ func (ed *shotEditor) view() {
 						s.Radius(t.Space(1.75)),
 						s.Align(s.Center), s.Justify(s.Center),
 						s.Hover(s.Background(t.AccentHover)),
-					).OnClick(func() { ed.confirm(false) }).Children(func() {
+					).Role(mgo.RoleButton).Label(tr("shot.copy_tip")).Focusable().
+						OnClick(func() { ed.confirm(false) }).Children(func() {
 						ant.Icon(shotToolIcons["copy"], ant.IconSizeDIP(15), ant.IconColor(t.AccentText))
 						mgo.Text(tr("shot.copy")).Style(
 							s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(t.AccentText),
@@ -1760,7 +1769,8 @@ func (ed *shotEditor) view() {
 						s.Radius(t.Space(1.75)),
 						s.Align(s.Center), s.Justify(s.Center),
 						s.Hover(s.Background(t.SurfacePressed)),
-					).OnClick(func() { ed.confirm(true) }).Children(func() {
+					).Role(mgo.RoleButton).Label(tr("shot.save")).Focusable().
+						OnClick(func() { ed.confirm(true) }).Children(func() {
 						ant.Icon(shotToolIcons["save"], ant.IconSizeDIP(15), ant.IconColor(t.Text))
 						mgo.Text(tr("shot.save")).Style(
 							s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(t.Text),

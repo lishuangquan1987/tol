@@ -40,7 +40,7 @@ func (a *App) netPage() {
 		})
 		mgo.Dynamic(func() {
 			if a.urlAutoPaused.Get() {
-				ant.Alert(tr("net.pause_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("net.pause_desc", netAutoMaxBytes/1024)))
+				liveAlert(tr("net.pause_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("net.pause_desc", netAutoMaxBytes/1024)))
 			}
 		})
 		a.errorAlert(a.urlErr)
@@ -212,7 +212,9 @@ func (a *App) runCIDRNow() {
 	}
 	a.cidrOut.Set(strings.TrimRight(b.String(), "\n"))
 	a.cidrInfo.Set(&info)
-	a.pushHistory("net", raw)
+	// CIDR 是独立工具页（Round 11 拆页）；写回 "net" 会让首页历史显示成 URL 解析，
+	// 点「打开」也会进入错误的页面。这里必须记录 cidr 自己的工具 ID。
+	a.pushHistory("cidr", raw)
 }
 
 // netCopyButton 是结果行尾的统一复制图标（主题色、tooltip 与 aria 标签）。
@@ -264,12 +266,12 @@ func (a *App) urlParsedCard(t *mgo.Theme, tr func(string, ...any) string) {
 			})
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
 				ant.Paragraph(tr("net.query"), ant.TextStrong())
-				ant.Paragraph(tr("net.query_count", len(parts.Query)), ant.TextSecondary())
+				hintParagraph(tr("net.query_count", len(parts.Query)), ant.TextSecondary())
 			})
 			if len(parts.Query) == 0 {
-				ant.Paragraph(tr("net.no_query"), ant.TextSecondary())
+				hintParagraph(tr("net.no_query"), ant.TextSecondary())
 			} else {
-				ant.Paragraph(tr("net.query_decoded_hint"), ant.TextSecondary())
+				hintParagraph(tr("net.query_decoded_hint"), ant.TextSecondary())
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 					for _, q := range parts.Query {
 						q := q
@@ -277,7 +279,7 @@ func (a *App) urlParsedCard(t *mgo.Theme, tr func(string, ...any) string) {
 							mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
 								ant.Paragraph(q.Key, ant.TextStrong())
 								if q.Value == "" {
-									ant.Paragraph(tr("net.empty_value"), ant.TextSecondary())
+									hintParagraph(tr("net.empty_value"), ant.TextSecondary())
 								} else {
 									ant.Paragraph(q.Value)
 								}

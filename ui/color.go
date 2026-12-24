@@ -65,32 +65,51 @@ func (a *App) colorPage() {
 
 		mgo.Dynamic(func() {
 			v := strings.TrimSpace(a.colorIn.Get())
-			col := s.Palette.Border
-			border := s.Palette.Border
-			if c, err := colorx.Parse(v); err == nil {
-				col = s.RGB(c.R, c.G, c.B)
-				border = s.Palette.BorderStrong
-			} else if v != "" {
-				border = s.Palette.Danger
+			if v == "" {
+				// 清空后不再画一整条无文字、无意义的灰色占位块；用一句可读提示说明
+				// 颜色预览的位置。非法输入由下方 errorAlert 说明，不画误导性的灰块。
+				hintParagraph(tr("color.empty_hint"), ant.TextSecondary())
+				return
 			}
-			mgo.Box().Style(s.Width(s.Fill), s.Height(t.Space(18)), s.Background(col), s.BorderWidth(1), s.BorderColor(border), s.Radius(8))
+			if c, err := colorx.Parse(v); err == nil {
+				mgo.Box().Style(
+					s.Width(s.Fill), s.Height(t.Space(18)),
+					s.Background(s.RGB(c.R, c.G, c.B)),
+					s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong), s.Radius(8),
+				)
+			}
 		})
 
 		a.inlineFieldRow(t, func() {
 			mainTextInput(a.colorIn, "#2563eb / rgb(37, 99, 235) / hsl(221, 83%, 53%) / hsv(…) / cmyk(…)", tr("color.input_aria"), a.scheduleColor)
 		}, func() {
-			ant.Button(tr("color.convert"), ant.Primary(), ant.OnClick(func() { a.runColor(true) }))
-			ant.Button(tr("color.random"), ant.OnClick(a.randomColor))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				a.colorIn.Set("#2563eb")
-				a.runColor(true)
-			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearColor))
+			primary := func() {
+				ant.Button(tr("color.convert"), ant.Primary(), ant.OnClick(func() { a.runColor(true) }))
+				ant.Button(tr("color.random"), ant.OnClick(a.randomColor))
+			}
+			secondary := func() {
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.colorIn.Set("#2563eb")
+					a.runColor(true)
+				}))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearColor))
+			}
+			if a.isMobile() {
+				// 手机端主操作与示例 / 清空分两行，示例与清空作为一组靠右，英文不再把
+				// Clear 单独留成一行的行首按钮。
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(primary)
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Justify(s.End), s.Align(s.Center)).Children(secondary)
+				})
+				return
+			}
+			primary()
+			secondary()
 		})
 
 		mgo.Dynamic(func() {
 			if a.colorAutoPaused.Get() {
-				ant.Alert(tr("color.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("color.live_paused_desc", colorAutoMaxBytes/1024)))
+				liveAlert(tr("color.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("color.live_paused_desc", colorAutoMaxBytes/1024)))
 			}
 		})
 
@@ -127,7 +146,7 @@ func (a *App) colorResultRow(t *mgo.Theme, tr func(string, ...any) string, nameK
 		return
 	}
 	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
-		mgo.Box().Style(s.Width(t.Space(16)), s.NoShrink(true)).Children(func() {
+		mgo.Box().Style(s.Width(t.Space(28)), s.NoShrink(true)).Children(func() {
 			ant.Paragraph(label, ant.TextStrong())
 		})
 		mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -153,7 +172,7 @@ func (a *App) colorResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 					a.colorResultRow(t, tr, row.NameKey, row.Value)
 				}
 			})
-			ant.Button(tr("color.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.colorOut.Peek()) }))
+			a.linkButton(tr("color.copy_all"), func() { a.copyText(a.colorOut.Peek()) })
 		})
 	})
 }
@@ -198,7 +217,7 @@ func (a *App) colorContrastCard(t *mgo.Theme, tr func(string, ...any) string) {
 					row := row
 					a.colorContrastRowView(t, tr, row)
 				}
-				ant.Paragraph(tr("color.contrast_hint"), ant.TextSecondary())
+				hintParagraph(tr("color.contrast_hint"), ant.TextSecondary())
 			})
 		})
 	})

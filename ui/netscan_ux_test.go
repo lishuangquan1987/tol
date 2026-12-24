@@ -370,10 +370,9 @@ func TestNetscanResultsRender(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), " | ")
 	for _, want := range []string{
-		"192.168.1.1", "192.168.1.3", "发现 2 台存活", "扫描完成：发现 2 台存活主机，耗时 1.5s。",
+		"192.168.1.1", "192.168.1.3", "发现 2 台存活", "扫描完成。",
 		"扫描端口",
 		"192.168.1.5:443", "192.168.1.5:80", "https", "开放 2 · 关闭 98 · 过滤 0",
-		"扫描完成：开放 2 个端口，耗时 800ms。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("netscan results render missing %q: %s", want, texts)

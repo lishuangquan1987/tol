@@ -43,7 +43,7 @@ func (a *App) hashPage() {
 		})
 		mgo.Dynamic(func() {
 			if a.hashAutoPaused.Get() {
-				ant.Alert(tr("hash.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("hash.live_paused_desc", hashAutoMaxBytes/1024)))
+				liveAlert(tr("hash.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("hash.live_paused_desc", hashAutoMaxBytes/1024)))
 			}
 		})
 
@@ -60,8 +60,8 @@ func (a *App) hashPage() {
 						item := item
 						// 算法名列固定宽度且不收缩（ant.Tag 在 flex 行里会被压缩
 						// 成「SH…」省略，因此改用 TextStrong 纯文本列，GitHub 同款）。
-						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Align(s.Center)).Children(func() {
-							mgo.Box().Style(s.Width(t.Space(14)), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Align(s.Start)).Children(func() {
+							mgo.Box().Style(s.Width(t.Space(14)), s.NoShrink(true), s.Align(s.Start)).Children(func() {
 								ant.Paragraph(item.Name, ant.TextStrong())
 							})
 							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -100,7 +100,8 @@ func (a *App) passwordBody(t *mgo.Theme, tr func(string, ...any) string) {
 		} else {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
 				pwField()
-				ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword))
+				// ant.Button 默认 AlignSelf(Start)，在行内会顶到 label 行；显式压到字段底边。
+				ant.Button(tr("hash.gen_pw"), ant.Primary(), ant.OnClick(a.runPassword)).Style(s.AlignSelf(s.End))
 			})
 		}
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(4)), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -115,7 +116,7 @@ func (a *App) passwordBody(t *mgo.Theme, tr func(string, ...any) string) {
 			pw := a.pwOut.Get()
 			scoreKey := a.pwScore.Get()
 			if e := a.pwErr.Get(); e != "" {
-				ant.Paragraph(e, ant.TextSecondary())
+				a.errorAlert(a.pwErr)
 				return
 			}
 			if pw == "" || scoreKey == "" {
@@ -326,21 +327,45 @@ const (
 
 // invalidateCrack 作废进行中的反查回调并清掉结果 / 错误 / 运行态（保留输入）。
 // 输入变化、清空与新的显式查询都会递增代次并取消本地计算 context，迟到的旧回调
-// 据此被丢弃。注意：crackBusy 由在途 goroutine 的回调负责清除（单飞守卫），这里
-// 只复位界面可见的 crackRunning，不会让旧任务未结束时叠加新一轮反查。
+// 据此被丢弃。注意：crackBusy 由在途 goroutine 的回调负责清除（单飞守卫）；
+// 在途时这里保持 running 并置 aborting，等旧回调回来后统一清 running / aborting，
+// 避免输入变化或清空后界面出现“按钮可点但会被 busy 静默吞掉”的窗口。
 func (a *App) invalidateCrack() {
 	a.crackGen++
 	if a.crackCancel != nil {
 		a.crackCancel()
 		a.crackCancel = nil
 	}
-	a.crackRunning.Set(false)
+	if a.crackBusy && a.crackRunning.Peek() {
+		a.crackAbortingSignal().Set(true)
+	} else {
+		a.crackRunning.Set(false)
+		a.crackAbortingSignal().Set(false)
+	}
 	a.crackStatus = ""
 	a.crackPlain = ""
 	a.crackOnline = nil
 	a.crackErrRaw = nil
 	a.crackOut.Set("")
 	a.crackErr.Set("")
+}
+
+// crackAbortingSignal 暴露「正在中止」状态；手工构造的测试 App 可能没有初始化该字段。
+func (a *App) crackAbortingSignal() *mgo.Signal[bool] {
+	if a.crackAborting == nil {
+		a.crackAborting = mgo.NewSignal(false)
+	}
+	return a.crackAborting
+}
+
+// cancelCrack 响应用户「取消反查」：本地计算立即取消 context，在线请求无法中断
+// HTTP，但同样作废代次让结果丢弃。在途回调回来前保持 running（按钮禁用），并
+// 显示「正在中止」而不是让用户点击一个会被 crackBusy 静默吞掉的按钮。
+func (a *App) cancelCrack() {
+	if !a.crackBusy || !a.crackRunning.Peek() {
+		return
+	}
+	a.invalidateCrack()
 }
 
 // onCrackInputChanged 在用户修改反查输入时立即作废旧结果与在途查询，避免旧哈希
@@ -424,6 +449,7 @@ func (a *App) runCrack() {
 		return
 	}
 	a.invalidateCrack()
+	a.crackAbortingSignal().Set(false)
 	gen := a.crackGen
 	ctx, cancel := context.WithCancel(context.Background())
 	a.crackCancel = cancel
@@ -436,8 +462,11 @@ func (a *App) runCrack() {
 		a.postUI(func() {
 			// 单飞守卫由本次回调解除：即使结果已过期 / 被取消，也先清 busy。
 			a.crackBusy = false
+			a.crackAbortingSignal().Set(false)
 			cancel()
 			if gen != a.crackGen {
+				a.crackCancel = nil
+				a.crackRunning.Set(false)
 				return
 			}
 			a.crackCancel = nil
@@ -485,6 +514,7 @@ func (a *App) runCrackOnline() {
 		return
 	}
 	a.invalidateCrack()
+	a.crackAbortingSignal().Set(false)
 	gen := a.crackGen
 	a.crackBusy = true
 	a.crackRunning.Set(true)
@@ -493,7 +523,9 @@ func (a *App) runCrackOnline() {
 		res, err := crackOnlineAPI(raw, key)
 		a.postUI(func() {
 			a.crackBusy = false
+			a.crackAbortingSignal().Set(false)
 			if gen != a.crackGen {
+				a.crackRunning.Set(false)
 				return
 			}
 			if raw != a.crackIn.Peek() {

@@ -270,12 +270,36 @@ func (a *App) applyAutostart(enabled bool) error {
 // onHotkeyRecording 在快捷键录制期间暂停全局快捷键，避免系统先截获按键。
 func (a *App) onHotkeyRecording(recording bool) {
 	a.recordingKeys = recording
+	if !recording {
+		a.recordingSlotSignal().Set("")
+	}
 	if recording {
 		a.unregisterAppliedHotkeys()
 		return
 	}
 	a.syncHotkeyStore()
 	a.applyHotkeys()
+}
+
+// onHotkeyRecordingSlot 记住正在录制的是哪一行：录制期间该行实际旧快捷键已注销，
+// 状态文案必须说「录制中」，不能继续声称已生效。
+func (a *App) onHotkeyRecordingSlot(slot string, recording bool) {
+	if recording {
+		// Dynamic 只跟踪自己读到的 signal；录制态必须通过 signal 变化才能刷新
+		// 状态行文案（普通字段变化不会触发重算）。先置 recordingKeys，通知重算时
+		// 状态行才能同时看到新 slot 与录制开关。
+		a.recordingKeys = true
+		a.recordingSlotSignal().Set(slot)
+	}
+	a.onHotkeyRecording(recording)
+}
+
+// recordingSlotSignal 暴露录制中的快捷键行；手工构造的测试 App 可能没初始化该字段。
+func (a *App) recordingSlotSignal() *mgo.Signal[string] {
+	if a.recordingSlot == nil {
+		a.recordingSlot = mgo.NewSignal("")
+	}
+	return a.recordingSlot
 }
 
 // syncHotkeyStore 把信号中的当前快捷键写入偏好并同步“已选择”值。
@@ -312,6 +336,7 @@ func (a *App) resetHotkeys() {
 	shot, _ := mgo.ParseKeyShortcut(defaultShotHotkey)
 	wake, _ := mgo.ParseKeyShortcut(defaultWakeHotkey)
 	a.recordingKeys = false
+	a.recordingSlotSignal().Set("")
 	a.unregisterAppliedHotkeys()
 	a.shotKeyFail, a.wakeKeyFail = "", ""
 	a.shotHotkeyAcc, a.wakeHotkeyAcc = shot.Accelerator(), wake.Accelerator()
@@ -493,16 +518,23 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 
 	ant.Card(tr("settings.hotkeys_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-			ant.Paragraph(tr("settings.hotkeys_desc"), ant.TextSecondary())
+			hintParagraph(tr("settings.hotkeys_desc"), ant.TextSecondary())
 
 			// 快捷键行：桌面端标签在左、录制器占满右侧剩余宽度（除“清除”小按钮外撑满整行）；
 			// 移动端上下堆叠，录制器占满整行。
-			recorderRow := func(labelKey string, sig *mgo.Signal[mgo.KeyShortcut], other *mgo.Signal[mgo.KeyShortcut], errSig *mgo.Signal[string]) {
+			recorderRow := func(slot, labelKey string, sig *mgo.Signal[mgo.KeyShortcut], other *mgo.Signal[mgo.KeyShortcut], errSig *mgo.Signal[string]) {
 				status := func() {
 					mgo.Dynamic(func() {
 						k := sig.Get()
 						failed := errSig.Get() != ""
-						ant.Paragraph(hotkeyStatusText(k, failed, tr), ant.TextSecondary())
+						// 必须在条件外读取：条件里的 Get 会被 && 短路，导致
+						// 初态未建立对录制信号依赖，开始录制后 Dynamic 不重算。
+						slotNow := a.recordingSlotSignal().Get()
+						text := hotkeyStatusText(k, failed, tr)
+						if a.recordingKeys && slotNow == slot {
+							text = tr("settings.hotkey_status_recording")
+						}
+						hintParagraph(text, ant.TextSecondary())
 					})
 				}
 				recorder := func() {
@@ -514,7 +546,7 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 							}
 							return nil
 						}).
-						OnRecording(a.onHotkeyRecording).
+						OnRecording(func(recording bool) { a.onHotkeyRecordingSlot(slot, recording) }).
 						Style(s.Width(s.Fill))
 				}
 				if a.isMobile() {
@@ -538,15 +570,15 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 				})
 			}
 
-			recorderRow("settings.shot_hotkey", a.shotKeySig, a.wakeKeySig, a.shotKeyErr)
-			recorderRow("settings.wake_hotkey", a.wakeKeySig, a.shotKeySig, a.wakeKeyErr)
+			recorderRow("shot", "settings.shot_hotkey", a.shotKeySig, a.wakeKeySig, a.shotKeyErr)
+			recorderRow("wake", "settings.wake_hotkey", a.wakeKeySig, a.shotKeySig, a.wakeKeyErr)
 
-			ant.Paragraph(tr("settings.hotkeys_hint"), ant.TextSecondary())
+			hintParagraph(tr("settings.hotkeys_hint"), ant.TextSecondary())
 			ant.Checkbox(a.wakePaste, tr("settings.wake_paste"), ant.OnChange(func() {
 				_ = platform.StoreSet("wake.paste", boolText(a.wakePaste.Peek()))
 				a.settingsResetDone.Set(false)
 			}))
-			ant.Paragraph(tr("settings.wake_paste_hint"), ant.TextSecondary())
+			hintParagraph(tr("settings.wake_paste_hint"), ant.TextSecondary())
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("settings.reset_hotkeys"), ant.OnClick(a.resetHotkeys))
 			})
@@ -555,11 +587,15 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 
 	ant.Card(tr("settings.tray_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-			ant.Checkbox(a.trayClose, tr("settings.tray_on_close"), ant.OnChange(func() {
+			if a.tray == nil {
+				hintParagraph(tr("settings.tray_unavailable"), ant.TextSecondary())
+			}
+			trayReady := a.tray != nil
+			ant.Checkbox(a.trayClose, tr("settings.tray_on_close"), ant.Disabled(!trayReady), ant.OnChange(func() {
 				_ = platform.StoreSet("tray.close", boolText(a.trayClose.Peek()))
 				a.settingsResetDone.Set(false)
 			}))
-			ant.Checkbox(a.trayMin, tr("settings.tray_on_min"), ant.OnChange(func() {
+			ant.Checkbox(a.trayMin, tr("settings.tray_on_min"), ant.Disabled(!trayReady), ant.OnChange(func() {
 				_ = platform.StoreSet("tray.min", boolText(a.trayMin.Peek()))
 				a.settingsResetDone.Set(false)
 			}))
@@ -567,8 +603,8 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 				_ = platform.StoreSet("shot.hideMain", boolText(a.shotHideMain.Peek()))
 				a.settingsResetDone.Set(false)
 			}))
-			ant.Paragraph(tr("settings.shot_hide_main_hint"), ant.TextSecondary())
-			ant.Paragraph(tr("settings.tray_hint"), ant.TextSecondary())
+			hintParagraph(tr("settings.shot_hide_main_hint"), ant.TextSecondary())
+			hintParagraph(tr("settings.tray_hint"), ant.TextSecondary())
 			a.errorAlert(a.trayErr)
 		})
 	})
@@ -578,7 +614,7 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 			ant.Checkbox(a.autostart, tr("settings.autostart_enable"), ant.OnChange(func() {
 				a.applyAutostart(a.autostart.Peek())
 			}))
-			ant.Paragraph(tr("settings.autostart_hint"), ant.TextSecondary())
+			hintParagraph(tr("settings.autostart_hint"), ant.TextSecondary())
 			// 回显系统里实际登记的登录项，让「开关已开」和「系统会启动」可以互相印证；
 			// 被系统「启动应用」禁用、登记丢失、程序位于临时目录三种情况都在这里说清楚。
 			mgo.Dynamic(func() {
@@ -586,16 +622,16 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 					return
 				}
 				if platform.AutostartBlocked() {
-					ant.Alert(tr("settings.autostart_blocked"), ant.AlertType(ant.StatusWarning))
+					liveAlert(tr("settings.autostart_blocked"), ant.AlertType(ant.StatusWarning))
 				}
 				cmd, ok := platform.AutostartRegistered()
 				if !ok {
-					ant.Alert(tr("settings.autostart_missing"), ant.AlertType(ant.StatusWarning))
+					liveAlert(tr("settings.autostart_missing"), ant.AlertType(ant.StatusWarning))
 					return
 				}
-				ant.Paragraph(tr("settings.autostart_registered", cmd), ant.TextSecondary())
+				hintParagraph(tr("settings.autostart_registered", cmd), ant.TextSecondary())
 				if autostartLooksTemporary(cmd) {
-					ant.Paragraph(tr("settings.autostart_temp_hint"), ant.TextSecondary())
+					hintParagraph(tr("settings.autostart_temp_hint"), ant.TextSecondary())
 				}
 			})
 			a.errorAlert(a.autostartErr)
@@ -610,23 +646,23 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 
 	ant.Card(tr("settings.update_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-			ant.Paragraph(tr("settings.update_desc"), ant.TextSecondary())
+			hintParagraph(tr("settings.update_desc"), ant.TextSecondary())
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("settings.update_check"), ant.OnClick(func() { a.checkForUpdates() }))
 			})
-			ant.Paragraph(tr("settings.update_hint"), ant.TextSecondary())
+			hintParagraph(tr("settings.update_hint"), ant.TextSecondary())
 		})
 	})
 
 	ant.Card(tr("settings.reset_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-			ant.Paragraph(tr("settings.reset_desc"), ant.TextSecondary())
+			hintParagraph(tr("settings.reset_desc"), ant.TextSecondary())
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("settings.reset_all"), ant.OnClick(a.resetAllSettings))
 			})
 			mgo.Dynamic(func() {
 				if a.settingsResetDone.Get() {
-					ant.Alert(tr("settings.reset_done"), ant.AlertType(ant.StatusSuccess))
+					liveAlert(tr("settings.reset_done"), ant.AlertType(ant.StatusSuccess))
 				}
 			})
 		})
@@ -635,14 +671,12 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 	// MD5 在线反查（md5decrypt.net）免费 key：本地偏好存储，仅桌面端。
 	ant.Card(tr("settings.md5key_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-			ant.Paragraph(tr("settings.md5key_desc"), ant.TextSecondary())
+			hintParagraph(tr("settings.md5key_desc"), ant.TextSecondary())
 			a.inlineFieldRow(t, func() {
-				ant.TextInput(a.md5decryptKey,
-					ant.Placeholder(tr("settings.md5key_ph")),
-					ant.AriaLabel(tr("settings.md5key_aria")),
-					ant.OnChange(func() {
+				mutedTextInput(a.md5decryptKey, tr("settings.md5key_ph"), tr("settings.md5key_aria"), false,
+					func() {
 						_ = platform.StoreSet("md5decrypt.key", a.md5decryptKey.Peek())
-					})).Style(s.Width(s.Fill))
+					}).Style(s.Width(s.Fill))
 			}, func() {
 				ant.Button(tr("settings.md5_clear"), ant.ButtonText(), ant.OnClick(func() {
 					a.md5decryptKey.Set("")
@@ -651,12 +685,12 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 			})
 			mgo.Dynamic(func() {
 				if a.md5decryptKey.Get() != "" {
-					ant.Paragraph(tr("settings.md5_saved"), ant.TextSecondary())
+					hintParagraph(tr("settings.md5_saved"), ant.TextSecondary())
 				} else {
-					ant.Paragraph(tr("settings.md5_empty"), ant.TextSecondary())
+					hintParagraph(tr("settings.md5_empty"), ant.TextSecondary())
 				}
 			})
-			ant.Paragraph(tr("settings.md5key_hint"), ant.TextSecondary())
+			hintParagraph(tr("settings.md5key_hint"), ant.TextSecondary())
 		})
 	})
 }

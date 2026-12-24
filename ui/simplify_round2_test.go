@@ -116,7 +116,7 @@ func TestTopbarTrimmedSettingsCarryDensityAndVersion(t *testing.T) {
 	if strings.Contains(texts, "vux-test") || strings.Contains(texts, tr("common.density_aria")) {
 		t.Fatalf("mobile menu must not carry version tag or density toggle: %s", texts)
 	}
-	if !strings.Contains(texts, tr("common.cmd_button")) {
+	if !strings.Contains(texts, tr("common.cmd_button_mobile")) {
 		t.Fatalf("mobile menu should still offer the command palette: %s", texts)
 	}
 }

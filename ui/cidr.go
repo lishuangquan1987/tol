@@ -30,7 +30,7 @@ func (a *App) cidrPage() {
 		})
 		mgo.Dynamic(func() {
 			if a.cidrAutoPaused.Get() {
-				ant.Alert(tr("net.pause_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("net.pause_desc", netAutoMaxBytes/1024)))
+				liveAlert(tr("net.pause_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("net.pause_desc", netAutoMaxBytes/1024)))
 			}
 		})
 		a.errorAlert(a.cidrErr)

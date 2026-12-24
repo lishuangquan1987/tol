@@ -31,10 +31,11 @@ func (a *App) settingsPage() {
 		} else {
 			ant.Paragraph(tr("settings.web_page_desc"))
 		}
+		hintParagraph(tr("settings.version", a.Version), ant.TextSecondary())
 		if !platform.IsDesktop() {
-			ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("settings.web_only")))
+			liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("settings.web_only")))
 			ant.Card(tr("settings.web_card"), func() {
-				ant.Paragraph(tr("settings.web_desc"), ant.TextSecondary())
+				hintParagraph(tr("settings.web_desc"), ant.TextSecondary())
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					ant.Button(tr("common.cmd_toggle_theme"), ant.OnClick(a.toggleTheme))
 					ant.Button(tr("common.cmd_toggle_language"), ant.OnClick(a.toggleLanguage))
@@ -42,14 +43,12 @@ func (a *App) settingsPage() {
 				})
 			})
 			appearance()
-			ant.Paragraph(tr("settings.version", a.Version), ant.TextSecondary())
-			ant.Paragraph(tr("common.desktop_hint"), ant.TextSecondary())
+			hintParagraph(tr("common.desktop_hint"), ant.TextSecondary())
 			ant.Link(tr("shot.desktop_download"), "https://github.com/lishuangquan1987/tol/releases/latest")
 			return
 		}
 		appearance()
 		a.settingsBody(t, tr)
-		ant.Paragraph(tr("settings.version", a.Version), ant.TextSecondary())
 	})
 }
 
@@ -66,7 +65,7 @@ func (a *App) settingsAppearanceCard(t *mgo.Theme, tr func(string, ...any) strin
 				if compact {
 					label = tr("common.density_compact")
 				}
-				ant.Paragraph(label, ant.TextSecondary())
+				hintParagraph(label, ant.TextSecondary())
 			})
 		})
 	})

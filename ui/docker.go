@@ -71,21 +71,21 @@ func (a *App) dockerJobPanel(t *mgo.Theme, tr func(string, ...any) string) {
 			switch {
 			case d.jobRunning:
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					ant.Spinner(ant.SpinnerTip(tr("docker.job.running", kind, d.jobTarget)))
+					liveSpinner(ant.SpinnerTip(tr("docker.job.running", kind, d.jobTarget)))
 					if d.jobKind != dockerJobInstallWSL {
 						ant.Button(tr("docker.cancel"), ant.ButtonText(), ant.OnClick(a.dockerCancelJob))
 					}
 				})
 			case d.jobStatus == "success":
-				ant.Alert(tr("docker.job.success", kind, d.jobTarget), ant.AlertType(ant.StatusSuccess))
+				liveAlert(tr("docker.job.success", kind, d.jobTarget), ant.AlertType(ant.StatusSuccess))
 			case d.jobStatus == "canceled":
-				ant.Alert(tr("docker.job.canceled", kind, d.jobTarget), ant.AlertType(ant.StatusWarning))
+				liveAlert(tr("docker.job.canceled", kind, d.jobTarget), ant.AlertType(ant.StatusWarning))
 			case d.jobStatus == "failed":
 				msg := tr("docker.job.failed", kind, d.jobTarget)
 				if d.jobErr != nil {
-					ant.Alert(msg, ant.AlertType(ant.StatusError), ant.AlertDescription(a.errText(d.jobErr)))
+					liveAlert(msg, ant.AlertType(ant.StatusError), ant.AlertDescription(a.errText(d.jobErr)))
 				} else {
-					ant.Alert(msg, ant.AlertType(ant.StatusError))
+					liveAlert(msg, ant.AlertType(ant.StatusError))
 				}
 			}
 			mgo.Dynamic(func() {
@@ -110,13 +110,13 @@ func (a *App) dockerEnvSection(t *mgo.Theme, tr func(string, ...any) string) {
 		d := &a.docker
 		d.rev.Get()
 		if !d.envChecked {
-			ant.Spinner(ant.SpinnerTip(tr("docker.env.checking")))
+			liveSpinner(ant.SpinnerTip(tr("docker.env.checking")))
 			return
 		}
 		e := d.env
 		statusRow := func(label, value string, opt ant.TagOption) {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Paragraph(label, ant.TextSecondary())
+				hintParagraph(label, ant.TextSecondary())
 				ant.Tag(value, opt)
 			})
 		}
@@ -167,14 +167,14 @@ func (a *App) dockerEnvSection(t *mgo.Theme, tr func(string, ...any) string) {
 			hint = tr("docker.env.need_daemon_unix")
 		}
 		if hint != "" {
-			ant.Alert(hint, ant.AlertType(ant.StatusWarning))
+			liveAlert(hint, ant.AlertType(ant.StatusWarning))
 		} else {
-			ant.Alert(tr("docker.env.ready"), ant.AlertType(ant.StatusSuccess))
+			liveAlert(tr("docker.env.ready"), ant.AlertType(ant.StatusSuccess))
 		}
 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if d.envChecking {
-				ant.Spinner(ant.SpinnerTip(tr("docker.env.checking")))
+				liveSpinner(ant.SpinnerTip(tr("docker.env.checking")))
 			}
 			disabled := d.jobRunning
 			if e.OS == "windows" {
@@ -189,9 +189,6 @@ func (a *App) dockerEnvSection(t *mgo.Theme, tr func(string, ...any) string) {
 			}
 			ant.Button(tr("docker.env.recheck"), ant.Disabled(d.envChecking || d.jobRunning), ant.OnClick(func() { a.ensureDockerEnv(true) }))
 		})
-		if e.OS == "windows" {
-			ant.Paragraph(tr("docker.env.windows_note"), ant.TextSecondary())
-		}
 		if dockerKindIsEnvJob(d.jobKind) && (d.jobStatus != "" || d.log != "") {
 			a.dockerJobPanel(t, tr)
 		}
@@ -200,12 +197,9 @@ func (a *App) dockerEnvSection(t *mgo.Theme, tr func(string, ...any) string) {
 
 // dockerSearchSection 渲染搜索框、热门镜像快捷入口、搜索状态与结果列表。
 func (a *App) dockerSearchSection(t *mgo.Theme, tr func(string, ...any) string) {
-	ant.SearchInput(a.docker.query,
-		ant.Placeholder(tr("docker.search.placeholder")),
-		ant.AriaLabel(tr("docker.search.aria")),
-		ant.OnSubmit(a.runDockerSearch)).Style(s.Width(s.Fill))
+	mutedSearchInput(a.docker.query, tr("docker.search.placeholder"), tr("docker.search.aria"), tr("common.search"), nil, a.runDockerSearch).Style(s.Width(s.Fill))
 	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-		ant.Paragraph(tr("docker.search.try"), ant.TextSecondary())
+		hintParagraph(tr("docker.search.try"), ant.TextSecondary())
 		for _, sample := range dockerSearchSamples {
 			name := sample
 			ant.Button(name, ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(func() {
@@ -214,24 +208,22 @@ func (a *App) dockerSearchSection(t *mgo.Theme, tr func(string, ...any) string) 
 			}))
 		}
 	})
-	ant.Paragraph(tr("docker.search.hint"), ant.TextSecondary())
+	hintParagraph(tr("docker.search.hint"), ant.TextSecondary())
 
 	mgo.Dynamic(func() {
 		d := &a.docker
 		d.rev.Get()
 		if d.searchErr != nil {
-			ant.Alert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(a.errText(d.searchErr)))
+			liveAlert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(a.errText(d.searchErr)))
 		}
 		if len(d.results) == 0 {
 			if d.searching {
-				ant.Spinner(ant.SpinnerTip(tr("docker.search.searching")))
+				liveSpinner(ant.SpinnerTip(tr("docker.search.searching")))
 				return
 			}
 			if d.searchErr == nil {
-				if d.searchQuery == "" {
-					ant.Paragraph(tr("docker.search.empty_hint"), ant.TextSecondary())
-				} else {
-					ant.Paragraph(tr("docker.search.no_result", d.searchQuery), ant.TextSecondary())
+				if d.searchQuery != "" {
+					hintParagraph(tr("docker.search.no_result", d.searchQuery), ant.TextSecondary())
 				}
 			}
 			if !dockerKindIsEnvJob(d.jobKind) && d.selected < 0 && (d.jobStatus != "" || d.log != "") {
@@ -240,9 +232,9 @@ func (a *App) dockerSearchSection(t *mgo.Theme, tr func(string, ...any) string) 
 			return
 		}
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Paragraph(tr("docker.search.summary", len(d.results), d.total), ant.TextSecondary())
+			hintParagraph(tr("docker.search.summary", len(d.results), d.total), ant.TextSecondary())
 			if d.searching {
-				ant.Spinner(ant.SpinnerTip(tr("docker.search.loading_more")))
+				liveSpinner(ant.SpinnerTip(tr("docker.search.loading_more")))
 			}
 		})
 		for i := range d.results {
@@ -285,11 +277,11 @@ func (a *App) dockerImageView(t *mgo.Theme, tr func(string, ...any) string, idx 
 				}
 			})
 			if img.Description != "" {
-				ant.Paragraph(img.Description, ant.TextSecondary())
+				hintParagraph(img.Description, ant.TextSecondary())
 			}
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Paragraph(tr("docker.image.pulls", dockerx.HumanCount(img.PullCount)), ant.TextSecondary())
-				ant.Paragraph(tr("docker.image.stars", dockerx.HumanCount(int64(img.Stars))), ant.TextSecondary())
+				hintParagraph(tr("docker.image.pulls", dockerx.HumanCount(img.PullCount)), ant.TextSecondary())
+				hintParagraph(tr("docker.image.stars", dockerx.HumanCount(int64(img.Stars))), ant.TextSecondary())
 				if img.Registry != "" && img.Registry != dockerx.DefaultRegistry {
 					ant.Tag(img.Registry)
 				}
@@ -308,10 +300,10 @@ func (a *App) dockerDetailView(t *mgo.Theme, tr func(string, ...any) string, idx
 	mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Padding(0, 0, 0, t.Space(5))).Children(func() {
 		// 标签列表
 		if d.tagsLoading && len(d.tags) == 0 {
-			ant.Spinner(ant.SpinnerTip(tr("docker.tags.loading")))
+			liveSpinner(ant.SpinnerTip(tr("docker.tags.loading")))
 		}
 		if d.tagsErr != nil {
-			ant.Alert(tr("docker.tags.failed"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(a.errText(d.tagsErr)))
+			liveAlert(tr("docker.tags.failed"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(a.errText(d.tagsErr)))
 			ant.Button(tr("docker.tags.retry"), ant.ButtonText(), ant.OnClick(a.dockerReloadTags))
 		}
 		if len(d.tags) > 0 {
@@ -342,7 +334,7 @@ func (a *App) dockerDetailView(t *mgo.Theme, tr func(string, ...any) string, idx
 				meta = append(meta, tr("docker.tag.updated", tg.LastUpdated[:10]))
 			}
 			if len(meta) > 0 {
-				ant.Paragraph(strings.Join(meta, " · "), ant.TextSecondary())
+				hintParagraph(strings.Join(meta, " · "), ant.TextSecondary())
 			}
 		}
 		ref := img.CanonicalRef(d.tag)
@@ -350,26 +342,24 @@ func (a *App) dockerDetailView(t *mgo.Theme, tr func(string, ...any) string, idx
 
 		ready := d.env.Ready() && !d.jobRunning
 		if !d.env.Ready() {
-			ant.Alert(tr("docker.need_env"), ant.AlertType(ant.StatusWarning))
+			liveAlert(tr("docker.need_env"), ant.AlertType(ant.StatusWarning))
 		}
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("docker.pull"), ant.Primary(), ant.Disabled(!ready), ant.ButtonIcon(ant.Download), ant.OnClick(a.dockerPull))
 			ant.Button(tr("docker.pull_tol"), ant.Disabled(!ready), ant.OnClick(a.dockerPullTol))
 		})
-		ant.Paragraph(tr("docker.pull_hint"), ant.TextSecondary())
+		hintParagraph(tr("docker.pull_hint"), ant.TextSecondary())
 
 		// 重命名（docker tag + docker rmi 旧标签）
 		ant.Paragraph(tr("docker.rename.title"), ant.TextStrong())
-		ant.TextInput(a.docker.rename,
-			ant.Placeholder(tr("docker.rename.placeholder")),
-			ant.AriaLabel(tr("docker.rename.aria")))
+		mutedTextInput(a.docker.rename, tr("docker.rename.placeholder"), tr("docker.rename.aria"), false, nil)
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("docker.rename.action"), ant.Disabled(!ready), ant.OnClick(a.dockerRename))
 		})
 		if d.renameErr != nil {
-			ant.Alert(a.errText(d.renameErr), ant.AlertType(ant.StatusError))
+			liveAlert(a.errText(d.renameErr), ant.AlertType(ant.StatusError))
 		}
-		ant.Paragraph(tr("docker.rename.hint"), ant.TextSecondary())
+		hintParagraph(tr("docker.rename.hint"), ant.TextSecondary())
 
 		if !dockerKindIsEnvJob(d.jobKind) && (d.jobStatus != "" || d.log != "") {
 			a.dockerJobPanel(t, tr)

@@ -42,10 +42,10 @@ func (a *App) vaultPage() {
 	col := a.pageColumn(t)
 	col.Children(func() {
 		ant.Title(tr("vault.title"), ant.H3)
-		ant.Paragraph(tr("vault.desc"), ant.TextSecondary())
+		hintParagraph(tr("vault.desc"), ant.TextSecondary())
 
 		if !platform.IsDesktop() {
-			ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning),
+			liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning),
 				ant.AlertDescription(tr("vault.web_degrade")))
 			return
 		}
@@ -53,10 +53,10 @@ func (a *App) vaultPage() {
 		mgo.Dynamic(func() {
 			a.vaultRev.Get()
 			if e := a.vaultErr.Get(); e != "" {
-				ant.Alert(e, ant.AlertType(ant.StatusError))
+				liveAlert(e, ant.AlertType(ant.StatusError))
 			}
 			for _, n := range a.vaultNotices {
-				ant.Alert(tr(n.Key, n.Args...), ant.AlertType(ant.StatusSuccess))
+				liveAlert(tr(n.Key, n.Args...), ant.AlertType(ant.StatusSuccess))
 			}
 			if a.vaultUnlocked {
 				a.vaultListBody(tr)
@@ -64,6 +64,12 @@ func (a *App) vaultPage() {
 				a.vaultUnlockBody(tr)
 			} else {
 				a.vaultCreateBody(tr)
+				// 换机 / 重装时用户只有备份文件、还没有本地密码箱：在首屏直接提供
+				// 「从 TOL 备份恢复」，不用先创建一个空密码箱再解锁找导入。
+				_ = a.vaultImportOpen.Get()
+				if a.vaultImportOpen.Get() {
+					a.vaultImportBody(tr, t)
+				}
 			}
 		})
 	})
@@ -82,11 +88,8 @@ func (a *App) vaultUnlockBody(tr func(string, ...any) string) {
 	t = th
 	ant.Card(tr("vault.unlock_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-			ant.Paragraph(tr("vault.unlock_desc"), ant.TextSecondary())
-			ant.PasswordInput(a.vaultPassIn,
-				ant.Placeholder(tr("vault.pass_ph")),
-				ant.AriaLabel(tr("vault.pass_aria")),
-				ant.OnSubmit(a.vaultUnlock)).Style(s.Width(s.Fill))
+			hintParagraph(tr("vault.unlock_desc"), ant.TextSecondary())
+			mutedPasswordInput(a.vaultPassIn, tr("vault.pass_ph"), tr("vault.pass_aria"), tr("vault.reveal"), tr("vault.hide"), a.vaultUnlock).Style(s.Width(s.Fill))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 				ant.Button(tr("vault.unlock"), ant.Primary(), ant.OnSubmit(a.vaultUnlock), ant.OnClick(a.vaultUnlock))
 			})
@@ -102,19 +105,15 @@ func (a *App) vaultCreateBody(tr func(string, ...any) string) {
 	t = th
 	ant.Card(tr("vault.create_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-			ant.Paragraph(tr("vault.create_desc"), ant.TextSecondary())
+			hintParagraph(tr("vault.create_desc"), ant.TextSecondary())
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(func() {
 				mgo.Column().Style(a.fieldStyle(), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("vault.new_pass"), ant.TextStrong())
-					ant.PasswordInput(a.vaultNewPass,
-						ant.Placeholder(tr("vault.new_pass_ph")),
-						ant.AriaLabel(tr("vault.new_pass_aria"))).Style(s.Width(s.Fill))
+					mutedPasswordInput(a.vaultNewPass, tr("vault.new_pass_ph"), tr("vault.new_pass_aria"), tr("vault.reveal"), tr("vault.hide"), nil).Style(s.Width(s.Fill))
 				})
 				mgo.Column().Style(a.fieldStyle(), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("vault.new_pass2"), ant.TextStrong())
-					ant.PasswordInput(a.vaultNewPass2,
-						ant.Placeholder(tr("vault.new_pass2_ph")),
-						ant.AriaLabel(tr("vault.new_pass2_aria"))).Style(s.Width(s.Fill))
+					mutedPasswordInput(a.vaultNewPass2, tr("vault.new_pass2_ph"), tr("vault.new_pass2_aria"), tr("vault.reveal"), tr("vault.hide"), nil).Style(s.Width(s.Fill))
 				})
 			})
 			mgo.Dynamic(func() {
@@ -127,11 +126,10 @@ func (a *App) vaultCreateBody(tr func(string, ...any) string) {
 					a.passwordStrengthMeter(t, level)
 					ant.Tag(tr("hash.strength", tr(scoreKey)))
 					if n := len([]rune(pw)); n < vaultMinMasterLen {
-						ant.Paragraph(tr("vault.min_hint", vaultMinMasterLen, n), ant.TextSecondary())
+						hintParagraph(tr("vault.min_hint", vaultMinMasterLen, n), ant.TextSecondary())
 					}
 				})
 			})
-			ant.Paragraph(tr("vault.master_hint"), ant.TextSecondary())
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 				ant.Button(tr("vault.create"), ant.Primary(), ant.OnClick(a.vaultCreate))
 				ant.Button(tr("vault.gen_pass"), ant.ButtonText(), ant.OnClick(func() {
@@ -142,8 +140,8 @@ func (a *App) vaultCreateBody(tr func(string, ...any) string) {
 						a.vaultNewPass2.Set(pw)
 					}
 				}))
+				ant.Button(tr("vault.restore"), ant.ButtonText(), ant.OnClick(a.vaultStartRestore))
 			})
-			ant.Paragraph(tr("vault.create_hint"), ant.TextSecondary())
 		})
 	})
 }
@@ -153,10 +151,7 @@ func (a *App) vaultListBody(tr func(string, ...any) string) {
 	t := vaultTheme()
 	t = mgo.Untrack(mgo.Current().Theme)
 	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		ant.SearchInput(a.vaultSearch,
-			ant.Placeholder(tr("vault.search_ph")),
-			ant.AriaLabel(tr("vault.search_aria")),
-			ant.OnChange(func() { a.vaultCancelDelete() })).Style(s.Grow(1))
+		mutedSearchInput(a.vaultSearch, tr("vault.search_ph"), tr("vault.search_aria"), tr("common.search"), func() { a.vaultCancelDelete() }, nil).Style(s.Grow(1))
 		ant.Button(tr("vault.add"), ant.Primary(), ant.OnClick(func() { a.vaultOpenForm("") }))
 		ant.Button(tr("vault.import"), ant.ButtonText(), ant.OnClick(a.vaultToggleImport))
 		ant.Button(tr("vault.export"), ant.ButtonText(), ant.OnClick(a.vaultExport))
@@ -171,13 +166,13 @@ func (a *App) vaultListBody(tr func(string, ...any) string) {
 		kw := strings.TrimSpace(a.vaultSearch.Peek())
 		visible := vaultx.Search(a.vaultEntries, kw)
 		if all == 0 {
-			ant.Paragraph(tr("vault.empty"), ant.TextSecondary())
-			ant.Paragraph(tr("vault.empty_import_hint"), ant.TextSecondary())
+			hintParagraph(tr("vault.empty"), ant.TextSecondary())
+			hintParagraph(tr("vault.empty_import_hint"), ant.TextSecondary())
 		} else {
 			if kw == "" {
-				ant.Paragraph(tr("vault.count", all), ant.TextSecondary())
+				hintParagraph(tr("vault.count", all), ant.TextSecondary())
 			} else {
-				ant.Paragraph(tr("vault.count_match", len(visible), all), ant.TextSecondary())
+				hintParagraph(tr("vault.count_match", len(visible), all), ant.TextSecondary())
 			}
 		}
 		if a.vaultFormOpen.Peek() {
@@ -193,7 +188,7 @@ func (a *App) vaultListBody(tr func(string, ...any) string) {
 		}
 		if len(visible) == 0 {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ant.Paragraph(tr("vault.no_match", kw), ant.TextSecondary())
+				hintParagraph(tr("vault.no_match", kw), ant.TextSecondary())
 				ant.Button(tr("vault.clear_search"), ant.ButtonText(), ant.OnClick(a.vaultClearSearch))
 			})
 			return
@@ -214,28 +209,37 @@ func (a *App) vaultImportBody(tr func(string, ...any) string, t *mgo.Theme) {
 		// 「导入」按钮的可用态由它自己的 Dynamic 跟踪主口令。
 		src := a.vaultImportSrc.Get()
 		a.vaultUiRev.Get()
-		ant.Card(tr("vault.import_card"), func() {
+		restore := !a.vaultUnlocked
+		if restore {
+			// 无本地密码箱时只允许恢复 TOL 加密备份；CSV 导入会要求已有主口令。
+			src = vaultImportSrcTOL
+		}
+		title := tr("vault.import_card")
+		if restore {
+			title = tr("vault.restore_card")
+		}
+		ant.Card(title, func() {
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					ant.Paragraph(tr("vault.import_source"), ant.TextStrong())
-					ant.ToggleGroup(a.vaultImportSrc, []string{
-						tr("vault.import_src.tol"), tr("vault.import_src.chrome"), tr("vault.import_src.firefox"),
-						tr("vault.import_src.bitwarden"), tr("vault.import_src.keepass"), tr("vault.import_src.other"),
-					}, ant.AriaLabel(tr("vault.import_source")), ant.OnChange(a.vaultSetImportSource))
-				})
+				if !restore {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						ant.Paragraph(tr("vault.import_source"), ant.TextStrong())
+						ant.ToggleGroup(a.vaultImportSrc, []string{
+							tr("vault.import_src.tol"), tr("vault.import_src.chrome"), tr("vault.import_src.firefox"),
+							tr("vault.import_src.bitwarden"), tr("vault.import_src.keepass"), tr("vault.import_src.other"),
+						}, ant.AriaLabel(tr("vault.import_source")), ant.OnChange(a.vaultSetImportSource))
+					})
+				}
 				if src == vaultImportSrcTOL {
-					ant.PasswordInput(a.vaultImportPass,
-						ant.Placeholder(tr("vault.import_pass_ph")),
-						ant.AriaLabel(tr("vault.import_pass"))).Style(s.Width(s.Fill))
-					ant.Paragraph(tr("vault.import_pass_hint"), ant.TextSecondary())
+					mutedPasswordInput(a.vaultImportPass, tr("vault.import_pass_ph"), tr("vault.import_pass"), tr("vault.reveal"), tr("vault.hide"), nil).Style(s.Width(s.Fill))
+					hintParagraph(tr("vault.import_pass_hint"), ant.TextSecondary())
 				}
 				if a.vaultImportErrRaw != nil {
-					ant.Alert(a.errText(a.vaultImportErrRaw), ant.AlertType(ant.StatusError))
+					liveAlert(a.errText(a.vaultImportErrRaw), ant.AlertType(ant.StatusError))
 				}
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					ant.Button(tr("vault.import_pick"), ant.OnClick(a.vaultPickImportFile))
 					if a.vaultImportName != "" {
-						ant.Paragraph(tr("vault.import_picked", a.vaultImportName), ant.TextSecondary())
+						hintParagraph(tr("vault.import_picked", a.vaultImportName), ant.TextSecondary())
 					}
 					mgo.Dynamic(func() {
 						pass := a.vaultImportPass.Get()
@@ -248,7 +252,11 @@ func (a *App) vaultImportBody(tr func(string, ...any) string, t *mgo.Theme) {
 					})
 					ant.Button(tr("vault.cancel"), ant.ButtonText(), ant.OnClick(a.vaultCloseImport))
 				})
-				ant.Paragraph(tr("vault.import_hint"), ant.TextSecondary())
+				if restore {
+					hintParagraph(tr("vault.restore_hint"), ant.TextSecondary())
+				} else {
+					hintParagraph(tr("vault.import_hint"), ant.TextSecondary())
+				}
 			})
 		})
 	})
@@ -274,7 +282,7 @@ func (a *App) vaultEntryRow(e vaultx.Entry) {
 					ant.Paragraph(e.Title, ant.TextStrong())
 					if e.Username != "" {
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-							ant.Paragraph(e.Username, ant.TextSecondary())
+							hintParagraph(e.Username, ant.TextSecondary())
 							ant.Button(tr("vault.copy_user"), ant.ButtonText(), ant.ButtonIcon(ant.Copy), ant.AriaLabel(tr("vault.copy_user")), ant.OnClick(func() {
 								a.copyText(e.Username)
 							}))
@@ -297,14 +305,14 @@ func (a *App) vaultEntryRow(e vaultx.Entry) {
 					}
 					if e.URL != "" {
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-							ant.Paragraph(e.URL, ant.TextSecondary())
+							hintParagraph(e.URL, ant.TextSecondary())
 							ant.Button(tr("vault.copy_url"), ant.ButtonText(), ant.ButtonIcon(ant.Copy), ant.AriaLabel(tr("vault.copy_url")), ant.OnClick(func() {
 								a.copyText(e.URL)
 							}))
 						})
 					}
 					if e.Note != "" {
-						ant.Paragraph(e.Note, ant.TextSecondary())
+						hintParagraph(e.Note, ant.TextSecondary())
 					}
 				})
 				mgo.Row().Style(s.Gap(t.Space(1)), s.NoShrink(true)).Children(func() {
@@ -342,24 +350,24 @@ func (a *App) vaultFormBody(tr func(string, ...any) string) {
 	ant.Card(title, func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 			if e := a.vaultFormErr.Peek(); e != "" {
-				ant.Alert(e, ant.AlertType(ant.StatusError))
+				liveAlert(e, ant.AlertType(ant.StatusError))
 			}
 			textField := func(label, ph, aria string, sig *mgo.Signal[string]) {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(label, ant.TextStrong())
-					ant.TextInput(sig, ant.Placeholder(ph), ant.AriaLabel(aria)).Style(s.Width(s.Fill))
+					mutedTextInput(sig, ph, aria, false, nil).Style(s.Width(s.Fill))
 				})
 			}
 			textField(tr("vault.f_title"), tr("vault.f_title_ph"), tr("vault.f_title"), a.vaultFTitle)
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(func() {
 				mgo.Column().Style(a.fieldStyle(), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("vault.f_user"), ant.TextStrong())
-					ant.TextInput(a.vaultFUser, ant.Placeholder(tr("vault.f_user_ph")), ant.AriaLabel(tr("vault.f_user"))).Style(s.Width(s.Fill))
+					mutedTextInput(a.vaultFUser, tr("vault.f_user_ph"), tr("vault.f_user"), false, nil).Style(s.Width(s.Fill))
 				})
 				mgo.Column().Style(a.fieldStyle(), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("vault.f_pass"), ant.TextStrong())
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						ant.PasswordInput(a.vaultFPass, ant.Placeholder(tr("vault.f_pass_ph")), ant.AriaLabel(tr("vault.f_pass"))).Style(s.Grow(1))
+						mutedPasswordInput(a.vaultFPass, tr("vault.f_pass_ph"), tr("vault.f_pass"), tr("vault.reveal"), tr("vault.hide"), nil).Style(s.Grow(1))
 						ant.Button(tr("vault.gen_pass2"), ant.ButtonText(), ant.ButtonIcon(ant.Reload), ant.AriaLabel(tr("vault.gen_pass2")), ant.OnClick(func() {
 							if pw, err := hashx.Password(hashx.PasswordOptions{
 								Length: 20, Upper: true, Lower: true, Digits: true, Symbols: true,
@@ -379,7 +387,7 @@ func (a *App) vaultFormBody(tr func(string, ...any) string) {
 							ant.Tag(tr("hash.strength", tr(scoreKey)))
 						})
 					})
-					ant.Paragraph(tr("vault.f_pass_hint"), ant.TextSecondary())
+					hintParagraph(tr("vault.f_pass_hint"), ant.TextSecondary())
 				})
 			})
 			textField(tr("vault.f_url"), tr("vault.f_url_ph"), tr("vault.f_url"), a.vaultFURL)

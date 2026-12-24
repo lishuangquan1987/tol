@@ -51,4 +51,27 @@ func TestMobileViewportKeepsMainInputsInside(t *testing.T) {
 			}
 		}
 	}
+
+	// 英文 390 宽 JWT 工具条的标签更长：补上可见标签 / 按钮都要完整落在视口内的检查。
+	// （第二轮复核：新增的「Verify alg」曾把 Load sample 挤出右缘。）
+	b := NewApp("ux-test")
+	b.lang.Set(i18n.En)
+	b.dark.Set(false)
+	b.suppressHis = true
+	ttEn := mgo.NewTester(b.View, 390, 844)
+	defer ttEn.Close()
+	trEn := func(key string, args ...any) string { return i18n.T(i18n.En, key, args...) }
+	b.navigate("jwt")
+	ttEn.Frame()
+	for _, key := range []string{"jwt.verify_alg", "jwt.decode", "jwt.verify", "common.fill_sample", "common.clear"} {
+		label := trEn(key)
+		r, ok := ttEn.Find(label)
+		if !ok {
+			t.Errorf("en jwt: toolbar item %q not found", label)
+			continue
+		}
+		if r.X < 0 || r.X+r.W > width+0.5 {
+			t.Errorf("en jwt: toolbar item %q overflows the viewport: x=%.0f w=%.0f", label, r.X, r.W)
+		}
+	}
 }

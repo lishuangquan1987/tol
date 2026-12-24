@@ -57,7 +57,7 @@ func (a *App) convertPage() {
 			})
 			mgo.Dynamic(func() {
 				if a.convAutoPaused.Get() {
-					ant.Alert(tr("convert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("convert.live_paused_desc", convertAutoMaxBytes/1024)))
+					liveAlert(tr("convert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("convert.live_paused_desc", convertAutoMaxBytes/1024)))
 				}
 			})
 			a.errorAlert(a.convErr)

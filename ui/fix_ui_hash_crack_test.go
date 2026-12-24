@@ -45,7 +45,8 @@ func waitCrackCallback(t *testing.T, callbacks <-chan func()) func() {
 
 // TestCrackInputChangeAndClearInvalidateInFlight 覆盖 MD5 反查的异步竞态：
 //   - 修改输入后，旧查询的迟到命中不能覆盖新输入；
-//   - 清空反查输入立即结束 running 并作废在途查询，旧结果不能“复活”。
+//   - 清空反查输入立即作废在途查询；回调到家前保持 running/aborting（界面不假装
+//     可操作），旧结果不能“复活”。
 func TestCrackInputChangeAndClearInvalidateInFlight(t *testing.T) {
 	oldHook := postUIHook
 	oldLocal := crackLocalAPI
@@ -73,11 +74,12 @@ func TestCrackInputChangeAndClearInvalidateInFlight(t *testing.T) {
 		t.Fatal("runCrack should mark crackRunning=true")
 	}
 
-	// 用户改成另一个哈希（通过控件 OnChange 入口）：立即清掉运行态，旧命中必须被丢弃。
+	// 用户改成另一个哈希（通过控件 OnChange 入口）：旧命中必须被丢弃；旧回调未到前
+	// 保持 running/aborting，不让按钮变成看起来可点却被 busy 吞掉。
 	a.crackIn.Set(testMD5Hello)
 	a.onCrackInputChanged()
-	if a.crackRunning.Peek() || a.crackOut.Peek() != "" || a.crackErr.Peek() != "" {
-		t.Fatalf("input change did not reset crack state: running=%v out=%q err=%q", a.crackRunning.Peek(), a.crackOut.Peek(), a.crackErr.Peek())
+	if !a.crackRunning.Peek() || !a.crackAbortingSignal().Peek() || a.crackOut.Peek() != "" || a.crackErr.Peek() != "" {
+		t.Fatalf("input change should keep running/aborting until callback: running=%v aborting=%v out=%q err=%q", a.crackRunning.Peek(), a.crackAbortingSignal().Peek(), a.crackOut.Peek(), a.crackErr.Peek())
 	}
 	close(release)
 	cb := waitCrackCallback(t, queue)
@@ -89,7 +91,7 @@ func TestCrackInputChangeAndClearInvalidateInFlight(t *testing.T) {
 		t.Fatalf("input changed by stale callback: %q", a.crackIn.Peek())
 	}
 
-	// 清空：running 立即复位，在途查询的迟到结果不能写回。
+	// 清空：在途查询的迟到结果不能写回；回调前保持 running/aborting，随后统一清掉。
 	started2 := make(chan struct{}, 1)
 	release2 := make(chan struct{})
 	crackLocalAPI = func(ctx context.Context, raw string, modes []hashx.CrackMode) (string, hashx.CrackStatus, error) {
@@ -104,8 +106,8 @@ func TestCrackInputChangeAndClearInvalidateInFlight(t *testing.T) {
 		t.Fatal("second runCrack should mark running")
 	}
 	a.clearCrack()
-	if a.crackIn.Peek() != "" || a.crackRunning.Peek() || a.crackOut.Peek() != "" || a.crackErr.Peek() != "" {
-		t.Fatalf("clearCrack leaked state: in=%q running=%v out=%q err=%q", a.crackIn.Peek(), a.crackRunning.Peek(), a.crackOut.Peek(), a.crackErr.Peek())
+	if a.crackIn.Peek() != "" || !a.crackRunning.Peek() || !a.crackAbortingSignal().Peek() || a.crackOut.Peek() != "" || a.crackErr.Peek() != "" {
+		t.Fatalf("clearCrack state during callback wait: in=%q running=%v aborting=%v out=%q err=%q", a.crackIn.Peek(), a.crackRunning.Peek(), a.crackAbortingSignal().Peek(), a.crackOut.Peek(), a.crackErr.Peek())
 	}
 	close(release2)
 	cb = waitCrackCallback(t, queue)
@@ -245,8 +247,8 @@ func TestCrackAsyncResultsRenderInCurrentLanguage(t *testing.T) {
 		a.runCrackOnline()
 		waitCrackStart(t, started)
 		a.clearCrack()
-		if a.crackRunning.Peek() {
-			t.Fatal("clearCrack should end online running state")
+		if !a.crackRunning.Peek() || !a.crackAbortingSignal().Peek() {
+			t.Fatal("clearCrack during online lookup should keep running/aborting until callback")
 		}
 		close(release)
 		cb := waitCrackCallback(t, queue)
@@ -387,11 +389,12 @@ func TestCrackSingleFlightBusyBlocksOverlappingRuns(t *testing.T) {
 		t.Fatalf("first run setup: calls=%d busy=%v", localCalls, a.crackBusy)
 	}
 
-	// 输入变化：running 立即复位、context 被取消，但旧回调还没回到主线程 -> busy 仍为 true。
+	// 输入变化：context 被取消，在旧回调回到主线程前保持 running + aborting，避免
+	// 界面变得可点但被 busy 静默吞掉；回调到家后统一清理。
 	a.crackIn.Set(testMD5Hello)
 	a.onCrackInputChanged()
-	if a.crackRunning.Peek() {
-		t.Fatal("input change should reset visible crackRunning immediately")
+	if !a.crackRunning.Peek() || !a.crackAbortingSignal().Peek() {
+		t.Fatalf("input change during in-flight lookup should keep running/aborting: running=%v aborting=%v", a.crackRunning.Peek(), a.crackAbortingSignal().Peek())
 	}
 	cb := waitCrackCallback(t, queue) // 旧任务因 ctx 取消完成并排队 postUI 回调
 	if !a.crackBusy {

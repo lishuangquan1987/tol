@@ -54,7 +54,7 @@ func (a *App) composePage() {
 			})
 			mgo.Dynamic(func() {
 				if a.compAutoPaused.Get() {
-					ant.Alert(tr("compose.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("compose.live_paused_desc", composeAutoMaxBytes/1024)))
+					liveAlert(tr("compose.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("compose.live_paused_desc", composeAutoMaxBytes/1024)))
 				}
 			})
 			a.errorAlert(a.compErr)

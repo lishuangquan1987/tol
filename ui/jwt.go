@@ -46,6 +46,7 @@ func (a *App) jwtPage() {
 		var resultsAndStatus, signBody func()
 		a.workbench(t, func() {
 			a.fillToolbar(func() {
+				hintParagraph(tr("jwt.verify_alg"), ant.TextSecondary())
 				mgo.Dynamic(func() {
 					items := make([]ant.SelectItem[int], 0, len(jwtx.Algs))
 					for i, alg := range jwtx.Algs {
@@ -53,16 +54,27 @@ func (a *App) jwtPage() {
 					}
 					ant.SelectOf[int](a.jwtVerifyAlg, items, ant.Size(ant.Small), ant.AriaLabel(tr("jwt.verify_alg_aria")), ant.OnChange(a.scheduleJWT))
 				})
+			}, func() {
+				// 解码 / 验签与示例 / 清空同属右侧动作组：手机端右侧独占一行时不会
+				// 再与左侧「验签算法」标签挤在同一个 Wrap 行造成英文 Load sample 裁切。
 				mgo.Dynamic(func() {
+					signTab := a.tabState("jwt").Get() == 1
 					if a.jwtMode.Get() == "verify" {
 						ant.Button(tr("jwt.decode"), ant.Size(ant.Small), ant.OnClick(func() { a.runJWT("decode") }))
-						ant.Button(tr("jwt.verify"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runJWT("verify") }))
+						opts := []ant.ControlOption{ant.Size(ant.Small), ant.OnClick(func() { a.runJWT("verify") })}
+						if !signTab {
+							opts = append(opts, ant.Primary())
+						}
+						ant.Button(tr("jwt.verify"), opts...)
 					} else {
-						ant.Button(tr("jwt.decode"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runJWT("decode") }))
+						opts := []ant.ControlOption{ant.Size(ant.Small), ant.OnClick(func() { a.runJWT("decode") })}
+						if !signTab {
+							opts = append(opts, ant.Primary())
+						}
+						ant.Button(tr("jwt.decode"), opts...)
 						ant.Button(tr("jwt.verify"), ant.Size(ant.Small), ant.OnClick(func() { a.runJWT("verify") }))
 					}
 				})
-			}, func() {
 				a.smallText(tr("common.fill_sample"), func() {
 					a.jwtIn.Set(tr("jwt.sample"))
 					a.runJWT("decode")
@@ -71,23 +83,14 @@ func (a *App) jwtPage() {
 			})
 			mgo.Dynamic(func() {
 				if a.jwtAutoPaused.Get() {
-					ant.Alert(tr("jwt.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("jwt.live_paused_desc", jwtAutoMaxBytes/1024)))
+					liveAlert(tr("jwt.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("jwt.live_paused_desc", jwtAutoMaxBytes/1024)))
 				}
 			})
 			a.errorAlert(a.jwtErr)
 
 			resultsAndStatus = func() {
-				mgo.Dynamic(func() {
-					switch a.jwtStatus.Get() {
-					case "expired":
-						ant.Alert(tr("jwt.status_expired"), ant.AlertType(ant.StatusError))
-					case "valid":
-						ant.Paragraph(tr("jwt.status_valid"), ant.TextStrong())
-					case "unknown":
-						ant.Paragraph(tr("jwt.status_unknown"), ant.TextSecondary())
-					}
-				})
-				// 签名状态紧跟有效期并放在解码卡片之前：验签通过 / 失败 / 未校验必须一眼可见。
+				// 签名状态先于时间声明：未验签或验签失败时，不能让「有效（未过期）」成为
+				// 右栏第一句结论。过期 / 未过期只陈述 exp 事实，不再暗示令牌可信。
 				mgo.Dynamic(func() {
 					state := a.jwtSigState.Get()
 					alg := ""
@@ -96,18 +99,29 @@ func (a *App) jwtPage() {
 					}
 					switch state {
 					case "valid":
-						ant.Alert(tr("jwt.sig_valid", alg), ant.AlertType(ant.StatusSuccess))
+						liveAlert(tr("jwt.sig_valid", alg), ant.AlertType(ant.StatusSuccess))
 					case "invalid":
-						ant.Alert(tr("jwt.sig_invalid", alg), ant.AlertType(ant.StatusError))
+						liveAlert(tr("jwt.sig_invalid", alg), ant.AlertType(ant.StatusError))
 					case "unverified":
-						ant.Paragraph(tr("jwt.sig_unverified"), ant.TextSecondary())
+						hintParagraph(tr("jwt.sig_unverified"), ant.TextSecondary())
+					}
+				})
+				mgo.Dynamic(func() {
+					switch a.jwtStatus.Get() {
+					case "expired":
+						liveAlert(tr("jwt.status_expired"), ant.AlertType(ant.StatusError))
+					case "valid":
+						ant.Paragraph(tr("jwt.status_valid"), ant.TextStrong())
+					case "unknown":
+						hintParagraph(tr("jwt.status_unknown"), ant.TextSecondary())
 					}
 				})
 				a.jwtResultCard(t, tr, lang)
 			}
 
 			signBody = func() {
-				a.section(tr("jwt.sign_title"), func() {
+				// tab 已经写着「签发 JWT」，正文不再重复同名节标题。
+				a.section("", func() {
 					ant.Paragraph(tr("jwt.sign_desc"))
 					textArea(a.jwtClaims, 4, tr("jwt.claims_placeholder"), tr("jwt.claims_aria"), nil)
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -120,7 +134,7 @@ func (a *App) jwtPage() {
 						})
 						ant.Button(tr("jwt.sign"), ant.Primary(), ant.OnClick(a.runJWTSign))
 						ant.Button(tr("jwt.keygen"), ant.OnClick(a.runJWTKeygen))
-						ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
+						ant.Button(tr("jwt.fill_payload_sample"), ant.ButtonText(), ant.OnClick(func() { a.jwtClaims.Set(tr("jwt.claims_sample")) }))
 					})
 					textArea(a.jwtPriv, 6, tr("jwt.priv_placeholder"), tr("jwt.priv_aria"), nil)
 					a.errorAlert(a.jwtSignErr)
@@ -131,7 +145,7 @@ func (a *App) jwtPage() {
 
 				// 表单化编辑 Payload
 				a.section(tr("jwt.form_title"), func() {
-					ant.Paragraph(tr("jwt.form_desc"), ant.TextSecondary())
+					hintParagraph(tr("jwt.form_desc"), ant.TextSecondary())
 					row := func(fn func()) {
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(fn)
 					}
@@ -139,7 +153,7 @@ func (a *App) jwtPage() {
 						fieldLabel := label
 						mgo.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(t.Space(1))).Children(func() {
 							ant.Paragraph(fieldLabel, ant.TextStrong())
-							ant.TextInput(sig, ant.AriaLabel(fieldLabel))
+							mutedTextInput(sig, "", fieldLabel, false, nil)
 						})
 					}
 					row(func() {
@@ -175,6 +189,13 @@ func (a *App) jwtPage() {
 							a.emptyHint(tr("jwt.empty_hint"))
 							return
 						}
+						if a.jwtAutoPaused.Get() {
+							// 暂停时不要叠一个只有边框的空结果面板。
+							a.resultPanel(func() {
+								hintParagraph(tr("workbench.paused_hint"), ant.TextSecondary())
+							})
+							return
+						}
 						a.resultPanel(func() {
 							mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(resultsAndStatus)
 						})
@@ -200,7 +221,8 @@ func (a *App) jwtResultCard(t *mgo.Theme, tr func(string, ...any) string, lang i
 		if tok == nil {
 			return
 		}
-		a.section(tr("jwt.result_title"), func() {
+		// tab「解析结果」已经承担标题，卡片里不再重复同名 section。
+		a.section("", func() {
 			section := func(labelKey, body, copyKey string) {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					ant.Paragraph(tr(labelKey), ant.TextStrong())
@@ -229,7 +251,10 @@ func (a *App) jwtResultCard(t *mgo.Theme, tr func(string, ...any) string, lang i
 			}
 
 			if outAll != "" {
-				ant.Button(tr("jwt.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(outAll) }))
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+					mgo.Box().Style(s.Grow(1))
+					ant.Button(tr("jwt.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(outAll) }))
+				})
 			}
 		})
 	})

@@ -90,6 +90,10 @@ func (a *App) vaultLock() {
 
 // vaultOpenForm 打开新增（id 为空）或编辑（按 ID 载入）表单。
 func (a *App) vaultOpenForm(id string) {
+	// 新增 / 编辑表单与导入卡片互斥，避免两个主按钮同时竞争列表上方位置。
+	if a.vaultImportOpen.Peek() {
+		a.vaultCloseImport()
+	}
 	a.vaultEditID = id
 	a.vaultFormErr.Set("")
 	a.vaultFormErrR = nil
@@ -112,6 +116,17 @@ func (a *App) vaultOpenForm(id string) {
 		}
 	}
 	a.vaultFormOpen.Set(true)
+}
+
+// vaultStartRestore 在尚未创建本地密码箱时打开「从 TOL 备份恢复」卡片。
+func (a *App) vaultStartRestore() {
+	a.vaultImportSrc.Set(vaultImportSrcTOL)
+	a.vaultImportOpen.Set(true)
+	a.vaultResetImport()
+	a.vaultErrRaw = nil
+	a.vaultErr.Set("")
+	a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
+	a.vaultRev.Set(a.vaultRev.Peek() + 1)
 }
 
 // vaultCloseForm 关闭表单并清空输入。
@@ -307,10 +322,24 @@ func (a *App) vaultDoImport() {
 		a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
 		return
 	}
-	if err := platform.VaultSave(a.vaultPass, merged); err != nil {
+	targetPass := a.vaultPass
+	if !a.vaultUnlocked {
+		// 恢复到没有本地密码箱的机器：备份解码成功即以同一主口令重新写入当前文件
+		// 并直接解锁，不必先创建一个空密码箱。
+		targetPass = a.vaultImportPass.Peek()
+	}
+	if err := platform.VaultSave(targetPass, merged); err != nil {
 		a.vaultImportErrRaw = err
 		a.vaultUiRev.Set(a.vaultUiRev.Peek() + 1)
 		return
+	}
+	if !a.vaultUnlocked {
+		a.vaultUnlocked = true
+		a.vaultPass = targetPass
+		a.vaultNewPass.Set("")
+		a.vaultNewPass2.Set("")
+		a.vaultErrRaw = nil
+		a.vaultErr.Set("")
 	}
 	a.vaultEntries = merged
 	a.vaultDeleteID = ""

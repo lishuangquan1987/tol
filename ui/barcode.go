@@ -92,15 +92,12 @@ func (a *App) barcodePage() {
 
 		a.section(tr("barcode.card"), func() {
 			ant.Paragraph(tr("barcode.input_label"), ant.TextStrong())
-			ant.TextInput(a.barcodeIn,
-				ant.Placeholder(tr("barcode.placeholder")),
-				ant.AriaLabel(tr("barcode.aria")),
-				ant.OnChange(a.scheduleBarcode)).Style(s.Width(s.Fill))
+			mutedTextInput(a.barcodeIn, tr("barcode.placeholder"), tr("barcode.aria"), false, a.scheduleBarcode).Style(s.Width(s.Fill))
 			mgo.Dynamic(func() {
 				if barcodex.Symbology(a.barcodeSym.Get()) == barcodex.EAN13 {
-					ant.Paragraph(tr("barcode.hint_ean13"), ant.TextSecondary())
+					hintParagraph(tr("barcode.hint_ean13"), ant.TextSecondary())
 				} else {
-					ant.Paragraph(tr("barcode.hint_code128"), ant.TextSecondary())
+					hintParagraph(tr("barcode.hint_code128"), ant.TextSecondary())
 				}
 			})
 
@@ -164,13 +161,13 @@ func (a *App) barcodePage() {
 			})
 			mgo.Dynamic(func() {
 				if a.barcodeAutoPaused.Get() {
-					ant.Alert(tr("barcode.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("barcode.live_paused_desc", barcodeAutoMaxBytes/1024)))
+					liveAlert(tr("barcode.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("barcode.live_paused_desc", barcodeAutoMaxBytes/1024)))
 				}
 			})
 			a.errorAlert(a.barcodeErr)
 			mgo.Dynamic(func() {
 				if saved := a.barcodeMsg.Get(); saved != "" {
-					ant.Alert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", saved)))
+					liveAlert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", saved)))
 				}
 			})
 		})
@@ -183,11 +180,11 @@ func (a *App) barcodePage() {
 				if len(a.barcodePNG) == 0 {
 					switch {
 					case a.barcodeAutoPaused.Get():
-						ant.Paragraph(tr("barcode.live_paused_title"), ant.TextSecondary())
+						hintParagraph(tr("barcode.live_paused_title"), ant.TextSecondary())
 					case errText != "":
-						ant.Paragraph(tr("barcode.preview_error"), ant.TextSecondary())
+						hintParagraph(tr("barcode.preview_error"), ant.TextSecondary())
 					default:
-						ant.Paragraph(tr("barcode.empty"), ant.TextSecondary())
+						hintParagraph(tr("barcode.empty"), ant.TextSecondary())
 					}
 					return
 				}
@@ -211,7 +208,7 @@ func (a *App) barcodeResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		}
 		a.section(tr("barcode.svg_title"), func() {
 			if meta != "" {
-				ant.Paragraph(meta, ant.TextSecondary())
+				hintParagraph(meta, ant.TextSecondary())
 			}
 			a.codeBlock(a.clip(svg))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {

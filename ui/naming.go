@@ -57,7 +57,7 @@ func (a *App) namingPage() {
 
 		mgo.Dynamic(func() {
 			if a.nameAutoPaused.Get() {
-				ant.Alert(tr("naming.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("naming.live_paused_desc", namingAutoMaxBytes/1024)))
+				liveAlert(tr("naming.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("naming.live_paused_desc", namingAutoMaxBytes/1024)))
 			}
 		})
 

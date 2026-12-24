@@ -42,30 +42,50 @@ func (a *App) timePage() {
 		textArea(a.timeIn, 6, tr("time.placeholder"), tr("time.aria"), a.scheduleTime)
 
 		// 操作行：「左侧转换 + 填入当前时间戳，右侧示例 / 清空」，与结果小节共用同一条网格线。
-		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Button(tr("time.convert"), ant.Primary(), ant.OnClick(a.runTimeAll))
-			ant.Button(tr("time.now_btn"), ant.OnClick(func() {
-				a.timeIn.Set(strconv.FormatInt(time.Now().Unix(), 10))
-				a.runTimeAll()
-			}))
-			mgo.Box().Style(s.Grow(1))
-			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
-				a.timeIn.Set(sampleTime)
-				a.runTimeAll()
-			}))
-			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearTime))
-		})
+		actions := func() {
+			convert := func() { ant.Button(tr("time.convert"), ant.Primary(), ant.OnClick(a.runTimeAll)) }
+			now := func() {
+				ant.Button(tr("time.now_btn"), ant.OnClick(func() {
+					a.timeIn.Set(strconv.FormatInt(time.Now().Unix(), 10))
+					a.runTimeAll()
+				}))
+			}
+			secondaries := func() {
+				ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
+					a.timeIn.Set(sampleTime)
+					a.runTimeAll()
+				}))
+				ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearTime))
+			}
+			if a.isMobile() {
+				// 手机：主操作一行、次要动作一行并靠右，避免 Clear 单独落到第二行行首。
+				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						convert()
+						now()
+					})
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Justify(s.End), s.Align(s.Center)).Children(secondaries)
+				})
+				return
+			}
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				convert()
+				now()
+				mgo.Box().Style(s.Grow(1))
+				secondaries()
+			})
+		}
+		actions()
 		mgo.Dynamic(func() {
 			if a.timeAutoPaused.Get() {
-				ant.Alert(tr("time.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("time.live_paused_desc", timeAutoMaxBytes/1024)))
+				liveAlert(tr("time.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("time.live_paused_desc", timeAutoMaxBytes/1024)))
 			}
 		})
 
 		a.resultCard(tr("time.result_title"), a.timeOut)
-		a.timeQuickCopyCard(t, tr, lang)
 
 		a.section(tr("time.zone_card"), func() {
-			ant.Paragraph(tr("time.zone_hint"), ant.TextSecondary())
+			hintParagraph(tr("time.zone_hint"), ant.TextSecondary())
 			zones := timex.Zones()
 			a.inlineFieldRow(t, func() {
 				items := make([]ant.SelectItem[int], 0, len(zones))
@@ -78,6 +98,7 @@ func (a *App) timePage() {
 			})
 			a.resultCard(tr("time.zone_result"), a.timeZoneOut)
 		})
+		a.timeQuickCopyCard(t, tr, lang)
 
 	})
 }
@@ -182,12 +203,12 @@ func (a *App) timeQuickCopyCard(theme *mgo.Theme, tr func(string, ...any) string
 			return
 		}
 		a.section(tr("time.quick_title"), func() {
-			ant.Paragraph(tr("time.quick_hint", raw, timex.UnitName(unit, lang)), ant.TextSecondary())
+			hintParagraph(tr("time.quick_hint", raw, timex.UnitName(unit, lang)), ant.TextSecondary())
 			for _, field := range timeQuickFields(tm) {
 				field := field
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(theme.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						ant.Paragraph(tr(field.LabelKey), ant.TextSecondary())
+						hintParagraph(tr(field.LabelKey), ant.TextSecondary())
 						ant.Paragraph(field.Value, ant.TextStrong())
 					})
 					a.copyFieldButton(

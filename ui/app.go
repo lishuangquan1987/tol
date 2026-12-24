@@ -104,8 +104,9 @@ type App struct {
 	appliedWakeAcc    string
 	shotKeyFail       string // 最近一次注册失败的原始错误，按语言本地化到 shotKeyErr
 	wakeKeyFail       string
-	recordingKeys     bool // 快捷键录制中，暂时注销全局快捷键
-	quitting          bool // 正在退出，允许关闭主窗口
+	recordingKeys     bool                // 快捷键录制中，暂时注销全局快捷键
+	recordingSlot     *mgo.Signal[string] // 正在录制的快捷键行："shot" / "wake"
+	quitting          bool                // 正在退出，允许关闭主窗口
 
 	homeIn              *mgo.Signal[string]
 	homeRev             *mgo.Signal[int]
@@ -283,21 +284,22 @@ type App struct {
 	pwErrRaw       error // 仅 UI 线程读写，语言切换后据此重译密码生成错误
 
 	// MD5 反查
-	crackIn      *mgo.Signal[string]
-	crackDict    *mgo.Signal[bool]
-	crackDigits  *mgo.Signal[bool]
-	crackLower   *mgo.Signal[bool]
-	crackAlnum   *mgo.Signal[bool]
-	crackOut     *mgo.Signal[string]
-	crackErr     *mgo.Signal[string]
-	crackErrRaw  error // 仅 UI 线程读写，语言切换后据此重译反查错误
-	crackRunning *mgo.Signal[bool]
-	crackGen     int                  // 反查代次：输入变化 / 清空 / 新查询使旧回调失效
-	crackStatus  string               // 结构化反查状态（命中 / 未命中 / 预算 / 在线 / 错误），按当前语言渲染
-	crackPlain   string               // 本地命中的明文（crackStatus == crackStateFound 时有效）
-	crackOnline  []platform.MD5Result // 在线渠道命中结果（结构化保存）
-	crackBusy    bool                 // 单飞守卫：旧 goroutine 未结束时不允许叠加新反查
-	crackCancel  context.CancelFunc   // 取消当前本地反查（输入变化 / 清空 / 新查询）
+	crackIn       *mgo.Signal[string]
+	crackDict     *mgo.Signal[bool]
+	crackDigits   *mgo.Signal[bool]
+	crackLower    *mgo.Signal[bool]
+	crackAlnum    *mgo.Signal[bool]
+	crackOut      *mgo.Signal[string]
+	crackErr      *mgo.Signal[string]
+	crackErrRaw   error // 仅 UI 线程读写，语言切换后据此重译反查错误
+	crackRunning  *mgo.Signal[bool]
+	crackAborting *mgo.Signal[bool]    // 已请求取消、等待在途回调结束（期间仍保持 busy 态）
+	crackGen      int                  // 反查代次：输入变化 / 清空 / 新查询使旧回调失效
+	crackStatus   string               // 结构化反查状态（命中 / 未命中 / 预算 / 在线 / 错误），按当前语言渲染
+	crackPlain    string               // 本地命中的明文（crackStatus == crackStateFound 时有效）
+	crackOnline   []platform.MD5Result // 在线渠道命中结果（结构化保存）
+	crackBusy     bool                 // 单飞守卫：旧 goroutine 未结束时不允许叠加新反查
+	crackCancel   context.CancelFunc   // 取消当前本地反查（输入变化 / 清空 / 新查询）
 
 	// md5decrypt.net 免费 API key（设置页录入，桌面偏好存储）
 	md5decryptKey *mgo.Signal[string]
@@ -531,16 +533,17 @@ type App struct {
 	certAutoPaused *mgo.Signal[bool]
 
 	// 文本处理
-	textIn         *mgo.Signal[string]
-	textOut        *mgo.Signal[string]
-	textFind       *mgo.Signal[string]
-	textRepl       *mgo.Signal[string]
-	textIgnoreCase *mgo.Signal[bool]
-	textOp         *mgo.Signal[string]
-	textMode       *mgo.Signal[int]    // 操作分段：0 去空行 / 1 去重 / 2 转大写 / 3 更多
-	textMore       *mgo.Signal[string] // 「更多」下拉当前操作
-	textOpAll      *mgo.Signal[string] // 手机端全量下拉当前操作
-	textAutoPaused *mgo.Signal[bool]
+	textIn          *mgo.Signal[string]
+	textOut         *mgo.Signal[string]
+	textFind        *mgo.Signal[string]
+	textRepl        *mgo.Signal[string]
+	textIgnoreCase  *mgo.Signal[bool]
+	textOp          *mgo.Signal[string]
+	textMode        *mgo.Signal[int]    // 操作分段：0 去空行 / 1 去重 / 2 转大写 / 3 更多
+	textMore        *mgo.Signal[string] // 「更多」下拉当前操作
+	textOpAll       *mgo.Signal[string] // 手机端全量下拉当前操作
+	textReplaceOpen *mgo.Signal[bool]   // 手机端「查找与替换」面板是否展开
+	textAutoPaused  *mgo.Signal[bool]
 
 	// 进制转换
 	baseIn         *mgo.Signal[string]
@@ -858,14 +861,15 @@ func NewApp(version string) *App {
 		pwScore:        mgo.NewSignal(""),
 		pwErr:          mgo.NewSignal(""),
 
-		crackIn:      mgo.NewSignal(""),
-		crackDict:    mgo.NewSignal(true),
-		crackDigits:  mgo.NewSignal(false),
-		crackLower:   mgo.NewSignal(false),
-		crackAlnum:   mgo.NewSignal(false),
-		crackOut:     mgo.NewSignal(""),
-		crackErr:     mgo.NewSignal(""),
-		crackRunning: mgo.NewSignal(false),
+		crackIn:       mgo.NewSignal(""),
+		crackDict:     mgo.NewSignal(true),
+		crackDigits:   mgo.NewSignal(false),
+		crackLower:    mgo.NewSignal(false),
+		crackAlnum:    mgo.NewSignal(false),
+		crackOut:      mgo.NewSignal(""),
+		crackErr:      mgo.NewSignal(""),
+		crackRunning:  mgo.NewSignal(false),
+		crackAborting: mgo.NewSignal(false),
 
 		md5decryptKey: mgo.NewSignal(md5KeyInit),
 
@@ -1002,16 +1006,17 @@ func NewApp(version string) *App {
 		colorContrasts:  mgo.NewSignal[*[]colorContrastRow](nil),
 		colorAutoPaused: mgo.NewSignal(false),
 
-		textIn:         mgo.NewSignal(""),
-		textOut:        mgo.NewSignal(""),
-		textFind:       mgo.NewSignal(""),
-		textRepl:       mgo.NewSignal(""),
-		textIgnoreCase: mgo.NewSignal(false),
-		textOp:         mgo.NewSignal(""),
-		textMode:       mgo.NewSignal(0),
-		textMore:       mgo.NewSignal(textMoreOps[0]),
-		textOpAll:      mgo.NewSignal(textPrimary[0]),
-		textAutoPaused: mgo.NewSignal(false),
+		textIn:          mgo.NewSignal(""),
+		textOut:         mgo.NewSignal(""),
+		textFind:        mgo.NewSignal(""),
+		textRepl:        mgo.NewSignal(""),
+		textIgnoreCase:  mgo.NewSignal(false),
+		textOp:          mgo.NewSignal(""),
+		textMode:        mgo.NewSignal(0),
+		textMore:        mgo.NewSignal(textMoreOps[0]),
+		textOpAll:       mgo.NewSignal(textPrimary[0]),
+		textReplaceOpen: mgo.NewSignal(false),
+		textAutoPaused:  mgo.NewSignal(false),
 
 		baseIn:         mgo.NewSignal(""),
 		baseFrom:       mgo.NewSignal(0),
@@ -1432,7 +1437,6 @@ func (a *App) commandItems() []command.Item {
 			items = append(items, command.Item{
 				ID: "action:primary", Title: tr("common.cmd_primary"), Detail: tr(e.NameKey),
 				Keywords: "run execute primary 执行 运行 主操作 zhixing",
-				Shortcut: mgo.KeyShortcut{Mods: mgo.Cmd, Key: mgo.KeyEnter},
 			})
 		}
 	}
@@ -1826,7 +1830,7 @@ func (a *App) errorAlert(errSig *mgo.Signal[string]) {
 	lang := a.lang.Peek()
 	mgo.Dynamic(func() {
 		if e := errSig.Get(); e != "" {
-			ant.Alert(i18n.T(lang, "common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(e))
+			ant.Alert(i18n.T(lang, "common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(e)).Role(mgo.RoleAlert)
 		}
 	})
 }

@@ -63,6 +63,10 @@ func TestRunGeneratesLoader(t *testing.T) {
 		"instantiateStreaming",
 		"DecompressionStream",
 		"caches.open",
+		"window.__tolBootEn",
+		"mygo:locale",
+		"Developer toolbox",
+		"应用加载失败",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("index.html 缺少 %q", want)

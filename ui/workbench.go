@@ -66,7 +66,7 @@ func (a *App) fillHeader(t *ui.Theme, title, desc string) {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		ant.Title(title, ant.H4)
 		if desc != "" && !a.isMobile() {
-			ant.Paragraph(desc, ant.TextSecondary())
+			hintParagraph(desc, ant.TextSecondary())
 		}
 	})
 }
@@ -278,8 +278,11 @@ func (a *App) workbench(t *ui.Theme, tools, leftHead, rightHead, left, right fun
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Gap(t.Space(3))).Children(func() {
 		tools()
-		// 栏头 Row：左右两列等宽，Align(End) 把左栏名压到与右栏标题 / 动作同一基线（贴着框顶）。
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
+		// 栏头 Row：左右两列等宽，顶部对齐。resultHeader 在窄桌面会占两行（标题行 +
+		// 动作行）；End 对齐会把左栏名压到动作行，造成「解析结果」在上、左栏名却与
+		// 复制按钮同行的错位，并在结果出现 / 消失时只移动左栏标题。Start 让两栏标题
+		// 始终共用同一条顶线。
+		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Start)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(leftHead)
 			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(rightHead)
 		})
@@ -294,10 +297,23 @@ func (a *App) workbench(t *ui.Theme, tools, leftHead, rightHead, left, right fun
 // fillToolbar 是铺满页的工具条：左侧是模式 / 选项（小一号控件， editors 才是主角），
 // 右侧是动作（示例 / 清空 / 运行），窄时自动换行。
 func (a *App) fillToolbar(left func(), right func()) {
+	if a.isMobile() {
+		// 窄屏左侧选项与右侧动作各自独占一行：右侧整组靠右、允许组内换行，
+		// 不再挤在左侧控件的剩余宽度里变成每按钮一行（英文 diff 曾膨胀到 4 行）。
+		ui.Column().Style(s.Width(s.Fill), s.Gap(tSpace(2))).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(left)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Justify(s.End), s.Align(s.Center)).Children(right)
+		})
+		return
+	}
 	ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		left()
-		ui.Box().Style(s.Grow(1))
-		right()
+		// 把右侧动作当成一个会整体换行的组：空间不够时 group 仍保持在同一行并靠右，
+		// 不再把「清空」之类的最后一个按钮单独甩到下一行行首。
+		ui.Row().Style(
+			s.Grow(1), s.Gap(tSpace(2)), s.Wrap(true),
+			s.Justify(s.End), s.Align(s.Center),
+		).Children(right)
 	})
 }
 
@@ -309,14 +325,22 @@ func (a *App) smallText(label string, fn func()) ui.Element {
 // resultHeader 是结果区的标题行：左侧「结果 · <操作>」（可带一行上下文说明），右侧是
 // 动作按钮；与下方的只读视图共用一条左网格线。
 func (a *App) resultHeader(title, note string, actions ...func()) {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-		ant.Paragraph(title, ant.TextStrong())
-		if note != "" {
-			ant.Paragraph(note, ant.TextSecondary())
-		}
-		ui.Box().Style(s.Grow(1))
-		for _, fn := range actions {
-			fn()
+	// 标题行与动作行始终分层：动作组不再靠 Grow 抢标题同行剩余宽度。960 DIP 的桌面
+	// 最小窗口半个结果栏只有约 340 DIP（比 390 手机的内容区还窄），放进同行会被挤到
+	// 标题前面 / 拆成孤立按钮。现在标题稳定在上，全部动作作为一组靠右在下。
+	ui.Column().Style(s.Width(s.Fill), s.Gap(tSpace(1))).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ant.Paragraph(title, ant.TextStrong())
+			if note != "" {
+				hintParagraph(note, ant.TextSecondary())
+			}
+		})
+		if len(actions) > 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(tSpace(2)), s.Wrap(true), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+				for _, fn := range actions {
+					fn()
+				}
+			})
 		}
 	})
 }

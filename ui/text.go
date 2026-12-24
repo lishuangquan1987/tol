@@ -27,13 +27,18 @@ var (
 	textPrimary = []string{"strip_blank", "dedupe", "upper"}
 	textMoreOps = []string{"dedupe_ci", "sort_asc", "sort_desc", "sort_len", "reverse_lines",
 		"trim", "trim_lines", "collapse_spaces", "strip_bom", "full_to_half", "half_to_full",
-		"lower", "title", "reverse_text", "crlf_to_lf", "lf_to_crlf"}
+		"lower", "title", "reverse_text", "crlf_to_lf", "lf_to_crlf", "replace"}
 	textAllOps = append(append([]string{}, textPrimary...), textMoreOps...)
 )
 
 // textOpLabelKey 返回操作的文案 key（所有操作的 key 都是 text.op_<op>；拆开拼接避免
 // i18n 的 key 扫描把前缀当成一个未定义的完整 key）。
-func textOpLabelKey(op string) string { return "text." + "op_" + op }
+func textOpLabelKey(op string) string {
+	if op == "replace" {
+		return "text.replace_title"
+	}
+	return "text." + "op_" + op
+}
 
 func textSelectItems(tr func(string, ...any) string, ops []string) []ant.SelectItem[string] {
 	items := make([]ant.SelectItem[string], 0, len(ops))
@@ -106,38 +111,53 @@ func (a *App) textPage() {
 			}
 			// 一行工具条：「分段（3 个常用操作 + 更多）… 示例 清空 运行」，控件小一号。
 			a.fillToolbar(modePicker, func() {
+				if a.isMobile() {
+					// 面板展开用显式信号：选择「查找与替换」后也可以再次点它收起，
+					// 不再被 textOp == replace 强制锁死展开。
+					a.smallText(tr("text.replace_title"), func() {
+						a.textReplaceExpanded().Set(!a.textReplaceExpanded().Peek())
+					})
+				}
 				a.smallText(tr("common.fill_sample"), a.fillTextSample)
 				a.smallText(tr("common.clear"), a.clearText)
 				ant.Button(tr("common.run"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.applyText(a.textCurrentOp()) }))
 			})
-			a.section(tr("text.replace_title"), func() {
-				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
-					field := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
-						mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
-							ant.Paragraph(tr(labelKey), ant.TextStrong())
-							ant.TextInput(sig,
-								ant.Placeholder(tr(phKey)),
-								ant.AriaLabel(tr(ariaKey)),
-								ant.OnChange(a.scheduleText))
-						})
-					}
-					field("text.find", "text.find_ph", "text.find_aria", a.textFind)
-					field("text.repl", "text.repl_ph", "text.repl_aria", a.textRepl)
-					mgo.Column().Style(s.Gap(t.Space(1))).Children(func() {
-						ant.Checkbox(a.textIgnoreCase, tr("text.ignore_case"), ant.OnChange(a.scheduleText))
-						mgo.Dynamic(func() {
-							if a.textOp.Get() == "replace" {
-								ant.Button(tr("text.replace_btn"), ant.Primary(), ant.OnClick(a.applyReplace))
-							} else {
-								ant.Button(tr("text.replace_btn"), ant.OnClick(a.applyReplace))
-							}
+			replaceSection := func() {
+				a.section(tr("text.replace_title"), func() {
+					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
+						field := func(labelKey, phKey, ariaKey string, sig *mgo.Signal[string]) {
+							mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
+								ant.Paragraph(tr(labelKey), ant.TextStrong())
+								mutedTextInput(sig, tr(phKey), tr(ariaKey), false, a.scheduleText)
+							})
+						}
+						field("text.find", "text.find_ph", "text.find_aria", a.textFind)
+						field("text.repl", "text.repl_ph", "text.repl_aria", a.textRepl)
+						mgo.Column().Style(s.Gap(t.Space(1))).Children(func() {
+							ant.Checkbox(a.textIgnoreCase, tr("text.ignore_case"), ant.OnChange(a.scheduleText))
+							mgo.Dynamic(func() {
+								if a.textOp.Get() == "replace" {
+									ant.Button(tr("text.replace_btn"), ant.Primary(), ant.OnClick(a.applyReplace))
+								} else {
+									ant.Button(tr("text.replace_btn"), ant.OnClick(a.applyReplace))
+								}
+							})
 						})
 					})
 				})
-			})
+			}
+			if a.isMobile() {
+				mgo.Dynamic(func() {
+					if a.textReplaceExpanded().Get() {
+						replaceSection()
+					}
+				})
+			} else {
+				replaceSection()
+			}
 			mgo.Dynamic(func() {
 				if a.textAutoPaused.Get() {
-					ant.Alert(tr("text.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("text.live_paused_desc", textAutoMaxBytes/1024)))
+					liveAlert(tr("text.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("text.live_paused_desc", textAutoMaxBytes/1024)))
 				}
 			})
 		}, func() {
@@ -212,7 +232,7 @@ func (a *App) textStatsTiles(tr func(string, ...any) string) {
 	mgo.Dynamic(func() {
 		v := a.textIn.Get()
 		if v == "" {
-			ant.Paragraph(tr("text.stats_empty"), ant.TextSecondary())
+			hintParagraph(tr("text.stats_empty"), ant.TextSecondary())
 			return
 		}
 		st := textx.StatsOf(v)
@@ -287,6 +307,10 @@ func (a *App) scheduleText() {
 }
 
 func (a *App) applyText(op string) {
+	if op == "replace" {
+		a.applyReplace()
+		return
+	}
 	a.textAutoGen++
 	a.textOp.Set(op)
 	a.syncTextMode(op)
@@ -307,6 +331,8 @@ func (a *App) applyTextNow(op string) {
 func (a *App) applyReplace() {
 	a.textAutoGen++
 	a.textOp.Set("replace")
+	a.syncTextMode("replace")
+	a.textReplaceExpanded().Set(true)
 	a.textAutoPaused.Set(false)
 	a.applyReplaceNow()
 }
@@ -332,11 +358,27 @@ func (a *App) clearText() {
 	a.textOp.Set("")
 	a.textMode.Set(0)
 	a.textOpAll.Set(textPrimary[0])
+	a.textReplaceExpanded().Set(false)
 	a.textAutoPaused.Set(false)
+}
+
+// textReplaceExpanded 暴露手机端「查找与替换」面板的展开状态。测试会手工构造
+// 仅带必要信号的 App，此时字段为零值；第一次访问按默认折叠补建。
+func (a *App) textReplaceExpanded() *mgo.Signal[bool] {
+	if a.textReplaceOpen == nil {
+		a.textReplaceOpen = mgo.NewSignal(false)
+	}
+	return a.textReplaceOpen
 }
 
 func (a *App) fillTextSample() {
 	a.textIn.Set(a.t("text.sample"))
+	// 全新进入页面时没有“上次操作”：先按当前选择器执行默认操作并出结果，
+	// 而不是只填入示例后仍停在空态。已有操作时仍沿用上次操作自动重算。
+	if a.textOp.Peek() == "" {
+		a.applyText(a.textCurrentOp())
+		return
+	}
 	a.scheduleText()
 }
 

@@ -86,6 +86,16 @@ func TestJSONScheduleAutoFormatsAndKeepsLastOperation(t *testing.T) {
 	if a.lastJSONOp != "jq" || a.jsonOut.Peek() != "\"a\"\n\"b\"" {
 		t.Fatalf("auto jq result: op=%q out=%q err=%q", a.lastJSONOp, a.jsonOut.Peek(), a.jsonErr.Peek())
 	}
+	if a.jsonCurrentOp() != "jq" || a.jsonMode.Peek() != jsonModeMore || a.jsonMore.Peek() != "jq" {
+		t.Fatalf("jq auto run must sync the mode selector: current=%q mode=%d more=%q", a.jsonCurrentOp(), a.jsonMode.Peek(), a.jsonMore.Peek())
+	}
+	seen := map[string]bool{}
+	for _, op := range jsonAllOps {
+		if seen[op] {
+			t.Fatalf("jsonAllOps contains duplicate %q", op)
+		}
+		seen[op] = true
+	}
 }
 
 func TestJSONAutoErrorContextAndRecovery(t *testing.T) {

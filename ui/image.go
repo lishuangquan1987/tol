@@ -82,35 +82,39 @@ func (a *App) imagePage() {
 				})
 				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.quality"), ant.TextStrong())
-					ant.TextInput(a.imgQuality, ant.AriaLabel(tr("image.quality")), ant.OnChange(a.scheduleImage))
+					mutedTextInput(a.imgQuality, "", tr("image.quality"), false, a.scheduleImage)
 				})
 				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.maxw"), ant.TextStrong())
-					ant.TextInput(a.imgMaxW, ant.AriaLabel(tr("image.maxw")), ant.OnChange(a.scheduleImage))
+					mutedTextInput(a.imgMaxW, "", tr("image.maxw"), false, a.scheduleImage)
 				})
 				mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(20)), s.Gap(t.Space(1))).Children(func() {
 					ant.Paragraph(tr("image.maxh"), ant.TextStrong())
-					ant.TextInput(a.imgMaxH, ant.AriaLabel(tr("image.maxh")), ant.OnChange(a.scheduleImage))
+					mutedTextInput(a.imgMaxH, "", tr("image.maxh"), false, a.scheduleImage)
 				})
 			})
-			ant.Paragraph(tr("image.quality_hint"), ant.TextSecondary())
+			hintParagraph(tr("image.quality_hint"), ant.TextSecondary())
 			mgo.Dynamic(func() {
 				if a.imgAutoPaused.Get() {
-					ant.Alert(tr("image.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("image.live_paused_desc")))
+					liveAlert(tr("image.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("image.live_paused_desc")))
 				}
 			})
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("image.process"), ant.Primary(), ant.OnClick(func() { a.runImage("process") }))
-				ant.Button(tr("image.favicon"), ant.OnClick(func() { a.runImage("favicon") }))
-				mgo.Dynamic(func() {
-					_ = a.imgRev.Get()
+			mgo.Dynamic(func() {
+				_ = a.imgRev.Get()
+				loaded := len(a.imgBytes) > 0
+				if !loaded {
+					hintParagraph(tr("image.empty_hint"), ant.TextSecondary())
+				}
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ant.Button(tr("image.process"), ant.Primary(), ant.Disabled(!loaded), ant.OnClick(func() { a.runImage("process") }))
+					ant.Button(tr("image.favicon"), ant.Disabled(!loaded), ant.OnClick(func() { a.runImage("favicon") }))
 					ant.Button(tr("image.save"), ant.Disabled(len(a.imgResult) == 0), ant.OnClick(a.saveImageResult))
 				})
 			})
 			a.errorAlert(a.imgErr)
 			mgo.Dynamic(func() {
 				if name := a.imgMsg.Get(); name != "" {
-					ant.Alert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", name)))
+					liveAlert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", name)))
 				}
 			})
 			mgo.Dynamic(func() {

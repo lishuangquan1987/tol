@@ -59,22 +59,19 @@ func (a *App) ghPageView() {
 		// Release 行折叠展开附件；展开过有缓存，点刷新才重取。桌面专属）
 		a.section(tr("gh.browse_title"), func() {
 			if !platform.IsDesktop() {
-				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
+				liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 				return
 			}
 			// SearchInput 自带主色搜索图标按钮并支持 Enter；不再重复放文字按钮。
-			ant.SearchInput(a.ghQuery,
-				ant.Placeholder(tr("gh.search_ph")),
-				ant.AriaLabel(tr("gh.search_aria")),
-				ant.OnSubmit(a.runGhSearch)).Style(s.Width(s.Fill))
+			mutedSearchInput(a.ghQuery, tr("gh.search_ph"), tr("gh.search_aria"), tr("common.search"), nil, a.runGhSearch).Style(s.Width(s.Fill))
 			// 状态与错误行
 			mgo.Dynamic(func() {
 				a.ghTreeRev.Get()
 				if msg := a.ghBrowseMsg.Get(); msg != "" {
-					ant.Paragraph(msg, ant.TextSecondary())
+					liveHintParagraph(msg, ant.TextSecondary())
 				}
 				if e := a.ghBrowseErr.Get(); e != "" {
-					ant.Alert(e, ant.AlertType(ant.StatusError))
+					liveAlert(e, ant.AlertType(ant.StatusError))
 				}
 			})
 			// 结果树
@@ -88,17 +85,17 @@ func (a *App) ghPageView() {
 					}
 					if a.ghQueryText == "" {
 						if a.ghBrowseErr.Get() == "" {
-							ant.Paragraph(tr("gh.search_empty_hint"), ant.TextSecondary())
+							hintParagraph(tr("gh.search_empty_hint"), ant.TextSecondary())
 						}
 						return
 					}
 					if a.ghBrowseErr.Get() == "" {
 						if a.ghPage > 1 {
 							// 恰好满页后翻到空页：保留上一页入口与分页条，不要误报整次搜索无结果。
-							ant.Paragraph(tr("gh.page_empty"), ant.TextSecondary())
+							hintParagraph(tr("gh.page_empty"), ant.TextSecondary())
 							a.ghPager(t, tr)
 						} else {
-							ant.Paragraph(tr("gh.search_no_result", a.ghQueryText), ant.TextSecondary())
+							hintParagraph(tr("gh.search_no_result", a.ghQueryText), ant.TextSecondary())
 						}
 					}
 					return
@@ -114,15 +111,12 @@ func (a *App) ghPageView() {
 		a.section(tr("gh.mirrors_result"), func() {
 			textArea(a.ghIn, 3, tr("gh.placeholder"), tr("gh.aria"), a.scheduleGh)
 			prefixField := func() {
-				ant.TextInput(a.ghPrefix,
-					ant.Placeholder(tr("gh.custom_ph")),
-					ant.AriaLabel(tr("gh.custom_aria")),
-					ant.OnChange(a.scheduleGh))
+				mutedTextInput(a.ghPrefix, tr("gh.custom_ph"), tr("gh.custom_aria"), false, a.scheduleGh)
 			}
 			if a.isMobile() {
 				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 					mgo.Column().Style(s.Width(s.Fill)).Children(func() {
-						ant.Paragraph(tr("gh.custom_prefix"), ant.TextSecondary())
+						hintParagraph(tr("gh.custom_prefix"), ant.TextSecondary())
 						prefixField()
 					})
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -137,22 +131,22 @@ func (a *App) ghPageView() {
 			} else {
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.End)).Children(func() {
 					mgo.Column().Style(a.fieldStyle(), s.Gap(t.Space(1))).Children(func() {
-						ant.Paragraph(tr("gh.custom_prefix"), ant.TextSecondary())
+						hintParagraph(tr("gh.custom_prefix"), ant.TextSecondary())
 						prefixField()
 					})
-					ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh))
+					ant.Button(tr("gh.run"), ant.Primary(), ant.OnClick(a.runGh)).Style(s.AlignSelf(s.End))
 					ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
 						a.ghIn.Set(tr("gh.sample"))
 						a.scheduleGh()
-					}))
-					ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearGh))
+					})).Style(s.AlignSelf(s.End))
+					ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearGh)).Style(s.AlignSelf(s.End))
 				})
 			}
-			ant.Paragraph(tr("gh.link_hint"), ant.TextSecondary())
+			hintParagraph(tr("gh.link_hint"), ant.TextSecondary())
 
 			mgo.Dynamic(func() {
 				if e := a.ghErr.Get(); e != "" {
-					ant.Alert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(e))
+					liveAlert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(e))
 					return
 				}
 				if kind := a.ghKindOut.Get(); kind != "" {
@@ -168,7 +162,7 @@ func (a *App) ghPageView() {
 					if kind := a.ghKindOut.Get(); kind != "" && len(urls) > 0 {
 						mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 							mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-								ant.Paragraph(tr("gh.mirrors_summary", kind, len(urls)), ant.TextSecondary())
+								hintParagraph(tr("gh.mirrors_summary", kind, len(urls)), ant.TextSecondary())
 							})
 							all := strings.Join(urls, "\n")
 							ant.Button(tr("gh.copy_all_mirrors"), ant.ButtonText(), ant.OnClick(func() { a.copyText(all) }))
@@ -182,22 +176,20 @@ func (a *App) ghPageView() {
 							// ssh 提示行没有竖线分隔，直接文本展示；
 							// 镜像行格式为 name|URL，URL 提供复制按钮。
 							name, url, hasURL := strings.Cut(line, "|")
-							mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+							mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 								mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 									if hasURL {
 										ant.Tag(name)
 										ant.Paragraph(url)
 									} else {
-										ant.Paragraph(line, ant.TextSecondary())
+										hintParagraph(line, ant.TextSecondary())
 									}
 								})
-							})
-							if hasURL {
-								text := url
-								mgo.Row().Style(s.Gap(t.Space(2))).Children(func() {
+								if hasURL {
+									text := url
 									ant.Button(tr("gh.copy"), ant.ButtonText(), ant.OnClick(func() { a.copyText(text) }))
-								})
-							}
+								}
+							})
 						}
 					})
 				}
@@ -224,7 +216,7 @@ func (a *App) ghPageView() {
 		// 卡片 2：镜像测速（桌面专属）
 		a.section(tr("gh.speed_title"), func() {
 			if !platform.IsDesktop() {
-				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
+				liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("gh.web_degrade")))
 				return
 			}
 			mgo.Dynamic(func() {
@@ -233,11 +225,11 @@ func (a *App) ghPageView() {
 					ant.Button(tr("gh.speed_run"), ant.Primary(), ant.Disabled(running), ant.OnClick(a.runGhSpeed))
 				})
 				if running {
-					ant.Paragraph(tr("gh.speed_running"), ant.TextSecondary())
+					liveHintParagraph(tr("gh.speed_running"), ant.TextSecondary())
 					return
 				}
 				if e := a.ghSpeedErr.Get(); e != "" {
-					ant.Paragraph(e, ant.TextSecondary())
+					liveHintErrorParagraph(e, ant.TextSecondary())
 					return
 				}
 				if out := a.ghSpeedOut.Get(); out != "" {
@@ -248,9 +240,9 @@ func (a *App) ghPageView() {
 
 		// 卡片 3：hosts 拉取（桌面专属）
 		a.section(tr("gh.hosts_title"), func() {
-			ant.Paragraph(tr("gh.hosts_desc"), ant.TextSecondary())
+			hintParagraph(tr("gh.hosts_desc"), ant.TextSecondary())
 			if !platform.IsDesktop() {
-				ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning))
+				liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning))
 				return
 			}
 			mgo.Dynamic(func() {
@@ -259,11 +251,11 @@ func (a *App) ghPageView() {
 					ant.Button(tr("gh.hosts_fetch"), ant.Disabled(running), ant.OnClick(a.runGhHosts))
 				})
 				if running {
-					ant.Paragraph(tr("gh.hosts_fetching"), ant.TextSecondary())
+					liveHintParagraph(tr("gh.hosts_fetching"), ant.TextSecondary())
 					return
 				}
 				if e := a.ghHostsErr.Get(); e != "" {
-					ant.Paragraph(e, ant.TextSecondary())
+					liveHintErrorParagraph(e, ant.TextSecondary())
 					return
 				}
 				if out := a.ghHostsOut.Get(); out != "" {
@@ -273,17 +265,17 @@ func (a *App) ghPageView() {
 					})
 				}
 			})
-			ant.Paragraph(tr("gh.hosts_path_win"), ant.TextSecondary())
-			ant.Paragraph(tr("gh.hosts_path_mac"), ant.TextSecondary())
-			ant.Paragraph(tr("gh.hosts_path_nix"), ant.TextSecondary())
+			hintParagraph(tr("gh.hosts_path_win"), ant.TextSecondary())
+			hintParagraph(tr("gh.hosts_path_mac"), ant.TextSecondary())
+			hintParagraph(tr("gh.hosts_path_nix"), ant.TextSecondary())
 		})
 
 		// 卡片 4：深度加速指引
 		a.section(tr("gh.deep_title"), func() {
 			ant.Paragraph(tr("gh.deep_desc"))
-			ant.Paragraph(tr("gh.dev_sidecar"), ant.TextSecondary())
-			ant.Paragraph(tr("gh.fastgithub"), ant.TextSecondary())
-			ant.Paragraph(tr("gh.ghproxy_ref"), ant.TextSecondary())
+			hintParagraph(tr("gh.dev_sidecar"), ant.TextSecondary())
+			hintParagraph(tr("gh.fastgithub"), ant.TextSecondary())
+			hintParagraph(tr("gh.ghproxy_ref"), ant.TextSecondary())
 		})
 	})
 }
@@ -298,20 +290,23 @@ func (a *App) ghPager(t *mgo.Theme, tr func(string, ...any) string) {
 		ant.Button(tr("gh.prev_page"), ant.Size(ant.Small), ant.Disabled(a.ghPage <= 1), ant.OnClick(func() {
 			a.runGhSearchPage(prevPage)
 		}))
-		ant.Paragraph(tr("gh.page_summary", a.ghPage, len(a.ghTree)), ant.TextSecondary())
+		hintParagraph(tr("gh.page_summary", a.ghPage, len(a.ghTree)), ant.TextSecondary())
 		ant.Button(tr("gh.next_page"), ant.Size(ant.Small), ant.Disabled(!a.ghHasMore), ant.OnClick(func() {
 			a.runGhSearchPage(nextPage)
 		}))
 	})
 }
 
-// uiButtonBaseRow 把已构建的行包进可点击容器（mgo.ButtonBase），整行响应
-// 点击并带焦点/无障碍语义（与 ant.Collapse 头部同款做法）；onClick 在用户
-// 点击该行时触发。
-// uiButtonBaseRow 把一行的构建函数包进可点击容器（mgo.ButtonBase），整行
-// 响应点击并带焦点/无障碍语义（与 ant.Collapse 头部同款做法）。
-func uiButtonBaseRow(build func(), onClick func()) {
-	mgo.ButtonBase().Style(s.Width(s.Fill)).OnClick(onClick).Children(build)
+// ghDisclosureRow 渲染「展开/收起」标题行：主按钮只含可读标题且暴露 expanded 状态，
+// 刷新按钮留在同一 Row 的兄弟位置，避免 button 嵌套 button 让子节点从可访问树消失。
+func ghDisclosureRow(label string, expanded bool, build func(), trailing func(), onClick func()) {
+	mgo.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(tSpace(1))).Children(func() {
+		mgo.ButtonBase().Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0)).
+			Role(mgo.RoleDisclosure).Label(label).Expanded(expanded).OnClick(onClick).Children(build)
+		if trailing != nil {
+			trailing()
+		}
+	})
 }
 
 // ghRepoNodeView 渲染一个仓库卡片（GitHub 搜索结果样式）：
@@ -348,11 +343,11 @@ func (a *App) ghRepoNodeView(ni int) {
 	metaLine := func() {
 		mgo.Row().Style(s.Gap(t.Space(3)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			if repo.Language != "" {
-				ant.Paragraph(fmt.Sprintf("● %s", repo.Language), ant.TextSecondary())
+				hintParagraph(fmt.Sprintf("● %s", repo.Language), ant.TextSecondary())
 			}
-			ant.Paragraph(fmt.Sprintf("★ %s", humanStars(repo.Stars)), ant.TextSecondary())
+			hintParagraph(fmt.Sprintf("★ %s", humanStars(repo.Stars)), ant.TextSecondary())
 			if age, ok := ghx.ComputeRelativeAge(repo.UpdatedAt, time.Now()); ok {
-				ant.Paragraph(relativeUpdated(lang, age), ant.TextSecondary())
+				hintParagraph(relativeUpdated(lang, age), ant.TextSecondary())
 			}
 			if repo.Fork {
 				ant.Tag(tr("gh.fork"))
@@ -360,8 +355,12 @@ func (a *App) ghRepoNodeView(ni int) {
 		})
 	}
 
+	toggleLabel := tr("gh.show_releases", repo.FullName)
+	if node.Expanded {
+		toggleLabel = tr("gh.hide_releases", repo.FullName)
+	}
 	// 卡片头部（整卡可点折叠 / 展开）
-	uiButtonBaseRow(func() {
+	ghDisclosureRow(toggleLabel, node.Expanded, func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Padding(t.Space(1), t.Space(2))).Children(func() {
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
 				avatar()
@@ -371,15 +370,10 @@ func (a *App) ghRepoNodeView(ni int) {
 				}
 				ant.Paragraph(toggle, ant.TextStrong())
 				mgo.Box().Style(s.Grow(1))
-				if node.Releases != nil && !node.Loading {
-					ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Reload), ant.OnClick(func() {
-						a.ghToggleRepo(ni, true)
-					}))
-				}
 			})
 			if repo.Description != "" {
 				mgo.Row().Style(s.Width(s.Fill)).Children(func() {
-					ant.Paragraph(repo.Description, ant.TextSecondary())
+					hintParagraph(repo.Description, ant.TextSecondary())
 				})
 			}
 			if len(repo.Topics) > 0 {
@@ -391,17 +385,25 @@ func (a *App) ghRepoNodeView(ni int) {
 			}
 			metaLine()
 		})
+	}, func() {
+		if node.Releases != nil && !node.Loading {
+			ant.Tooltip(tr("gh.refresh_tip"), func() {
+				ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Reload),
+					ant.AriaLabel(tr("gh.refresh_repo", repo.FullName)),
+					ant.OnClick(func() { a.ghToggleRepo(ni, true) }))
+			})
+		}
 	}, func() { a.ghToggleRepo(ni, false) })
 
 	// 展开区：加载圈 / 错误 / release 折叠列表
 	if node.Err != "" {
 		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
-			ant.Alert(node.Err, ant.AlertType(ant.StatusError))
+			liveAlert(node.Err, ant.AlertType(ant.StatusError))
 		})
 	}
 	if node.Loading && node.Expanded {
 		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
-			ant.Spinner(ant.SpinnerTip(tr("gh.loading_releases", node.Repo.FullName)))
+			liveSpinner(ant.SpinnerTip(tr("gh.loading_releases", node.Repo.FullName)))
 		})
 		return
 	}
@@ -412,7 +414,7 @@ func (a *App) ghRepoNodeView(ni int) {
 	}
 	if len(node.Releases) == 0 {
 		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
-			ant.Paragraph(tr("gh.no_releases", node.Repo.FullName), ant.TextSecondary())
+			hintParagraph(tr("gh.no_releases", node.Repo.FullName), ant.TextSecondary())
 		})
 		return
 	}
@@ -457,8 +459,12 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 	if rel.Prerelease {
 		tag += " · pre"
 	}
+	toggleLabel := tr("gh.show_assets", rel.TagName)
+	if relOpen {
+		toggleLabel = tr("gh.hide_assets", rel.TagName)
+	}
 	// 头部即折叠按钮：箭头图标 + tag + 名称 + 附件数 Tag，整行可点
-	uiButtonBaseRow(func() {
+	ghDisclosureRow(toggleLabel, relOpen, func() {
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Padding(t.Space(1), t.Space(2))).Children(func() {
 			if relOpen {
 				ant.Icon(ant.Down, ant.IconSizeDIP(t.Space(3)), ant.IconColor(s.Palette.TextMuted))
@@ -473,12 +479,15 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 				ant.Tag(tr("gh.asset_count", len(rel.Assets)))
 			}
 			mgo.Box().Style(s.Grow(1))
-			if relOpen {
-				ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Reload), ant.OnClick(func() {
-					a.ghRefreshRelease(ni, ri)
-				}))
-			}
 		})
+	}, func() {
+		if relOpen {
+			ant.Tooltip(tr("gh.refresh_tip"), func() {
+				ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Reload),
+					ant.AriaLabel(tr("gh.refresh_release", rel.TagName)),
+					ant.OnClick(func() { a.ghRefreshRelease(ni, ri) }))
+			})
+		}
 	}, func() { a.ghToggleRelease(ni, ri) })
 
 	if !relOpen {
@@ -487,7 +496,7 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 	// 附件列表（release 数据已内嵌 assets，无需二次请求）
 	if len(rel.Assets) == 0 {
 		mgo.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, t.Space(6))).Children(func() {
-			ant.Paragraph(tr("gh.no_assets"), ant.TextSecondary())
+			hintParagraph(tr("gh.no_assets"), ant.TextSecondary())
 		})
 		return
 	}
@@ -536,7 +545,7 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 								}
 							}
 							if speed != "" {
-								ant.Paragraph(speed, ant.TextSecondary())
+								hintParagraph(speed, ant.TextSecondary())
 							}
 						})
 					} else {
@@ -557,16 +566,16 @@ func (a *App) ghReleaseNodeView(ni, ri int) {
 						ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Close), ant.AriaLabel(tr("gh.dl_cancel")), ant.OnClick(a.ghCancelDownload))
 					case done:
 						openFileBtn := func() {
-							ant.Button("", ant.ButtonIcon(ant.File), ant.OnClick(func() { a.openDownload(donePath, false) }))
+							ant.Button("", ant.ButtonIcon(ant.File), ant.AriaLabel(tr("gh.open_file")), ant.OnClick(func() { a.openDownload(donePath, false) }))
 						}
 						openFolderBtn := func() {
-							ant.Button("", ant.ButtonIcon(ant.Folder), ant.OnClick(func() { a.openDownload(donePath, true) }))
+							ant.Button("", ant.ButtonIcon(ant.Folder), ant.AriaLabel(tr("gh.open_folder")), ant.OnClick(func() { a.openDownload(donePath, true) }))
 						}
 						ant.Tooltip(tr("gh.open_file"), openFileBtn)
 						ant.Tooltip(tr("gh.open_folder"), openFolderBtn)
 					default:
 						dlBtn := func() {
-							ant.Button("", ant.ButtonIcon(ant.Download), ant.OnClick(func() { a.ghDownloadAsset(ni, ri, ai) }))
+							ant.Button("", ant.ButtonIcon(ant.Download), ant.AriaLabel(tr("gh.download")), ant.OnClick(func() { a.ghDownloadAsset(ni, ri, ai) }))
 						}
 						ant.Tooltip(tr("gh.download"), dlBtn)
 					}

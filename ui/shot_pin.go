@@ -572,21 +572,32 @@ func (p *shotPin) view() {
 			painter.Border(r, s.RGBA(255, 255, 255, 0.35), 1, 0)
 		})
 		canvas.OnPointer(p.onPointer)
-		if p.w >= 120 {
-			// 右上角悬浮按钮：选字（Windows）/ 复制 / 保存 / 关闭。
-			mgo.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(6), s.Gap(t.Space(0.5))).Children(func() {
-				if platform.OCRSupported() {
+		{
+			// 右上角悬浮按钮：选字（Windows）/ 复制 / 保存 / 关闭。极窄钉图放不下
+			// 四个按钮时按宽度降级（去掉选字 / 保存，仍保留复制与关闭），不能再整组隐藏
+			// 让鼠标用户找不到任何操作入口。
+			full := p.w >= 120
+			inset := t.Space(1.5)
+			if !full {
+				inset = t.Space(1)
+			}
+			mgo.Row().Style(s.Position(s.Absolute), s.Top(inset), s.Right(inset), s.Gap(t.Space(0.5))).Children(func() {
+				if platform.OCRSupported() && full {
 					ant.Tooltip(tr("shot.select_text"), func() {
 						ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Edit),
 							ant.AriaLabel(tr("shot.select_text")), ant.OnClick(p.toggleTextMode))
 					})
 				}
-				ant.Tooltip(tr("shot.copy_tip"), func() {
-					ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Copy), ant.AriaLabel(tr("shot.copy")), ant.OnClick(p.copy))
-				})
-				ant.Tooltip(tr("shot.save_tip"), func() {
-					ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Save), ant.AriaLabel(tr("shot.save")), ant.OnClick(p.save))
-				})
+				if full || p.w >= 58 {
+					ant.Tooltip(tr("shot.copy_tip"), func() {
+						ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Copy), ant.AriaLabel(tr("shot.copy")), ant.OnClick(p.copy))
+					})
+				}
+				if full || p.w >= 84 {
+					ant.Tooltip(tr("shot.save_tip"), func() {
+						ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Save), ant.AriaLabel(tr("shot.save")), ant.OnClick(p.save))
+					})
+				}
 				ant.Tooltip(tr("common.close"), func() {
 					ant.Button("", ant.Size(ant.Small), ant.ButtonText(), ant.ButtonIcon(ant.Close), ant.AriaLabel(tr("common.close")), ant.OnClick(p.close))
 				})
@@ -614,7 +625,7 @@ func (p *shotPin) overlay(tr func(string, ...any) string, t *mgo.Theme, c *ocrCo
 		).Children(func() {
 			if !p.textMode {
 				if p.noticeKey != "" {
-					ant.Paragraph(tr(p.noticeKey), ant.TextSecondary())
+					liveHintParagraph(tr(p.noticeKey), ant.TextSecondary())
 				}
 				return
 			}
@@ -623,7 +634,7 @@ func (p *shotPin) overlay(tr func(string, ...any) string, t *mgo.Theme, c *ocrCo
 				return
 			}
 			if p.textState == pinTextLoading {
-				ant.Paragraph(tr("shot.text_loading"), ant.TextSecondary())
+				liveHintParagraph(tr("shot.text_loading"), ant.TextSecondary())
 				return
 			}
 			if p.textState == pinTextEmpty || p.textState == pinTextFailed {
@@ -631,7 +642,11 @@ func (p *shotPin) overlay(tr func(string, ...any) string, t *mgo.Theme, c *ocrCo
 				if p.textState == pinTextFailed {
 					msg = tr("shot.text_failed") + " · " + ocrErrText(tr, p.ocrErr)
 				}
-				ant.Paragraph(msg)
+				if p.textState == pinTextFailed {
+					liveHintErrorParagraph(msg)
+				} else {
+					liveStatusParagraph(msg)
+				}
 				mgo.Row().Style(s.Gap(t.Space(1)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					ant.Button(tr("ocr.retry"), ant.Size(ant.Small), ant.OnClick(p.retryTextOCR))
 					ant.Button(tr("shot.exit_text_mode"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(p.exitTextMode))
@@ -651,7 +666,7 @@ func (p *shotPin) readyOverlay(tr func(string, ...any) string, t *mgo.Theme) {
 		msg = tr("shot.text_select_hint")
 	}
 	if msg != "" {
-		ant.Paragraph(msg, ant.TextSecondary())
+		liveHintParagraph(msg, ant.TextSecondary())
 	}
 	mgo.Row().Style(s.Gap(t.Space(1)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		ant.Button(tr("shot.copy_selected"), ant.Size(ant.Small), ant.Disabled(p.selectionText() == ""), ant.OnClick(p.copySelection))
@@ -664,13 +679,13 @@ func (p *shotPin) setupOverlay(tr func(string, ...any) string, t *mgo.Theme, c *
 	if c.jobKind != ocrJobNone {
 		switch c.jobKind {
 		case ocrJobInstallerDownload:
-			ant.Paragraph(tr("ocr.downloading_installer"))
-			ant.Paragraph(tr("ocr.progress", c.jobPercent, ocrSpeedText(c.jobBPS)), ant.TextSecondary())
+			liveStatusParagraph(tr("ocr.downloading_installer"))
+			liveHintParagraph(tr("ocr.progress", c.jobPercent, ocrSpeedText(c.jobBPS)), ant.TextSecondary())
 		case ocrJobInstalling:
-			ant.Paragraph(tr("ocr.installing"))
+			liveStatusParagraph(tr("ocr.installing"))
 		case ocrJobModelsDownload:
-			ant.Paragraph(tr("ocr.downloading_models"))
-			ant.Paragraph(tr("ocr.progress", c.jobPercent, ocrSpeedText(c.jobBPS)), ant.TextSecondary())
+			liveStatusParagraph(tr("ocr.downloading_models"))
+			liveHintParagraph(tr("ocr.progress", c.jobPercent, ocrSpeedText(c.jobBPS)), ant.TextSecondary())
 		}
 		if c.jobKind == ocrJobInstallerDownload || c.jobKind == ocrJobModelsDownload {
 			ant.Button(tr("ocr.cancel"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(p.app.cancelOCRJob))
@@ -678,32 +693,32 @@ func (p *shotPin) setupOverlay(tr func(string, ...any) string, t *mgo.Theme, c *
 		return
 	}
 	if c.jobErr != nil {
-		ant.Paragraph(ocrErrText(tr, c.jobErr), ant.TextSecondary())
+		liveHintErrorParagraph(ocrErrText(tr, c.jobErr), ant.TextSecondary())
 	}
 	// 前置条件还没就绪。
 	if !c.checked {
-		ant.Paragraph(tr("ocr.checking"), ant.TextSecondary())
+		liveHintParagraph(tr("ocr.checking"), ant.TextSecondary())
 		return
 	}
 	if c.engine.Found && c.statusErr == nil && len(c.missing) == 0 {
 		// 状态已就绪，tryStartOCR 即将启动 / 已在启动。
-		ant.Paragraph(tr("shot.text_loading"), ant.TextSecondary())
+		liveHintParagraph(tr("shot.text_loading"), ant.TextSecondary())
 		return
 	}
 	if p.w < 280 {
-		ant.Paragraph(ocrEngineStatusText(tr, c), ant.TextSecondary())
+		liveHintParagraph(ocrEngineStatusText(tr, c), ant.TextSecondary())
 		if c.engine.Found && len(c.missing) > 0 {
-			ant.Paragraph(ocrModelStatusText(tr, c), ant.TextSecondary())
+			liveHintParagraph(ocrModelStatusText(tr, c), ant.TextSecondary())
 		}
 		ant.Button(tr("shot.text_setup_compact"), ant.Size(ant.Small), ant.OnClick(p.openSettings))
 		return
 	}
-	ant.Paragraph(tr("shot.text_setup_title"), ant.TextSecondary())
+	hintParagraph(tr("shot.text_setup_title"), ant.TextSecondary())
 	if !c.engine.Found {
-		ant.Paragraph(ocrEngineStatusText(tr, c), ant.TextSecondary())
+		liveHintParagraph(ocrEngineStatusText(tr, c), ant.TextSecondary())
 	}
 	if c.engine.Found && c.statusErr == nil && len(c.missing) > 0 {
-		ant.Paragraph(ocrModelStatusText(tr, c), ant.TextSecondary())
+		liveHintParagraph(ocrModelStatusText(tr, c), ant.TextSecondary())
 	}
 	mgo.Row().Style(s.Gap(t.Space(1)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		if !c.engine.Found {
@@ -712,7 +727,7 @@ func (p *shotPin) setupOverlay(tr func(string, ...any) string, t *mgo.Theme, c *
 		} else if c.statusErr == nil && len(c.missing) > 0 {
 			ant.Button(tr("ocr.download_models"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(p.app.startOCRModelDownload))
 		} else if c.statusErr != nil {
-			ant.Paragraph(tr("ocr.model_dir_failed"), ant.TextSecondary())
+			liveHintErrorParagraph(tr("ocr.model_dir_failed"), ant.TextSecondary())
 		}
 		ant.Button(tr("ocr.redetect"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(p.app.redetectOCR))
 		ant.Button(tr("shot.text_setup_compact"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(p.openSettings))

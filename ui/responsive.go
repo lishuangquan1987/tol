@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	mgo "github.com/egoist/mygo/ui"
@@ -93,7 +94,7 @@ func textArea(sig *mgo.Signal[string], rows int, ph, aria string, onChange func(
 			s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 			s.BorderWidth(0), s.BorderColor(s.Transparent), s.Padding(0), s.Radius(0),
 			s.Background(s.Palette.Surface), s.FontSize(t.FontSize),
-			s.PlaceholderColor(t.Text.Alpha(0.25)),
+			s.PlaceholderColor(t.TextMuted),
 		)
 		if aria != "" {
 			el = el.Label(aria)
@@ -129,12 +130,106 @@ func mainTextInput(sig *mgo.Signal[string], ph, aria string, onChange func()) mg
 			s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 			s.FontSize(t.FontSize), s.BorderWidth(0), s.BorderColor(s.Transparent),
 			s.Padding(0), s.Radius(0), s.Background(s.Palette.Surface),
-			s.PlaceholderColor(t.Text.Alpha(0.25)),
+			s.PlaceholderColor(t.TextMuted),
 		)
 		if aria != "" {
 			el = el.Label(aria)
 		}
 		focusOnEnter(el)
+	})
+	return frame
+}
+
+// mutedInputFrame 是次要单行输入的统一外观：沿用 ant 的描边、悬停 / 聚焦主色反馈，
+// 但内层固定用主题 TextMuted 作占位符颜色。ant 2.x 的 TextInput / PasswordInput
+// 在内部把占位符固定成 Ink 25%（白底约 1.8:1），从外层 Style 改不到内层；这里直接
+// 持有 MyGo 原生输入，才能像主输入一样做到约 6.8:1。
+func mutedInputFrame(t *mgo.Theme, small bool) mgo.Element {
+	h := t.Space(8)
+	pad := t.Space(3) - 1
+	if small {
+		h = t.Space(6)
+		pad = t.Space(2) - 1
+	}
+	hover := ant.HoverColor(t, t.Accent)
+	return mgo.Row().Style(
+		s.Width(s.Fill), s.Height(h), s.Align(s.Stretch), s.Gap(t.Space(1)),
+		s.Padding(0, pad),
+		s.Radius(t.Radius), s.Background(t.Surface),
+		s.BorderWidth(1), s.BorderColor(t.Border),
+		s.Hover(s.BorderColor(hover)),
+		s.FocusWithin(s.BorderColor(hover), s.Shadow(s.BoxShadow{Spread: 2, Color: hover.Alpha(0.1)})),
+	)
+}
+
+func mutedNativeInput(sig *mgo.Signal[string], ph, aria string, onChange, onSubmit func(), password func() bool) mgo.Element {
+	t := mgoUntrackTheme()
+	ti := mgo.TextInput(sig)
+	if ph != "" {
+		ti = ti.Placeholder(ph)
+	}
+	if onChange != nil {
+		ti = ti.OnChange(onChange)
+	}
+	if onSubmit != nil {
+		ti = ti.OnSubmit(onSubmit)
+	}
+	if password != nil {
+		ti = ti.Password(password)
+	}
+	el := ti.Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0),
+		s.FontSize(t.FontSize), s.BorderWidth(0), s.BorderColor(s.Transparent),
+		s.Padding(0), s.Radius(0), s.Background(s.Palette.Surface),
+		s.PlaceholderColor(t.TextMuted),
+	)
+	if aria != "" {
+		el = el.Label(aria)
+	}
+	return el
+}
+
+// mutedTextInput 是无前后缀的次要单行输入框。
+func mutedTextInput(sig *mgo.Signal[string], ph, aria string, small bool, onChange func()) mgo.Element {
+	t := mgoUntrackTheme()
+	frame := mutedInputFrame(t, small)
+	frame.Children(func() {
+		mutedNativeInput(sig, ph, aria, onChange, nil, nil)
+	})
+	return frame
+}
+
+// mutedPasswordInput 替代 ant.PasswordInput：保留密码遮盖、眼睛显隐按钮与 Enter
+// 提交，只把占位符对比度换成主题次要文字色。
+func mutedPasswordInput(sig *mgo.Signal[string], ph, aria, showLabel, hideLabel string, onSubmit func()) mgo.Element {
+	t := mgoUntrackTheme()
+	shown := mgo.NewSignal(false)
+	frame := mutedInputFrame(t, false)
+	frame.Children(func() {
+		mutedNativeInput(sig, ph, aria, nil, onSubmit, func() bool { return !shown.Get() })
+		mgo.Dynamic(func() {
+			label := showLabel
+			if shown.Get() {
+				label = hideLabel
+			}
+			ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Eye),
+				ant.AriaLabel(label), ant.OnClick(func() { shown.Set(!shown.Peek()) })).Style(s.Grow(0), s.NoShrink(true))
+		})
+	})
+	return frame
+}
+
+// mutedSearchInput 替代 ant.SearchInput：保留输入框的提交回调与右侧主色搜索图标
+// 按钮，占位符使用可读的 TextMuted。
+func mutedSearchInput(sig *mgo.Signal[string], ph, aria, searchLabel string, onChange, onSubmit func()) mgo.Element {
+	t := mgoUntrackTheme()
+	frame := mutedInputFrame(t, false)
+	frame.Children(func() {
+		mutedNativeInput(sig, ph, aria, onChange, onSubmit, nil)
+		if onSubmit != nil {
+			ant.Button("", ant.ButtonText(), ant.ButtonIcon(ant.Search),
+				ant.AriaLabel(searchLabel), ant.OnClick(onSubmit)).Style(s.Grow(0), s.NoShrink(true))
+		}
 	})
 	return frame
 }
@@ -164,13 +259,42 @@ func focusOnEnter(el mgo.Element) mgo.Element {
 
 // codeBlockMaxLines 是结果区代码块的最大显示行数：超过时限高内部滚动并提供「展开全部」，
 // 避免一份长结果把页面撑到数屏；复制按钮复制的仍是完整内容。
-const codeBlockMaxLines = 24
+const (
+	codeBlockMaxLines       = 24
+	codeBlockSingleLineMax  = 6
+	codeBlockMaxCharsOnLine = 240
+)
 
-// codeBlock 渲染结果代码块：≤ codeBlockMaxLines 行原样显示；更多则限高滚动，
+// codeBlockOverflow 同时看行数和单行长度：SVG 等 minified 输出只有一行，单纯数换行
+// 会让它绕过限高，把整页撑开。单行过长时用更矮的预览（默认 6 行高）并同样给展开入口。
+func codeBlockOverflow(text string, maxLines int) bool {
+	if strings.Count(text, "\n") >= maxLines {
+		return true
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if utf8.RuneCountInString(line) > codeBlockMaxCharsOnLine {
+			return true
+		}
+	}
+	return false
+}
+
+// codeBlock 渲染结果代码块：在行数 / 单行长度限制内原样显示；超过时限高滚动，
 // 结果卡上方出现「展开全部」（结果变化后复位收起）。
 func (a *App) codeBlock(text string) mgo.Element {
-	if strings.Count(text, "\n") < codeBlockMaxLines {
+	return a.codeBlockLimited(text, codeBlockMaxLines)
+}
+
+func (a *App) codeBlockLimited(text string, maxLines int) mgo.Element {
+	if maxLines < 1 {
+		maxLines = 1
+	}
+	if !codeBlockOverflow(text, maxLines) {
 		return ant.CodeBlock(text)
+	}
+	if strings.Count(text, "\n") < maxLines && maxLines > codeBlockSingleLineMax {
+		// 单行超长但未被行数阈值命中：用更紧凑的预览，别让 SVG 源码独占首屏。
+		maxLines = codeBlockSingleLineMax
 	}
 	c := mgo.Current()
 	t := mgo.Untrack(c.Theme)
@@ -193,7 +317,7 @@ func (a *App) codeBlock(text string) mgo.Element {
 				ant.CodeBlock(text)
 				return
 			}
-			mgo.ScrollView().Style(s.Width(s.Fill), s.Height(t.Space(4)+line*codeBlockMaxLines)).
+			mgo.ScrollView().Style(s.Width(s.Fill), s.Height(t.Space(4)+line*float32(maxLines))).
 				Label(a.t("common.result_region")).
 				Children(func() { ant.CodeBlock(text) })
 		})
@@ -271,7 +395,7 @@ func (a *App) shell(lang i18n.Lang) {
 		mgo.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg)).Children(func() {
 			mgo.DynamicOn(a.navOpen.Get, func(open bool) {
 				if open {
-					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+					mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Background(s.Palette.Surface)).Children(func() {
 						a.sidebar(lang)
 					})
 					return
@@ -305,8 +429,12 @@ func (a *App) sidebar(lang i18n.Lang) {
 	if mobile {
 		side.Style(s.Width(s.Fill))
 	} else {
+		// 侧栏是导航框架，宽度不应跟随紧凑密度一起缩小：Space(60) 在 Compact 下只剩
+		// 180 DIP，「Compose ↔ docker run」等最长工具名会被截断。使用标准密度基准的
+		// 主题度量，保持桌面导航宽度稳定（颜色 / 字号 / 间距仍取当前主题）。
+		width := ant.Light().Spacing * 60
 		side.Style(
-			s.Width(t.Space(60)),
+			s.Width(width),
 			s.Height(s.Fill),
 			s.Padding(t.Space(4), t.Space(3)),
 			s.BorderWidth(1),
@@ -323,7 +451,7 @@ func (a *App) sidebar(lang i18n.Lang) {
 			})
 		} else {
 			ant.Title(tr("common.brand"), ant.H4)
-			ant.Paragraph(tr("common.tagline"), ant.TextSecondary())
+			hintParagraph(tr("common.tagline"), ant.TextSecondary())
 		}
 		mgo.Divider()
 		navList := func() {
@@ -375,7 +503,7 @@ func (a *App) sidebar(lang i18n.Lang) {
 		if mobile {
 			mgo.Divider()
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("common.cmd_button"), ant.OnClick(func() {
+				ant.Button(tr("common.cmd_button_mobile"), ant.Block(), ant.Size(ant.Large), ant.OnClick(func() {
 					a.navOpen.Set(false)
 					a.pal.Open.Set(true)
 				}))
@@ -406,9 +534,7 @@ func (a *App) navItem(selected, id, label string, icon ...string) {
 	// 分组内的工具项缩进到分组标题箭头的右侧（父子的起点错开一级）；「总览」没有父级，
 	// 与分组标题同一层级。
 	btn := ant.Button(label, opts...)
-	if a.isMobile() {
-		btn.Style(s.Justify(s.Center))
-	} else if id == pageHome {
+	if id == pageHome {
 		btn.Style(s.Justify(s.Start), s.Padding(0, t.Space(3)))
 	} else {
 		btn.Style(s.Justify(s.Start), s.Padding(0, t.Space(3)), s.Padding(0, 0, 0, t.Space(7)))
@@ -424,7 +550,7 @@ func navCaptionStyle(t *mgo.Theme) s.Attr {
 // navGroupLabel 渲染侧栏分组标题（不可折叠的，如「收藏」）。
 func navGroupLabel(t *mgo.Theme, label string) {
 	mgo.Box().Style(s.Width(s.Fill), s.Padding(t.Space(3), t.Space(2), t.Space(0.5), t.Space(3))).Children(func() {
-		ant.Paragraph(label, ant.TextStrong(), ant.TextSecondary()).Style(navCaptionStyle(t))
+		hintParagraph(label, ant.TextStrong(), ant.TextSecondary()).Style(navCaptionStyle(t))
 	})
 }
 
@@ -438,7 +564,7 @@ func (a *App) navGroupHeader(group, label string, open bool) {
 		tip = a.t("common.nav_group_expand", label)
 		icon = ant.Right
 	}
-	muted := t.Text.Alpha(0.45)
+	muted := t.TextMuted
 	btn := mgo.ButtonBase().Label(tip).
 		Style(
 			s.Width(s.Fill), s.Justify(s.Start), s.Align(s.Center), s.Gap(t.Space(1)),
@@ -446,6 +572,10 @@ func (a *App) navGroupHeader(group, label string, open bool) {
 			s.Margin(t.Space(2), 0, 0, 0),
 			s.Hover(s.Background(t.SurfaceHover)),
 		)
+	if a.isMobile() {
+		// 触屏整屏菜单的折叠行是主入口，至少与 40 DIP 的导航项同高。
+		btn.Style(s.MinHeight(ant.Light().Spacing*10), s.Justify(s.Start))
+	}
 	btn.OnClick(func() { a.toggleNavGroup(group) })
 	btn.Children(func() {
 		ant.Icon(icon, ant.IconSizeDIP(t.Space(3)), ant.IconColor(muted))
@@ -545,4 +675,47 @@ func (a *App) topbar(lang i18n.Lang) {
 		}
 		ant.Button(label, ant.ButtonText(), ant.AriaLabel(tr("common.theme_aria")), ant.OnClick(a.toggleTheme))
 	})
+}
+
+// uiButtonBaseRow 把一行的构建函数包进可点击容器（mgo.ButtonBase），整行
+// 响应点击并带按钮的角色、焦点与文本命名（Docker 搜索结果行使用）。
+func uiButtonBaseRow(build func(), onClick func()) {
+	mgo.ButtonBase().Style(s.Width(s.Fill)).OnClick(onClick).Children(build)
+}
+
+// hintParagraph 渲染工具页的辅助说明 / 状态文字。ant.TextSecondary() 用的是
+// colorTextDescription（黑/白 45% 透明度），亮色白底对比度约 3.3:1，低于正文 AA
+// 所需的 4.5:1；这里改用主题的次要文字 token（约 65% 不透明度，白底约 6.8:1）。
+// 调用方原本的排版选项（加粗、字号等）照常生效。
+func hintParagraph(text string, opts ...ant.TypographyOption) mgo.Element {
+	c := mgo.Current()
+	t := mgo.Untrack(c.Theme)
+	return ant.Paragraph(text, opts...).Style(s.TextColor(t.TextMuted))
+}
+
+// liveHintParagraph / liveStatusParagraph / liveHintErrorParagraph 给不是通过
+// Alert / Spinner 展示的异步进度、准备状态和错误文字加 live region。GitHub 测速 /
+// hosts 拉取、OCR 安装进度与钉图文字识别都直接显示普通段落，读屏需要靠这些角色
+// 才能听到状态从「进行中」变为完成或失败。
+func liveHintParagraph(text string, opts ...ant.TypographyOption) mgo.Element {
+	return hintParagraph(text, opts...).Role(mgo.RoleStatus)
+}
+
+func liveStatusParagraph(text string, opts ...ant.TypographyOption) mgo.Element {
+	return ant.Paragraph(text, opts...).Role(mgo.RoleStatus)
+}
+
+func liveHintErrorParagraph(text string, opts ...ant.TypographyOption) mgo.Element {
+	return hintParagraph(text, opts...).Role(mgo.RoleAlert)
+}
+
+// liveAlert / liveSpinner 给异步状态与结果提示加上 live region：MyGo 会把
+// RoleStatus 的变化播报给读屏（错误由 errorAlert 用 RoleAlert 立即播报），
+// ant 的 Alert / Spinner 自身不带这个角色。
+func liveAlert(title string, opts ...ant.AlertOption) mgo.Element {
+	return ant.Alert(title, opts...).Role(mgo.RoleStatus)
+}
+
+func liveSpinner(opts ...ant.SpinnerOption) mgo.Element {
+	return ant.Spinner(opts...).Role(mgo.RoleStatus)
 }

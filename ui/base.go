@@ -84,16 +84,14 @@ func (a *App) basePage() {
 			})
 		})
 
-		ant.Paragraph(tr("base.hint"), ant.TextSecondary())
+		hintParagraph(tr("base.hint"), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.baseAutoPaused.Get() {
-				ant.Alert(tr("base.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("base.live_paused_desc", baseAutoMaxBytes/1024)))
+				liveAlert(tr("base.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("base.live_paused_desc", baseAutoMaxBytes/1024)))
 			}
 		})
 
-		a.errorAlert(a.baseErr)
-		a.baseResultCard(t, tr)
-
+		// 操作区先于结果卡：自动换算结果出现时不再把主按钮整体推到屏幕/键盘下方。
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("base.convert"), ant.Primary(), ant.OnClick(a.runBase))
 			ant.Button(tr("common.fill_sample"), ant.ButtonText(), ant.OnClick(func() {
@@ -103,6 +101,8 @@ func (a *App) basePage() {
 			}))
 			ant.Button(tr("common.clear"), ant.ButtonText(), ant.OnClick(a.clearBase))
 		})
+		a.errorAlert(a.baseErr)
+		a.baseResultCard(t, tr)
 	})
 }
 
@@ -121,7 +121,8 @@ func (a *App) baseResultRow(t *mgo.Theme, tr func(string, ...any) string, nameKe
 		return
 	}
 	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
-		mgo.Box().Style(s.Width(t.Space(28)), s.NoShrink(true)).Children(func() {
+		// 宽度不随紧凑密度缩小：否则中文「三十六进制 (36)」在 Compact 下会折成两行。
+		mgo.Box().Style(s.Width(ant.Light().Spacing*30), s.NoShrink(true)).Children(func() {
 			ant.Paragraph(label, ant.TextStrong())
 		})
 		mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -155,7 +156,7 @@ func (a *App) baseResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 					a.baseResultRow(t, tr, row.NameKey, row.Value)
 				}
 			})
-			ant.Button(tr("base.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.baseOut.Peek()) }))
+			a.linkButton(tr("base.copy_all"), func() { a.copyText(a.baseOut.Peek()) })
 		})
 	})
 }

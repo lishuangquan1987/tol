@@ -47,14 +47,10 @@ func (a *App) mockPage() {
 				})
 			}
 			countField := func() {
-				ant.TextInput(a.mockCount,
-					ant.AriaLabel(tr("mock.count")),
-					ant.OnChange(a.scheduleMock))
+				mutedTextInput(a.mockCount, "", tr("mock.count"), false, a.scheduleMock)
 			}
 			seedField := func() {
-				ant.TextInput(a.mockSeed,
-					ant.AriaLabel(tr("mock.seed")),
-					ant.OnChange(a.scheduleMock))
+				mutedTextInput(a.mockSeed, "", tr("mock.seed"), false, a.scheduleMock)
 			}
 			localeField := func() {
 				mgo.Dynamic(func() {
@@ -85,7 +81,6 @@ func (a *App) mockPage() {
 				ant.Button(tr("mock.run"), ant.Primary(), ant.OnClick(a.runMock))
 				ant.Button(tr("mock.regenerate"), ant.OnClick(a.regenerateMock))
 			})
-			ant.Paragraph(tr("mock.auto_hint"), ant.TextSecondary())
 		})
 
 		a.errorAlert(a.mockErr)
@@ -109,7 +104,7 @@ func (a *App) mockResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		}
 		a.section(tr("mock.result_title"), func() {
 			if meta != "" {
-				ant.Paragraph(meta, ant.TextSecondary())
+				hintParagraph(meta, ant.TextSecondary())
 			}
 			a.codeBlock(a.clip(out))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {

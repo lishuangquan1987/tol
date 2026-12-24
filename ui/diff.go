@@ -51,7 +51,7 @@ func (a *App) diffPage() {
 
 		mgo.Dynamic(func() {
 			if a.diffAutoPaused.Get() {
-				ant.Alert(tr("diff.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("diff.live_paused_desc", diffAutoMaxBytes/1024)))
+				liveAlert(tr("diff.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("diff.live_paused_desc", diffAutoMaxBytes/1024)))
 			}
 		})
 		a.errorAlert(a.diffNote)
@@ -131,18 +131,20 @@ func (a *App) diffVisualBody(t *mgo.Theme, tr func(string, ...any) string) {
 			return
 		}
 		if a.diffIgnoreSpace.Get() || a.diffIgnoreCase.Get() {
-			ant.Paragraph(tr("diff.visual_ignore_note"), ant.TextSecondary())
-			a.diffVisualCard(t, tr)
+			a.resultPanel(func() {
+				hintParagraph(tr("diff.visual_ignore_note"), ant.TextSecondary())
+				a.diffVisualCard(t, tr)
+			})
 			return
 		}
 		if st := a.diffView.Get(); st != nil && st.Omitted {
 			if val := a.diffWord.Get(); strings.TrimSpace(val) != "" {
-				ant.Paragraph(tr("diff.visual_omitted"), ant.TextSecondary())
+				hintParagraph(tr("diff.visual_omitted"), ant.TextSecondary())
 				a.codeViewer("diff_word", a.clip(val))
 				return
 			}
 		}
-		a.diffViewEditor()
+		a.resultPanel(func() { a.diffViewEditor() })
 	})
 }
 
@@ -151,15 +153,23 @@ func (a *App) diffVisualBody(t *mgo.Theme, tr func(string, ...any) string) {
 func (a *App) diffViewEditor() {
 	mgo.Dynamic(func() {
 		oldText, newText := a.diffA.Get(), a.diffB.Get()
+		layout := editor.DiffSplit
+		if a.isMobile() {
+			// 手机着色 tab 用统一视图：单列上下标出旧/新行，不让两侧各约 170 DIP
+			// 并排硬折行、行号与连接线错位。
+			layout = editor.DiffUnified
+		}
 		if a.diffVS == nil {
 			a.diffVS = &editor.DiffState{
 				Old:             editor.NewBuffer(oldText),
 				New:             editor.NewBuffer(newText),
-				Layout:          editor.DiffSplit,
+				Layout:          layout,
 				Wrap:            true,
 				ExpandUnchanged: true,
 				Connectors:      true,
 			}
+		} else {
+			a.diffVS.Layout = layout
 		}
 		if a.diffVS.Old.String() != oldText {
 			a.diffVS.Old.Set(oldText)
@@ -388,48 +398,47 @@ func (a *App) diffVisualCard(t *mgo.Theme, tr func(string, ...any) string) {
 		if st == nil || (!st.Omitted && len(st.Rows) == 0) {
 			return
 		}
-		a.section(tr("diff.visual_title"), func() {
-			if st.Omitted {
-				ant.Paragraph(tr("diff.visual_omitted"), ant.TextSecondary())
-				return
-			}
-			ant.Paragraph(tr("diff.visual_hint"), ant.TextSecondary())
-			if a.isMobile() {
-				// 移动端单列：相同行只出现一次；改动行先红后绿展示，保留原行号。
-				mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(0.5))).Children(func() {
-					for _, row := range st.Rows {
-						row := row
-						if row.Left.Present && row.Right.Present && row.Left.Kind == diffx.Equal {
-							a.diffVisualCell(t, row.Left)
-							continue
-						}
-						if row.Left.Present {
-							a.diffVisualCell(t, row.Left)
-						}
-						if row.Right.Present {
-							a.diffVisualCell(t, row.Right)
-						}
-					}
-				})
-				return
-			}
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-				mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-					ant.Paragraph(tr("diff.visual_left"), ant.TextSecondary())
-				})
-				mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-					ant.Paragraph(tr("diff.visual_right"), ant.TextSecondary())
-				})
-			})
+		// tab 名称已经是「着色对比 / Highlights」，内部不再重复同名标题。
+		if st.Omitted {
+			hintParagraph(tr("diff.visual_omitted"), ant.TextSecondary())
+			return
+		}
+		hintParagraph(tr("diff.visual_hint"), ant.TextSecondary())
+		if a.isMobile() {
+			// 移动端单列：相同行只出现一次；改动行先红后绿展示，保留原行号。
 			mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(0.5))).Children(func() {
 				for _, row := range st.Rows {
 					row := row
-					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Align(s.Stretch)).Children(func() {
+					if row.Left.Present && row.Right.Present && row.Left.Kind == diffx.Equal {
 						a.diffVisualCell(t, row.Left)
+						continue
+					}
+					if row.Left.Present {
+						a.diffVisualCell(t, row.Left)
+					}
+					if row.Right.Present {
 						a.diffVisualCell(t, row.Right)
-					})
+					}
 				}
 			})
+			return
+		}
+		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+			mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				hintParagraph(tr("diff.visual_left"), ant.TextSecondary())
+			})
+			mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				hintParagraph(tr("diff.visual_right"), ant.TextSecondary())
+			})
+		})
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(0.5))).Children(func() {
+			for _, row := range st.Rows {
+				row := row
+				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Align(s.Stretch)).Children(func() {
+					a.diffVisualCell(t, row.Left)
+					a.diffVisualCell(t, row.Right)
+				})
+			}
 		})
 	})
 }

@@ -19,7 +19,7 @@ func (a *App) dockerPageView() {
 	col.Children(func() {
 		ant.Title(tr("docker.title"), ant.H3)
 		ant.Paragraph(tr("docker.desc"))
-		ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("docker.web_degrade")))
+		liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("docker.web_degrade")))
 	})
 }
 

@@ -77,7 +77,7 @@ func (a *App) unitPage() {
 			})
 			mgo.Dynamic(func() {
 				if a.unitAutoPaused.Get() {
-					ant.Alert(tr("unit.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("unit.live_paused_desc", unitAutoMaxBytes/1024)))
+					liveAlert(tr("unit.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("unit.live_paused_desc", unitAutoMaxBytes/1024)))
 				}
 			})
 			a.errorAlert(a.unitErr)
@@ -115,8 +115,14 @@ func (a *App) unitResultRow(t *mgo.Theme, tr func(string, ...any) string, nameKe
 		})
 		return
 	}
+	// 英文单位名明显更长（如 Square kilometer (km²)）：列宽按语言取值并固定
+	// 为主题标准密度的基准，避免随 compact 缩小后标签折行、行高参差。
+	labelUnits := float32(30)
+	if a.lang.Peek() == i18n.En {
+		labelUnits = 42
+	}
 	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
-		mgo.Box().Style(s.Width(t.Space(50)), s.NoShrink(true)).Children(func() {
+		mgo.Box().Style(s.Width(ant.Light().Spacing*labelUnits), s.NoShrink(true)).Children(func() {
 			ant.Paragraph(label, ant.TextStrong())
 		})
 		mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -154,7 +160,7 @@ func (a *App) unitResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 					a.unitResultRow(t, tr, row.NameKey, row.Value)
 				}
 			})
-			ant.Button(tr("unit.copy_all"), ant.ButtonText(), ant.OnClick(func() { a.copyText(a.unitOut.Peek()) }))
+			a.linkButton(tr("unit.copy_all"), func() { a.copyText(a.unitOut.Peek()) })
 		})
 	})
 }

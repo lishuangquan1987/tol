@@ -20,7 +20,7 @@ func (a *App) netscanPageView() {
 	col.Children(func() {
 		ant.Title(tr("netscan.title"), ant.H3)
 		ant.Paragraph(tr("netscan.desc"))
-		ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("netscan.web_degrade")))
+		liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("netscan.web_degrade")))
 	})
 }
 

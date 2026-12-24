@@ -22,13 +22,13 @@ func (a *App) shotPage() {
 		ant.Paragraph(tr("shot.desc"))
 
 		if !platform.IsDesktop() {
-			ant.Alert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("shot.web_only")))
-			ant.Paragraph(tr("common.desktop_hint"), ant.TextSecondary())
+			liveAlert(tr("common.desktop_only"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("shot.web_only")))
+			hintParagraph(tr("common.desktop_hint"), ant.TextSecondary())
 			ant.Link(tr("shot.desktop_download"), "https://github.com/lishuangquan1987/tol/releases/latest")
 			return
 		}
 
-		a.section(tr("shot.title"), func() {
+		a.section(tr("shot.quick_start"), func() {
 			mgo.Dynamic(func() {
 				k := a.shotKeySig.Get()
 				_ = a.shotKeyErr.Get()
@@ -64,7 +64,7 @@ func (a *App) shotPage() {
 						ant.Tag(strconv.Itoa(i + 1))
 						mgo.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
 							ant.Paragraph(tr(st.title), ant.TextStrong())
-							ant.Paragraph(tr(st.desc), ant.TextSecondary())
+							hintParagraph(tr(st.desc), ant.TextSecondary())
 						})
 					})
 				}
@@ -89,8 +89,19 @@ func (a *App) shotPage() {
 				for _, row := range keys {
 					row := row
 					mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						ant.Tag(tr(row.keys))
-						ant.Paragraph(tr(row.desc), ant.TextSecondary())
+						if a.isMobile() {
+							ant.Tag(tr(row.keys))
+							hintParagraph(tr(row.desc), ant.TextSecondary())
+							return
+						}
+						// 桌面按键速查是两列表格：键帽列使用不随密度缩小的定宽，说明
+						// 统一从同一条竖线开始，长重做组合键也不挤乱后续说明。
+						mgo.Box().Style(s.Width(ant.Light().Spacing*60), s.NoShrink(true)).Children(func() {
+							ant.Tag(tr(row.keys))
+						})
+						mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+							hintParagraph(tr(row.desc), ant.TextSecondary())
+						})
 					})
 				}
 			})
@@ -98,7 +109,7 @@ func (a *App) shotPage() {
 
 		mgo.Dynamic(func() {
 			if msg := a.shotMsg.Get(); msg != "" {
-				ant.Alert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(msg))
+				liveAlert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(msg))
 			}
 		})
 	})

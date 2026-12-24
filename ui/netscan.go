@@ -42,9 +42,9 @@ func (a *App) netscanSweepSection(t *mgo.Theme, tr func(string, ...any) string) 
 		running := d.sweepStatus == "running"
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if running {
-				ant.Button(tr("netscan.cancel"), ant.OnClick(a.cancelNetscanSweep))
+				ant.Button(tr("netscan.cancel"), ant.AriaLabel(tr("netscan.cancel_sweep_aria")), ant.OnClick(a.cancelNetscanSweep))
 			} else {
-				ant.Button(tr("netscan.run"), ant.Primary(), ant.OnClick(a.startNetscanSweep))
+				ant.Button(tr("netscan.run"), ant.AriaLabel(tr("netscan.run_sweep_aria")), ant.Primary(), ant.OnClick(a.startNetscanSweep))
 			}
 		})
 		a.netscanSweepResults(t, tr)
@@ -57,22 +57,23 @@ func (a *App) netscanSweepResults(t *mgo.Theme, tr func(string, ...any) string) 
 		d := &a.netscan
 		d.rev.Get()
 		if d.sweepErrRaw != nil {
-			ant.Alert(a.errText(d.sweepErrRaw), ant.AlertType(ant.StatusError))
+			liveAlert(a.errText(d.sweepErrRaw), ant.AlertType(ant.StatusError))
 		}
 		switch d.sweepStatus {
 		case "running":
-			ant.Spinner(ant.SpinnerTip(tr("netscan.running", d.sweepScanned, d.sweepTotal)))
+			liveSpinner(ant.SpinnerTip(tr("netscan.running", d.sweepScanned, d.sweepTotal)))
 		case "done":
-			ant.Alert(tr("netscan.alive.done", d.sweepStats.Alive, netscanFormatElapsed(d.sweepElapsed)), ant.AlertType(ant.StatusSuccess))
+			// 计数 / 耗时只在下面的 summary 行展示一次，避免同屏重复两遍。
+			liveAlert(tr("netscan.alive.done"), ant.AlertType(ant.StatusSuccess))
 		case "canceled":
-			ant.Alert(tr("netscan.canceled"), ant.AlertType(ant.StatusWarning))
+			liveAlert(tr("netscan.canceled"), ant.AlertType(ant.StatusWarning))
 		}
 		if len(d.sweepHosts) == 0 {
 			switch d.sweepStatus {
 			case "":
-				ant.Paragraph(tr("netscan.alive.empty_hint"), ant.TextSecondary())
+				hintParagraph(tr("netscan.alive.empty_hint"), ant.TextSecondary())
 			case "done":
-				ant.Paragraph(tr("netscan.alive.none"), ant.TextSecondary())
+				hintParagraph(tr("netscan.alive.none"), ant.TextSecondary())
 			}
 			return
 		}
@@ -81,20 +82,20 @@ func (a *App) netscanSweepResults(t *mgo.Theme, tr func(string, ...any) string) 
 			elapsed = time.Since(d.sweepStart)
 		}
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ant.Paragraph(tr("netscan.alive.summary", len(d.sweepHosts), d.sweepScanned, d.sweepTotal, netscanFormatElapsed(elapsed)), ant.TextSecondary())
+			hintParagraph(tr("netscan.alive.summary", len(d.sweepHosts), d.sweepScanned, d.sweepTotal, netscanFormatElapsed(elapsed)), ant.TextSecondary())
 			a.copyFieldButton(ant.Size(ant.Small), ant.AriaLabel(tr("netscan.copy")), ant.OnClick(func() {
 				a.copyText(netscanSweepCopyText(d.sweepHosts))
 			}))
 		})
 		rows := netscanSortedHosts(d.sweepHosts)
 		if len(rows) < len(d.sweepHosts) {
-			ant.Paragraph(tr("netscan.rows_more", len(rows)), ant.TextSecondary())
+			hintParagraph(tr("netscan.rows_more", len(rows)), ant.TextSecondary())
 		}
 		for _, h := range rows {
 			ip := h.IP.String()
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Paragraph(ip, ant.TextStrong())
-				ant.Paragraph(netscan.FormatMS(h.RTT), ant.TextSecondary())
+				hintParagraph(netscan.FormatMS(h.RTT), ant.TextSecondary())
 				mgo.Box().Style(s.Grow(1))
 				ant.Button(tr("netscan.alive.scan_ports"), ant.Size(ant.Small), ant.ButtonText(), ant.OnClick(func() {
 					a.netscanScanPortsFor(ip)
@@ -119,14 +120,14 @@ func (a *App) netscanPortsSection(t *mgo.Theme, tr func(string, ...any) string) 
 		running := d.portStatus == "running"
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if running {
-				ant.Button(tr("netscan.cancel"), ant.OnClick(a.cancelNetscanPorts))
+				ant.Button(tr("netscan.cancel"), ant.AriaLabel(tr("netscan.cancel_ports_aria")), ant.OnClick(a.cancelNetscanPorts))
 			} else {
-				ant.Button(tr("netscan.run"), ant.Primary(), ant.OnClick(a.startNetscanPorts))
+				ant.Button(tr("netscan.run"), ant.AriaLabel(tr("netscan.run_ports_aria")), ant.Primary(), ant.OnClick(a.startNetscanPorts))
 			}
 			ant.Button(tr("netscan.ports.fill_common"), ant.ButtonText(), ant.Disabled(running), ant.OnClick(a.fillNetscanCommonPorts))
 		})
 		if running && d.portTotal > 5000 {
-			ant.Paragraph(tr("netscan.ports.big", d.portTotal), ant.TextSecondary())
+			hintParagraph(tr("netscan.ports.big", d.portTotal), ant.TextSecondary())
 		}
 		a.netscanPortsResults(t, tr)
 	})
@@ -138,22 +139,22 @@ func (a *App) netscanPortsResults(t *mgo.Theme, tr func(string, ...any) string) 
 		d := &a.netscan
 		d.rev.Get()
 		if d.portErrRaw != nil {
-			ant.Alert(a.errText(d.portErrRaw), ant.AlertType(ant.StatusError))
+			liveAlert(a.errText(d.portErrRaw), ant.AlertType(ant.StatusError))
 		}
 		switch d.portStatus {
 		case "running":
-			ant.Spinner(ant.SpinnerTip(tr("netscan.running", d.portScanned, d.portTotal)))
+			liveSpinner(ant.SpinnerTip(tr("netscan.running", d.portScanned, d.portTotal)))
 		case "done":
-			ant.Alert(tr("netscan.ports.done", d.portStats.Open, netscanFormatElapsed(d.portElapsed)), ant.AlertType(ant.StatusSuccess))
+			liveAlert(tr("netscan.ports.done"), ant.AlertType(ant.StatusSuccess))
 		case "canceled":
-			ant.Alert(tr("netscan.canceled"), ant.AlertType(ant.StatusWarning))
+			liveAlert(tr("netscan.canceled"), ant.AlertType(ant.StatusWarning))
 		}
 		if d.portStatus == "" {
-			ant.Paragraph(tr("netscan.ports.empty_hint"), ant.TextSecondary())
+			hintParagraph(tr("netscan.ports.empty_hint"), ant.TextSecondary())
 		}
 		if len(d.portOpen) == 0 {
 			if d.portStatus == "done" || d.portStatus == "canceled" {
-				ant.Paragraph(tr("netscan.ports.none"), ant.TextSecondary())
+				hintParagraph(tr("netscan.ports.none"), ant.TextSecondary())
 			}
 			return
 		}
@@ -164,9 +165,9 @@ func (a *App) netscanPortsResults(t *mgo.Theme, tr func(string, ...any) string) 
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if d.portStatus == "running" {
 				// 运行中只有 Open 数与进度是实时的（Closed / Filtered 随扫描结束汇总）。
-				ant.Paragraph(tr("netscan.ports.summary_live", len(d.portOpen), d.portScanned, d.portTotal, netscanFormatElapsed(elapsed)), ant.TextSecondary())
+				hintParagraph(tr("netscan.ports.summary_live", len(d.portOpen), d.portScanned, d.portTotal, netscanFormatElapsed(elapsed)), ant.TextSecondary())
 			} else {
-				ant.Paragraph(tr("netscan.ports.summary", d.portStats.Open, d.portStats.Closed, d.portStats.Filtered, d.portScanned, d.portTotal, netscanFormatElapsed(elapsed)), ant.TextSecondary())
+				hintParagraph(tr("netscan.ports.summary", d.portStats.Open, d.portStats.Closed, d.portStats.Filtered, d.portScanned, d.portTotal, netscanFormatElapsed(elapsed)), ant.TextSecondary())
 			}
 			a.copyFieldButton(ant.Size(ant.Small), ant.AriaLabel(tr("netscan.copy")), ant.OnClick(func() {
 				a.copyText(netscanPortsCopyText(d.portTarget, d.portOpen, d.portStats))
@@ -174,7 +175,7 @@ func (a *App) netscanPortsResults(t *mgo.Theme, tr func(string, ...any) string) 
 		})
 		rows := netscanSortedPorts(d.portOpen)
 		if len(rows) < len(d.portOpen) {
-			ant.Paragraph(tr("netscan.rows_more", len(rows)), ant.TextSecondary())
+			hintParagraph(tr("netscan.rows_more", len(rows)), ant.TextSecondary())
 		}
 		for _, p := range rows {
 			addr := d.portTarget + ":" + strconv.FormatUint(uint64(p.Port), 10)
@@ -183,7 +184,7 @@ func (a *App) netscanPortsResults(t *mgo.Theme, tr func(string, ...any) string) 
 				if name := netscan.ServiceName(p.Port); name != "" {
 					ant.Tag(name)
 				}
-				ant.Paragraph(netscan.FormatMS(p.RTT), ant.TextSecondary())
+				hintParagraph(netscan.FormatMS(p.RTT), ant.TextSecondary())
 				mgo.Box().Style(s.Grow(1))
 				a.copyFieldButton(ant.Size(ant.Small), ant.AriaLabel(a.t("common.copy")), ant.OnClick(func() { a.copyText(addr) }))
 			})

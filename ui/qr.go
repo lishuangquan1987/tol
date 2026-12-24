@@ -86,10 +86,10 @@ func (a *App) qrPage() {
 
 		textArea(a.qrIn, 3, tr("qr.placeholder"), tr("qr.aria"), a.onQRContentChanged)
 
-		ant.Paragraph(tr("qr.batch_hint"), ant.TextSecondary())
+		hintParagraph(tr("qr.batch_hint"), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if a.qrAutoPaused.Get() {
-				ant.Alert(tr("qr.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.live_paused_desc", qrAutoMaxBytes/1024)))
+				liveAlert(tr("qr.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.live_paused_desc", qrAutoMaxBytes/1024)))
 			}
 		})
 
@@ -118,7 +118,7 @@ func (a *App) qrPage() {
 						mgo.Box().Style(s.Width(t.Space(5)), s.Height(t.Space(5)), s.Background(c), s.BorderWidth(1), s.BorderColor(border), s.Radius(4))
 					})
 					mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-						ant.TextInput(sig, ant.AriaLabel(tr(labelKey)), ant.Placeholder(fallback), ant.OnChange(a.scheduleQR))
+						mutedTextInput(sig, fallback, tr(labelKey), false, a.scheduleQR)
 					})
 				})
 			})
@@ -144,20 +144,25 @@ func (a *App) qrPage() {
 				_ = a.qrPNGSig.Get()
 				a.section(tr("qr.preview_title"), func() {
 					if strings.TrimSpace(text) == "" {
-						ant.Paragraph(tr("qr.empty"), ant.TextSecondary())
+						hintParagraph(tr("qr.empty"), ant.TextSecondary())
 						return
 					}
 					if paused {
-						ant.Paragraph(tr("qr.live_paused_title"), ant.TextSecondary())
+						hintParagraph(tr("qr.live_paused_title"), ant.TextSecondary())
 						return
 					}
 					if errText != "" {
-						ant.Paragraph(tr("qr.preview_error"), ant.TextSecondary())
+						hintParagraph(tr("qr.preview_error"), ant.TextSecondary())
 						return
 					}
 					if len(a.qrPNG) > 0 && a.qrPNGFor == strings.TrimSpace(text) {
 						if bm, err := mgo.DecodeBitmap(a.qrPNG); err == nil {
-							ant.Image(bm, ant.ImageWidth(56), ant.ImagePreview(true))
+							// 用原生 Image 直接显示已渲染位图（含 Logo）。ant.Image 即使关掉
+							// 预览也会内建隐藏的 DialogBase，在标题与图之间留下一大块空位。
+							mgo.Image(bm).Style(
+								s.Width(t.Space(56)), s.Height(t.Space(56)),
+								s.AlignSelf(s.Start), s.Radius(t.Radius),
+							).Label(tr("qr.preview_title"))
 							return
 						}
 					}
@@ -181,21 +186,26 @@ func (a *App) qrPage() {
 							a.runQRNow(false)
 						}
 					}))
-					ant.Button(tr("qr.save_png"), ant.OnClick(a.saveQRPNG))
-					ant.Button(tr("qr.save_svg"), ant.OnClick(a.saveQRSVG))
+					mgo.Dynamic(func() {
+						_ = a.qrPNGSig.Get()
+						pngReady := len(a.qrPNG) > 0 && a.qrPNGFor == strings.TrimSpace(a.qrIn.Peek())
+						svgReady := a.qrOut.Get() != ""
+						ant.Button(tr("qr.save_png"), ant.Disabled(!pngReady), ant.OnClick(a.saveQRPNG))
+						ant.Button(tr("qr.save_svg"), ant.Disabled(!svgReady), ant.OnClick(a.saveQRSVG))
+					})
 				})
 				mgo.Dynamic(func() {
 					if name := a.qrSave.Get(); name != "" {
-						ant.Alert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", name)))
+						liveAlert(tr("common.brand"), ant.AlertType(ant.StatusSuccess), ant.AlertDescription(tr("common.save_done", name)))
 					}
 				})
 				mgo.Dynamic(func() {
 					_ = a.qrPNGSig.Get()
 					if len(a.qrLogo) > 0 {
-						ant.Paragraph(tr("qr.logo_loaded", len(a.qrLogo)), ant.TextSecondary())
+						hintParagraph(tr("qr.logo_loaded", len(a.qrLogo)), ant.TextSecondary())
 					}
 					if e := a.qrPNGErr.Get(); e != "" {
-						ant.Paragraph(e, ant.TextSecondary())
+						hintParagraph(e, ant.TextSecondary())
 					}
 				})
 			})
@@ -206,7 +216,7 @@ func (a *App) qrPage() {
 				logoCard()
 			})
 		} else {
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(func() {
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Start)).Children(func() {
 				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(previewCard)
 				mgo.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(logoCard)
 			})
@@ -216,7 +226,7 @@ func (a *App) qrPage() {
 
 		// 模板生成
 		a.section(tr("qr.template_title"), func() {
-			ant.Paragraph(tr("qr.template_hint"), ant.TextSecondary())
+			hintParagraph(tr("qr.template_hint"), ant.TextSecondary())
 			kindSelect := func() {
 				mgo.Dynamic(func() {
 					items := make([]ant.SelectItem[string], 0, len(qrTplKinds))
@@ -238,7 +248,7 @@ func (a *App) qrPage() {
 						ant.Paragraph(tr("qr.template_kind"), ant.TextStrong())
 						kindSelect()
 					})
-					ant.Button(tr("qr.template_apply"), ant.Primary(), ant.OnClick(a.applyQRTemplate))
+					ant.Button(tr("qr.template_apply"), ant.Primary(), ant.OnClick(a.applyQRTemplate)).Style(s.AlignSelf(s.End))
 				})
 			}
 			mgo.DynamicOn(a.qrTplName.Get, func(kind string) {
@@ -248,11 +258,11 @@ func (a *App) qrPage() {
 
 		// 反向解码
 		a.section(tr("qr.decode_title"), func() {
-			ant.Paragraph(tr("qr.decode_desc", qrDecAutoMaxBytes/1024), ant.TextSecondary())
+			hintParagraph(tr("qr.decode_desc", qrDecAutoMaxBytes/1024), ant.TextSecondary())
 			textArea(a.qrDecB64, 3, tr("qr.decode_placeholder"), tr("qr.decode_placeholder"), a.scheduleQRDecode)
 			mgo.Dynamic(func() {
 				if a.qrDecAutoPaused.Get() {
-					ant.Alert(tr("qr.decode_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.decode_paused_desc", qrDecAutoMaxBytes/1024)))
+					liveAlert(tr("qr.decode_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("qr.decode_paused_desc", qrDecAutoMaxBytes/1024)))
 				}
 			})
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -623,7 +633,7 @@ func (a *App) qrTemplateFields(kind string, tr func(string, ...any) string, t *m
 	textField := func(label string, sig *mgo.Signal[string]) {
 		mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(18)), s.Gap(t.Space(1))).Children(func() {
 			ant.Paragraph(label, ant.TextStrong())
-			ant.TextInput(sig, ant.AriaLabel(label), ant.OnChange(a.scheduleQRTemplate))
+			mutedTextInput(sig, "", label, false, a.scheduleQRTemplate)
 		})
 	}
 	row := func(fn func()) {

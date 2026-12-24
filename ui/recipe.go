@@ -121,12 +121,12 @@ func (a *App) recipePage() {
 
 		mgo.Dynamic(func() {
 			if k := a.recipeErr.Get(); k != "" {
-				ant.Alert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(tr(k, a.recipeErrArgs...)))
+				liveAlert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(tr(k, a.recipeErrArgs...)))
 			}
 		})
 		mgo.Dynamic(func() {
 			if a.recipeAutoPaused.Get() {
-				ant.Alert(tr("recipe.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("recipe.live_paused_desc", recipeAutoMaxBytes/1024)))
+				liveAlert(tr("recipe.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("recipe.live_paused_desc", recipeAutoMaxBytes/1024)))
 			}
 		})
 		a.recipeFinalCard(t, tr)
@@ -134,7 +134,7 @@ func (a *App) recipePage() {
 		ant.Title(tr("recipe.steps_title"), ant.H4)
 		mgo.DynamicOn(a.recipeRev.Get, func(int) {
 			if len(a.recipeSteps) == 0 {
-				ant.Paragraph(tr("recipe.empty_steps"), ant.TextSecondary())
+				hintParagraph(tr("recipe.empty_steps"), ant.TextSecondary())
 				return
 			}
 			for i := range a.recipeSteps {
@@ -143,7 +143,7 @@ func (a *App) recipePage() {
 		})
 
 		ant.Card(tr("recipe.templates_title"), func() {
-			ant.Paragraph(tr("recipe.templates_desc"), ant.TextSecondary())
+			hintParagraph(tr("recipe.templates_desc"), ant.TextSecondary())
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				for _, tpl := range recipeTemplates {
 					tpl := tpl
@@ -160,7 +160,7 @@ func (a *App) recipePage() {
 		})
 
 		ant.Card(tr("recipe.share_title"), func() {
-			ant.Paragraph(tr("recipe.share_desc"), ant.TextSecondary())
+			hintParagraph(tr("recipe.share_desc"), ant.TextSecondary())
 			textArea(a.recipeShare, 2, tr("recipe.share_placeholder"), tr("recipe.share_aria"), nil)
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ant.Button(tr("recipe.export"), ant.OnClick(func() {
@@ -208,10 +208,7 @@ func (a *App) recipeStepCard(i int) {
 					return
 				}
 				mgo.Column().Style(a.fieldStyle(), s.MinWidth(t.Space(24))).Children(func() {
-					ant.TextInput(st.arg,
-						ant.Placeholder(tr("recipe.arg_jq")),
-						ant.AriaLabel(tr("recipe.arg_aria", i+1)),
-						ant.OnChange(a.recipeStepsEdited))
+					mutedTextInput(st.arg, tr("recipe.arg_jq"), tr("recipe.arg_aria", i+1), false, a.recipeStepsEdited)
 				})
 			})
 			if i > 0 {
@@ -225,12 +222,12 @@ func (a *App) recipeStepCard(i int) {
 
 		mgo.DynamicOn(a.recipeRev.Get, func(int) {
 			if i >= len(a.recipeResults) {
-				ant.Paragraph(tr("recipe.not_run"), ant.TextSecondary())
+				hintParagraph(tr("recipe.not_run"), ant.TextSecondary())
 				return
 			}
 			r := a.recipeResults[i]
 			if r.Err != nil {
-				ant.Alert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(a.errText(r.Err)))
+				liveAlert(tr("common.error_title"), ant.AlertType(ant.StatusError), ant.AlertDescription(a.errText(r.Err)))
 				return
 			}
 			ant.Paragraph(tr("recipe.output_title"), ant.TextStrong())
@@ -240,9 +237,7 @@ func (a *App) recipeStepCard(i int) {
 				a.codeBlock(a.clip(r.Output))
 			}
 			out := r.Output
-			mgo.Row().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
-				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(out) }))
-			})
+			a.linkButton(tr("common.copy_result"), func() { a.copyText(out) })
 		})
 	})
 }
@@ -353,25 +348,27 @@ func (a *App) recipeFinalCard(t *mgo.Theme, tr func(string, ...any) string) {
 		last := a.recipeResults[len(a.recipeResults)-1]
 		if last.Err != nil {
 			if summary := a.recipeSummary.Get(); summary != "" {
-				ant.Alert(summary, ant.AlertType(ant.StatusWarning))
+				liveAlert(summary, ant.AlertType(ant.StatusWarning))
 			}
 			return
 		}
 		ant.Card(tr("recipe.result_title"), func() {
 			if summary := a.recipeSummary.Get(); summary != "" {
-				ant.Paragraph(summary, ant.TextSecondary())
+				hintParagraph(summary, ant.TextSecondary())
 			}
-			if recipe.IsBinary(last.Output) {
-				ant.Paragraph(tr("recipe.binary_output", len(last.Output)), ant.TextSecondary())
-			} else {
-				a.codeBlock(a.clip(last.Output))
-			}
+			// 动作先于预览：把最常用的「复制结果 / 用作输入」留在卡片顶部，不再等滚过
+			// 整段输出才找到；预览限高（12 行）并把「步骤」区拉回首屏。
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() { a.copyText(last.Output) }))
+				a.linkButton(tr("common.copy_result"), func() { a.copyText(last.Output) })
 				if !recipe.IsBinary(last.Output) {
-					ant.Button(tr("recipe.apply_input"), ant.ButtonText(), ant.OnClick(a.applyRecipeFinalResult))
+					a.linkButton(tr("recipe.apply_input"), a.applyRecipeFinalResult)
 				}
 			})
+			if recipe.IsBinary(last.Output) {
+				hintParagraph(tr("recipe.binary_output", len(last.Output)), ant.TextSecondary())
+			} else {
+				a.codeBlockLimited(a.clip(last.Output), 12)
+			}
 		})
 	})
 }

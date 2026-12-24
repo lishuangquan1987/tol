@@ -78,16 +78,12 @@ func (a *App) regexPage() {
 			})
 			mgo.Dynamic(func() {
 				if a.rePCRE.Get() {
-					ant.Paragraph(tr("regex.pcre_on_hint"), ant.TextSecondary())
+					hintParagraph(tr("regex.pcre_on_hint"), ant.TextSecondary())
 				}
 			})
 
 			a.inlineFieldRow(t, func() {
-				ant.TextInput(a.reRepl,
-					ant.Size(ant.Small),
-					ant.Placeholder(tr("regex.repl_placeholder")),
-					ant.AriaLabel(tr("regex.repl_aria")),
-					ant.OnChange(a.scheduleRegex))
+				mutedTextInput(a.reRepl, tr("regex.repl_placeholder"), tr("regex.repl_aria"), true, a.scheduleRegex)
 			}, func() {
 				ant.Button(tr("regex.find"), ant.Size(ant.Small), ant.Primary(), ant.OnClick(func() { a.runRegex("find") }))
 				ant.Button(tr("regex.replace"), ant.Size(ant.Small), ant.OnClick(func() { a.runRegex("replace") }))
@@ -148,7 +144,7 @@ func (a *App) regexPage() {
 				func() {
 					a.resultPanel(func() {
 						mgo.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0)).Children(func() {
-							ant.Paragraph(tr("regex.presets_hint"), ant.TextSecondary())
+							hintParagraph(tr("regex.presets_hint"), ant.TextSecondary())
 							mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
 								for _, p := range regexx.Presets {
 									p := p
@@ -315,39 +311,45 @@ func (a *App) regexFeedback(t *mgo.Theme, tr func(string, ...any) string) {
 		st := a.reView.Get()
 		pick := a.rePick.Get()
 		if st == nil || st.Mode == "" {
-			a.section(tr("regex.result_title"), func() {
-				ant.Paragraph(tr("regex.empty_hint"), ant.TextSecondary())
+			a.section("", func() {
+				hintParagraph(tr("regex.empty_hint"), ant.TextSecondary())
 			})
 			return
 		}
 		if st.Mode == "replace" {
 			a.regexReplaceResult(t, tr, st)
 		}
-		a.regexMatchesCard(t, tr, st, pick)
+		a.regexMatchesCard(t, tr, st, pick, st.Mode == "replace")
 	})
 }
 
 func (a *App) regexReplaceResult(t *mgo.Theme, tr func(string, ...any) string, st *regexViewState) {
 	a.section(tr("regex.replace_result_title"), func() {
 		if st.Output == "" {
-			ant.Paragraph(tr("regex.replace_empty"), ant.TextSecondary())
+			hintParagraph(tr("regex.replace_empty"), ant.TextSecondary())
 		} else {
 			a.codeBlock(a.clip(st.Output))
 		}
 		if st.Output == "" {
 			return
 		}
-		ant.Button(tr("common.copy_result"), ant.ButtonText(), ant.OnClick(func() {
+		a.linkButton(tr("common.copy_result"), func() {
 			a.copyText(st.Output)
-		}))
+		})
 	})
 }
 
-func (a *App) regexMatchesCard(t *mgo.Theme, tr func(string, ...any) string, st *regexViewState, pick int) {
-	a.section(tr("regex.result_title"), func() {
+func (a *App) regexMatchesCard(t *mgo.Theme, tr func(string, ...any) string, st *regexViewState, pick int, showTitle bool) {
+	title := ""
+	if showTitle {
+		// 替换模式下上面已有「替换结果」，这里的匹配明细需用不同标题区分；find 模式的
+		// tab 本身已叫「结果」，不在正文重复。
+		title = tr("regex.matches_title")
+	}
+	a.section(title, func() {
 		if len(st.Matches) == 0 {
 			ant.Tag(tr("regex.count", 0))
-			ant.Paragraph(tr("regex.none"), ant.TextSecondary())
+			hintParagraph(tr("regex.none"), ant.TextSecondary())
 			return
 		}
 
@@ -365,16 +367,16 @@ func (a *App) regexMatchesCard(t *mgo.Theme, tr func(string, ...any) string, st 
 			ant.Paragraph(tr("regex.truncated", regexx.MaxMatches), ant.TextWarning())
 		}
 		if shown < len(st.Matches) {
-			ant.Paragraph(tr("regex.preview_limited", shown, len(st.Matches), regexPreviewMaxMatches), ant.TextSecondary())
+			hintParagraph(tr("regex.preview_limited", shown, len(st.Matches), regexPreviewMaxMatches), ant.TextSecondary())
 		}
 
 		if len(st.Input) > regexPreviewMaxBytes {
-			ant.Paragraph(tr("regex.preview_too_large", regexPreviewMaxBytes/1024), ant.TextSecondary())
+			hintParagraph(tr("regex.preview_too_large", regexPreviewMaxBytes/1024), ant.TextSecondary())
 		} else {
 			a.regexHighlight(t, st.Input, st.Matches, pick, shown)
 		}
 		if regexHasZeroWidth(st.Matches[:shown]) {
-			ant.Paragraph(tr("regex.zero_width_hint"), ant.TextSecondary())
+			hintParagraph(tr("regex.zero_width_hint"), ant.TextSecondary())
 		}
 
 		line, col := regexLineCol(st.Input, m.Index)
@@ -422,7 +424,7 @@ func (a *App) regexMatchesCard(t *mgo.Theme, tr func(string, ...any) string, st 
 			{Title: tr("regex.col_position"), ID: "position", Width: t.Space(24)},
 		}, rows, ant.TableBordered(), ant.TableSize(ant.Small))
 		if regexHasClippedValue(m) {
-			ant.Paragraph(tr("regex.value_clipped_hint", regexValuePreviewRunes), ant.TextSecondary())
+			hintParagraph(tr("regex.value_clipped_hint", regexValuePreviewRunes), ant.TextSecondary())
 		}
 	})
 }

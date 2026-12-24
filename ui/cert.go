@@ -40,7 +40,7 @@ func (a *App) certPage() {
 			})
 			mgo.Dynamic(func() {
 				if a.certAutoPaused.Get() {
-					ant.Alert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
+					liveAlert(tr("cert.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("cert.live_paused_desc", certAutoMaxBytes/1024)))
 				}
 			})
 			a.errorAlert(a.certErr)
@@ -67,6 +67,18 @@ func (a *App) certPage() {
 				}
 				ptr := a.certInfos.Get()
 				if ptr == nil || len(*ptr) == 0 {
+					if a.certErr.Get() != "" {
+						// 解析失败时仍保留与输入框同顶同底的结果面板，只给一行说明；
+						// 不再叠空态插画，也不让右栏整块边界突然消失。
+						a.resultPanel(func() {
+							hintParagraph(tr("cert.error_hint"), ant.TextSecondary())
+						})
+					}
+					if a.certAutoPaused.Get() {
+						a.resultPanel(func() {
+							hintParagraph(tr("workbench.paused_hint"), ant.TextSecondary())
+						})
+					}
 					return
 				}
 				a.resultPanel(func() {
@@ -186,7 +198,7 @@ func (a *App) certDataRow(t *mgo.Theme, tr func(string, ...any) string, labelKey
 		return
 	}
 	mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
-		mgo.Box().Style(s.Width(t.Space(33)), s.NoShrink(true)).Children(func() {
+		mgo.Box().Style(s.Width(t.Space(36)), s.NoShrink(true)).Children(func() {
 			ant.Paragraph(label, ant.TextStrong())
 		})
 		mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -220,9 +232,9 @@ func (a *App) certResultCard(t *mgo.Theme, tr func(string, ...any) string) {
 		statusText := tr(statusKey, days)
 		switch statusKey {
 		case "cert.status_expired":
-			ant.Alert(statusText, ant.AlertType(ant.StatusError))
+			liveAlert(statusText, ant.AlertType(ant.StatusError))
 		case "cert.status_not_yet":
-			ant.Alert(statusText, ant.AlertType(ant.StatusWarning))
+			liveAlert(statusText, ant.AlertType(ant.StatusWarning))
 		default:
 			ant.Paragraph(statusText, ant.TextStrong(), ant.TextSuccess())
 		}

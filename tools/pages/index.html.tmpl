@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)" />
 <title>TOL · 程序员日常工具箱</title>
-<meta name="description" content="TOL 是面向个人开发者的本地优先工具箱：JSON 工作台、转义、时间戳、哈希与密码、正则、文本对比，粘贴即用。纯 Go + WebAssembly，在浏览器里运行，数据不出本机。" />
+<meta id="page-desc" name="description" content="TOL 是面向个人开发者的本地优先工具箱：JSON 工作台、转义、时间戳、哈希与密码、正则、文本对比，粘贴即用。纯 Go + WebAssembly，在浏览器里运行，数据不出本机。" />
 <link rel="canonical" href="{{SITE}}/" />
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 <script>
@@ -42,9 +42,35 @@ window.__tolWasm = (async () => {
 window.__tolWasm.catch(() => {});
 </script>
 <meta property="og:type" content="website" />
-<meta property="og:title" content="TOL · 程序员日常工具箱" />
-<meta property="og:description" content="JSON 工作台、转义、时间戳、哈希与密码、正则、文本对比。粘贴即用，在浏览器里运行，数据不出本机。" />
+<meta id="og-title" property="og:title" content="TOL · 程序员日常工具箱" />
+<meta id="og-desc" property="og:description" content="JSON 工作台、转义、时间戳、哈希与密码、正则、文本对比。粘贴即用，在浏览器里运行，数据不出本机。" />
 <meta property="og:url" content="{{SITE}}/" />
+<script>
+// 加载页在 wasm 运行前就选择语言：优先使用应用保存的语言（MyGo 存在
+// localStorage 的 mygo:locale），否则按浏览器语言，未识别时与应用一致回退中文。
+(function () {
+  var tag = "";
+  try { tag = localStorage.getItem("mygo:locale") || ""; } catch (e) {}
+  if (!tag) {
+    var langs = navigator.languages && navigator.languages.length
+      ? navigator.languages : [navigator.language || ""];
+    for (var i = 0; i < langs.length && !tag; i++) {
+      if (/^(?:en|zh)(?:-|$)/i.test(langs[i])) tag = langs[i];
+    }
+  }
+  var en = /^en(?:-|$)/i.test(tag);
+  window.__tolBootEn = en;
+  if (en) {
+    document.documentElement.lang = "en";
+    document.title = "TOL · Developer toolbox";
+    document.getElementById("page-desc").setAttribute("content",
+      "TOL is a local-first toolbox for developers: JSON, escaping, timestamps, hashing, regex and text diff. Pure Go + WebAssembly; it runs in your browser and your data stays on this device.");
+    document.getElementById("og-title").setAttribute("content", "TOL · Developer toolbox");
+    document.getElementById("og-desc").setAttribute("content",
+      "JSON, escaping, timestamps, hashing, regex and text diff. Paste and go, all in your browser.");
+  }
+})();
+</script>
 <style>
   :root { color-scheme: light dark; }
   html, body { margin: 0; height: 100%; overscroll-behavior: none; }
@@ -77,18 +103,43 @@ window.__tolWasm.catch(() => {});
 </head>
 <body>
 <noscript><div class="noscript"><h1>TOL</h1>
-<p>程序员日常工具箱（JSON 工作台、转义、时间戳、哈希与密码、正则、文本对比）。在线预览需要启用 JavaScript 与 WebAssembly。</p>
-<p>也可以从 <a href="https://github.com/lishuangquan1987/tol/releases">GitHub Releases</a> 下载 Windows / macOS / Linux 桌面版。</p></div></noscript>
+<p lang="zh-CN">程序员日常工具箱（JSON 工作台、转义、时间戳、哈希与密码、正则、文本对比）。在线预览需要启用 JavaScript 与 WebAssembly。</p>
+<p lang="en">Developer toolbox for JSON, escaping, timestamps, hashing, regex and text diff. The online preview needs JavaScript and WebAssembly.</p>
+<p lang="zh-CN">也可以从 <a href="https://github.com/lishuangquan1987/tol/releases">GitHub Releases</a> 下载 Windows / macOS / Linux 桌面版。</p>
+<p lang="en">You can also download the desktop app for Windows / macOS / Linux from <a href="https://github.com/lishuangquan1987/tol/releases">GitHub Releases</a>.</p>
+</div></noscript>
 <div class="boot">
   <div class="brand">TOL</div>
-  <div class="sub">程序员日常工具箱 · 正在加载 WebAssembly…</div>
+  <div class="sub" id="boot-sub">程序员日常工具箱 · 正在加载 WebAssembly…</div>
   <div class="bar"><i></i></div>
-  <div class="stat">正在下载 {{WASM_MB}} MB…</div>
+  <div class="stat" id="boot-stat">正在下载 {{WASM_MB}} MB…</div>
 </div>
 <div class="ver">v{{VERSION}}</div>
-<div class="links"><a href="https://github.com/lishuangquan1987/tol">GitHub</a><a href="https://github.com/lishuangquan1987/tol/releases">桌面版下载</a></div>
+<div class="links"><a href="https://github.com/lishuangquan1987/tol">GitHub</a><a id="boot-desktop" href="https://github.com/lishuangquan1987/tol/releases">桌面版下载</a></div>
 <script src="wasm_exec.js"></script>
 <script>
+const L = window.__tolBootEn ? {
+  sub: "Developer toolbox · Loading WebAssembly…",
+  initial: "Downloading {{WASM_MB}} MB…",
+  unzipping: "Unzipping and starting…",
+  downloading: (got, total) => "Downloading " + got + " / " + total + " MB",
+  downloaded: got => "Downloaded " + got + " MB",
+  starting: "Starting…",
+  failed: "The app did not load: ",
+  desktop: "Desktop download",
+} : {
+  sub: "程序员日常工具箱 · 正在加载 WebAssembly…",
+  initial: "正在下载 {{WASM_MB}} MB…",
+  unzipping: "正在解压并启动…",
+  downloading: (got, total) => "正在下载 " + got + " / " + total + " MB",
+  downloaded: got => "已下载 " + got + " MB",
+  starting: "正在启动…",
+  failed: "应用加载失败：",
+  desktop: "桌面版下载",
+};
+document.getElementById("boot-sub").textContent = L.sub;
+document.getElementById("boot-stat").textContent = L.initial;
+document.getElementById("boot-desktop").textContent = L.desktop;
 async function boot() {
   const bar = document.querySelector(".bar i");
   const stat = document.querySelector(".stat");
@@ -96,11 +147,9 @@ async function boot() {
   const tick = (got, total) => {
     if (total > 0) {
       bar.style.width = Math.min(100, got / total * 100) + "%";
-      stat.textContent = got >= total
-        ? "正在解压并启动…"
-        : "正在下载 " + mb(got) + " / " + mb(total) + " MB";
+      stat.textContent = got >= total ? L.unzipping : L.downloading(mb(got), mb(total));
     } else {
-      stat.textContent = "已下载 " + mb(got) + " MB";
+      stat.textContent = L.downloaded(mb(got));
     }
   };
   const resp = await window.__tolWasm;
@@ -139,14 +188,14 @@ async function boot() {
     const bytes = await new Response(ds).arrayBuffer();
     ({ instance } = await WebAssembly.instantiate(bytes, go.importObject));
   }
-  stat.textContent = "正在启动…";
+  stat.textContent = L.starting;
   go.run(instance);
   document.querySelector(".boot").remove();
 }
 boot().catch(e => {
   const p = document.createElement("p");
   p.className = "error";
-  p.textContent = "The app did not load: " + e;
+  p.textContent = L.failed + e;
   document.body.replaceChildren(p);
 });
 </script>

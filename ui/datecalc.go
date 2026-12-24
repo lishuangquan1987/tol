@@ -22,16 +22,20 @@ func (a *App) dateCalcPage() {
 		if a.isMobile() {
 			fieldStyle = s.Width(s.Fill)
 		}
-		field := func(labelKey string, sig *mgo.Signal[string], ph string) {
+		field := func(labelKey string, sig *mgo.Signal[string], ph string, primary bool) {
 			mgo.Column().Style(fieldStyle, s.MinWidth(t.Space(22)), s.Gap(t.Space(1))).Children(func() {
 				ant.Paragraph(tr(labelKey), ant.TextStrong())
-				ant.TextInput(sig, ant.Placeholder(ph), ant.AriaLabel(tr(labelKey)), ant.OnChange(a.scheduleDate))
+				if primary {
+					mainTextInput(sig, ph, tr(labelKey), a.scheduleDate)
+				} else {
+					mutedTextInput(sig, ph, tr(labelKey), false, a.scheduleDate)
+				}
 			})
 		}
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.End)).Children(func() {
-			field("time.date_start", a.dateA, "2024-01-01")
-			field("time.date_end", a.dateB, "2024-12-31")
-			field("time.date_offset", a.dateOffset, "30")
+			field("time.date_start", a.dateA, "2024-01-01", true)
+			field("time.date_end", a.dateB, "2024-12-31", false)
+			field("time.date_offset", a.dateOffset, "30", false)
 		})
 		mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ant.Button(tr("time.date_btn"), ant.Primary(), ant.OnClick(a.runDate))

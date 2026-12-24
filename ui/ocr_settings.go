@@ -30,7 +30,9 @@ func ocrEngineStatusText(tr func(string, ...any) string, c *ocrController) strin
 // ocrModelStatusText 是托管模型状态的一行本地化文案。
 func ocrModelStatusText(tr func(string, ...any) string, c *ocrController) string {
 	if !c.checked && c.modelDir == "" && len(c.missing) == 0 {
-		return tr("ocr.checking")
+		// 引擎与模型两队探测同时未完成时，用不同措辞区分，避免设置页出现
+		// 两遍一模一样的「正在检测 Tesseract…」。
+		return tr("ocr.checking_models")
 	}
 	if c.statusErr != nil {
 		return tr("ocr.model_dir_failed")
@@ -73,14 +75,14 @@ func (a *App) ocrSettingsCard(t *mgo.Theme, tr func(string, ...any) string) {
 	c := a.ocrCtl()
 	ant.Card(tr("settings.ocr_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-			ant.Paragraph(tr("settings.ocr_desc"), ant.TextSecondary())
+			hintParagraph(tr("settings.ocr_desc"), ant.TextSecondary())
 			mgo.Dynamic(func() {
 				_ = c.rev.Get()
 				busy := c.jobKind != ocrJobNone
 				stillRunning := errors.Is(c.jobErr, platform.ErrOCRInstallerStillRunning)
 
 				// 引擎
-				ant.Paragraph(ocrEngineStatusText(tr, c), ant.TextStrong())
+				liveStatusParagraph(ocrEngineStatusText(tr, c), ant.TextStrong())
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					if !c.checked || !c.engine.Found {
 						ant.Button(tr("ocr.install"), ant.Primary(), ant.Disabled(busy || stillRunning), ant.OnClick(a.startOCRInstall))
@@ -90,7 +92,7 @@ func (a *App) ocrSettingsCard(t *mgo.Theme, tr func(string, ...any) string) {
 				})
 
 				// 模型
-				ant.Paragraph(ocrModelStatusText(tr, c), ant.TextStrong())
+				liveStatusParagraph(ocrModelStatusText(tr, c), ant.TextStrong())
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					if len(c.missing) > 0 || c.statusErr != nil {
 						ant.Button(tr("ocr.download_models"), ant.Primary(), ant.Disabled(busy), ant.OnClick(a.startOCRModelDownload))
@@ -99,31 +101,31 @@ func (a *App) ocrSettingsCard(t *mgo.Theme, tr func(string, ...any) string) {
 					}
 				})
 				if c.modelDir != "" {
-					ant.Paragraph(tr("ocr.model_dir", c.modelDir), ant.TextSecondary())
+					hintParagraph(tr("ocr.model_dir", c.modelDir), ant.TextSecondary())
 				}
 
 				// 当前准备任务
 				switch c.jobKind {
 				case ocrJobInstallerDownload:
-					ant.Paragraph(tr("ocr.downloading_installer"))
-					ant.Paragraph(tr("ocr.progress", c.jobPercent, ocrSpeedText(c.jobBPS)), ant.TextSecondary())
+					liveStatusParagraph(tr("ocr.downloading_installer"))
+					liveHintParagraph(tr("ocr.progress", c.jobPercent, ocrSpeedText(c.jobBPS)), ant.TextSecondary())
 					ant.Button(tr("ocr.cancel"), ant.ButtonText(), ant.OnClick(a.cancelOCRJob))
 				case ocrJobInstalling:
-					ant.Paragraph(tr("ocr.installing"))
+					liveStatusParagraph(tr("ocr.installing"))
 				case ocrJobModelsDownload:
-					ant.Paragraph(tr("ocr.downloading_models"))
-					ant.Paragraph(tr("ocr.progress", c.jobPercent, ocrSpeedText(c.jobBPS)), ant.TextSecondary())
+					liveStatusParagraph(tr("ocr.downloading_models"))
+					liveHintParagraph(tr("ocr.progress", c.jobPercent, ocrSpeedText(c.jobBPS)), ant.TextSecondary())
 					ant.Button(tr("ocr.cancel"), ant.ButtonText(), ant.OnClick(a.cancelOCRJob))
 				}
 				if c.jobErr != nil {
-					ant.Alert(ocrErrText(tr, c.jobErr), ant.AlertType(ant.StatusError))
+					liveAlert(ocrErrText(tr, c.jobErr), ant.AlertType(ant.StatusError))
 				}
 				if c.engine.Found && len(c.missing) == 0 && c.checked && c.statusErr == nil {
-					ant.Alert(tr("ocr.ready"), ant.AlertType(ant.StatusSuccess))
+					liveAlert(tr("ocr.ready"), ant.AlertType(ant.StatusSuccess))
 				}
 
-				ant.Paragraph(tr("ocr.install_notice"), ant.TextSecondary())
-				ant.Paragraph(tr("ocr.license_tip"), ant.TextSecondary())
+				hintParagraph(tr("ocr.install_notice"), ant.TextSecondary())
+				hintParagraph(tr("ocr.license_tip"), ant.TextSecondary())
 				mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					ant.Link(tr("ocr.open_release"), platform.OCRInstaller.Source)
 					ant.Link(tr("ocr.model_source"), platform.OCRModels()[0].Source)

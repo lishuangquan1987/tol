@@ -145,14 +145,15 @@ func TestCommandItemsOrderingAndActions(t *testing.T) {
 	if !strings.HasPrefix(details["nav:hash"], i18n.T(i18n.ZhHans, "common.group_recent")) {
 		t.Fatalf("recent detail prefix = %q", details["nav:hash"])
 	}
-	// 当前工具页提供收藏切换与主操作（带 Ctrl+Enter 提示）
+	// 当前工具页提供收藏切换与主操作；面板打开时 Ctrl+Enter 没有派发逻辑，
+	// 因此主操作不再显示一个按了没反应的快捷键提示。
 	if pos("action:fav") < 0 || pos("action:primary") < 0 {
 		t.Fatalf("missing current-tool actions: %v", ids)
 	}
 	for _, it := range items {
 		if it.ID == "action:primary" {
-			if it.Shortcut.Key != mgo.KeyEnter || it.Shortcut.Mods != mgo.Cmd {
-				t.Fatalf("primary shortcut = %+v", it.Shortcut)
+			if it.Shortcut.Key != 0 || it.Shortcut.Mods != 0 {
+				t.Fatalf("primary action must not advertise an inactive shortcut: %+v", it.Shortcut)
 			}
 		}
 	}

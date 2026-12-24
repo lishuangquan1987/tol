@@ -47,10 +47,10 @@ func (a *App) homePage() {
 	col.Children(func() {
 		ant.Title(tr("home.title"), ant.H3)
 		ant.Paragraph(tr("home.desc"))
-		ant.Paragraph(tr("home.drop_hint"), ant.TextSecondary())
+		hintParagraph(tr("home.drop_hint"), ant.TextSecondary())
 		mgo.Dynamic(func() {
 			if e := a.homeDropErr.Get(); e != "" {
-				ant.Alert(tr("home.drop_failed"), ant.AlertType(ant.StatusError), ant.AlertDescription(e))
+				liveAlert(tr("home.drop_failed"), ant.AlertType(ant.StatusError), ant.AlertDescription(e))
 			}
 		})
 
@@ -69,15 +69,16 @@ func (a *App) homePage() {
 		if platform.IsDesktop() {
 			mgo.Dynamic(func() {
 				k := a.wakeKeySig.Get()
-				if k.IsZero() {
+				// 只有开关开启且首页输入为空时，热键才会自动识别剪贴板。
+				if k.IsZero() || !a.wakePaste.Get() || strings.TrimSpace(a.homeIn.Get()) != "" {
 					return
 				}
-				ant.Paragraph(tr("home.wake_hint", k.Accelerator()), ant.TextSecondary())
+				hintParagraph(tr("home.wake_hint", k.Accelerator()), ant.TextSecondary())
 			})
 		}
 		mgo.Dynamic(func() {
 			if a.homeAutoPaused.Get() {
-				ant.Alert(tr("home.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("home.live_paused_desc")))
+				liveAlert(tr("home.live_paused_title"), ant.AlertType(ant.StatusWarning), ant.AlertDescription(tr("home.live_paused_desc")))
 			}
 		})
 
@@ -92,7 +93,7 @@ func (a *App) homePage() {
 				row := mgo.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2)), s.Wrap(true))
 				row.Children(func() {
 					ant.Tag(tr(res.LabelKey))
-					ant.Paragraph(tr(res.HintKey), ant.TextSecondary())
+					hintParagraph(tr(res.HintKey), ant.TextSecondary())
 				})
 				if len(res.Actions) > 0 {
 					actRow := mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true))
@@ -197,7 +198,7 @@ func (a *App) homeQuickCard(t *mgo.Theme, tr func(string, ...any) string) {
 			return
 		}
 		a.section(tr("home.quick_title"), func() {
-			ant.Paragraph(tr("home.quick_hint"), ant.TextSecondary())
+			hintParagraph(tr("home.quick_hint"), ant.TextSecondary())
 			row := func(labelKey string, ids []string, starred bool) {
 				if len(ids) == 0 {
 					return
@@ -305,18 +306,16 @@ func (a *App) historyCard(lang i18n.Lang) {
 		rows := a.historyRows(lang, q)
 		a.section(tr("home.history_title"), func() {
 			if len(items) == 0 {
-				ant.Paragraph(tr("home.history_empty"), ant.TextSecondary())
+				hintParagraph(tr("home.history_empty"), ant.TextSecondary())
 				return
 			}
-			ant.TextInput(a.homeHistoryQuery,
-				ant.Placeholder(tr("home.history_search")),
-				ant.AriaLabel(tr("home.history_search_aria"))).Style(s.Width(s.Fill))
+			mutedTextInput(a.homeHistoryQuery, tr("home.history_search"), tr("home.history_search_aria"), false, nil).Style(s.Width(s.Fill))
 			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				mgo.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 					if q != "" {
-						ant.Paragraph(tr("home.history_filter_count", len(items), len(rows)), ant.TextSecondary())
+						hintParagraph(tr("home.history_filter_count", len(items), len(rows)), ant.TextSecondary())
 					} else {
-						ant.Paragraph(tr("home.history_count", len(items)), ant.TextSecondary())
+						hintParagraph(tr("home.history_count", len(items)), ant.TextSecondary())
 					}
 				})
 				if q != "" {
@@ -330,10 +329,10 @@ func (a *App) historyCard(lang i18n.Lang) {
 				}
 			})
 			if a.homeHistoryClearAsk.Peek() {
-				ant.Alert(tr("home.history_clear_confirm", len(items)), ant.AlertType(ant.StatusWarning))
+				liveAlert(tr("home.history_clear_confirm", len(items)), ant.AlertType(ant.StatusWarning))
 			}
 			if len(rows) == 0 {
-				ant.Paragraph(tr("home.history_no_match", q), ant.TextSecondary())
+				hintParagraph(tr("home.history_no_match", q), ant.TextSecondary())
 				return
 			}
 			for _, hr := range rows {
@@ -345,9 +344,9 @@ func (a *App) historyCard(lang i18n.Lang) {
 				}
 				idx := hr.Index
 				preview := func() {
-					ant.Paragraph(it.Preview, ant.TextSecondary())
+					hintParagraph(it.Preview, ant.TextSecondary())
 					if !it.At.IsZero() {
-						ant.Paragraph(tr("home.history_at", it.At.Local().Format("2006-01-02 15:04")), ant.TextSecondary())
+						hintParagraph(tr("home.history_at", it.At.Local().Format("2006-01-02 15:04")), ant.TextSecondary())
 					}
 				}
 				actions := func() {
