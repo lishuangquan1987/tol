@@ -460,6 +460,17 @@ func TestDockerPullTolMirrorFallbackTagAndAllFail(t *testing.T) {
 	defer restorePost()
 	oldRun := dockerRunFn
 	defer func() { dockerRunFn = oldRun }()
+	oldSpeeds := dockerMirrorSpeedsFn
+	defer func() { dockerMirrorSpeedsFn = oldSpeeds }()
+	mirrors := dockerx.Mirrors()
+	// 本测试只验证镜像站拉取失败后的回退顺序；测速用确定性桩保持原清单顺序。
+	dockerMirrorSpeedsFn = func(ctx context.Context, img dockerx.Image, tag string) []dockerMirrorSpeed {
+		out := make([]dockerMirrorSpeed, 0, len(mirrors))
+		for i, host := range mirrors {
+			out = append(out, dockerMirrorSpeed{Host: host, BPS: float64(len(mirrors)-i) * 1024, OK: true})
+		}
+		return out
+	}
 
 	var mu sync.Mutex
 	var calls [][]string
@@ -480,7 +491,6 @@ func TestDockerPullTolMirrorFallbackTagAndAllFail(t *testing.T) {
 	a := newDockerReadyApp(t)
 	a.dockerPullTol()
 	waitGh(t, done, func() bool { return !a.docker.jobRunning && a.docker.jobStatus == "success" })
-	mirrors := dockerx.Mirrors()
 	mu.Lock()
 	got := calls
 	mu.Unlock()

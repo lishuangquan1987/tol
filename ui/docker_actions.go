@@ -367,13 +367,15 @@ func (a *App) dockerStartPull(tol bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	d.jobCancel = cancel
 	d.touch()
+	// 语言信号只能在主线程读；在启动后台 goroutine 前捕获，供测速日志用。
+	lang := a.lang.Peek()
 	go func() {
-		err := a.runDockerPullJob(ctx, gen, env, img, tag, tol)
+		err := a.runDockerPullJob(ctx, gen, env, img, tag, tol, lang)
 		a.dockerFinishJob(gen, err)
 	}()
 }
 
-func (a *App) runDockerPullJob(ctx context.Context, gen int, env platform.DockerEnv, img dockerx.Image, tag string, tol bool) error {
+func (a *App) runDockerPullJob(ctx context.Context, gen int, env platform.DockerEnv, img dockerx.Image, tag string, tol bool, lang i18n.Lang) error {
 	run := func(args []string) (int, error) {
 		a.dockerEmitCommand(gen, platform.DockerDisplayCommand(env, args))
 		return dockerRunFn(ctx, env, args, func(line string) { a.dockerLogLine(gen, line) })
@@ -389,10 +391,20 @@ func (a *App) runDockerPullJob(ctx context.Context, gen int, env platform.Docker
 		}
 		return nil
 	}
-	for _, host := range dockerx.Mirrors() {
+	// TOL 加速前先并发实测各镜像站对当前镜像的层下载速度（manifest → 最大层
+	// 的 256 KiB Range 样本）：按吞吐从快到慢拉取；测速失败的站保留在末尾兜底，
+	// 每个站仍只在 docker pull 失败后换下一个，最后由官方直连兜底。
+	probes := dockerMirrorSpeedsFn(ctx, img, tag)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	speeds := orderDockerMirrorSpeeds(dockerx.Mirrors(), probes)
+	a.logDockerMirrorSpeeds(gen, speeds, lang)
+	for _, speed := range speeds {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		host := speed.Host
 		mirrorRef := img.MirrorRef(host, tag)
 		code, err := run([]string{"pull", mirrorRef})
 		if ctx.Err() != nil {

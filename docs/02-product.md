@@ -40,7 +40,7 @@
 | 生成器 | 二维码（文本 / URL / WiFi / vCard / 批量 / 带 logo / 导出 SVG）、条形码、UUID / ULID / NanoID、密码（口令模式 + 批量 + 强度）、JWT 解析与签发、密钥对、mock 假数据（姓名 / 手机号 / 身份证 / 银行卡）、密码箱（本地 AES-256-GCM 条目库，可从 Chrome / Edge / Firefox / Bitwarden / KeePass / 1Password / LastPass / Dashlane / Proton Pass / Apple 密码 的导出文件合并导入，支持加密备份与恢复） | P1 |
 | 哈希 / 加密 | MD5 / SHA-1 / SHA-256 / SHA-512 / BCrypt、文件拖入算哈希、HMAC、AES 演示加解密、PEM ↔ PFX、证书有效期与指纹 | P1 |
 | 网络 | URL 解析（query 参数表格化编辑后拼回）、CIDR / 子网 / 掩码计算、curl ↔ Python / Go / JS 代码互转、轻量 HTTP 请求、DNS / 端口探测（仅桌面端） | P2 |
-| Docker 镜像 | 搜索 Docker Hub 镜像 → 展开标签 → 拉取镜像 / TOL 加速拉取（逐个镜像站回退 + docker tag 回规范名）/ 重命名镜像（docker tag + docker rmi，`NormalizeRef` 校验）；显示完整命令与 stdout / stderr 日志，单飞作业可取消；Windows 经 WSL 运行 Docker 并检测 WSL / 发行版 / Docker，缺 WSL 或 Docker 可一键安装；Linux / macOS 只检测本机 Docker（仅桌面端） | P2 |
+| Docker 镜像 | 搜索 Docker Hub 镜像 → 展开标签 → 拉取镜像 / TOL 加速拉取（并发测速内置镜像站、按实测吞吐选最快 + 逐站回退 + docker tag 回规范名）/ 重命名镜像（docker tag + docker rmi，`NormalizeRef` 校验）；显示完整命令与 stdout / stderr 日志，单飞作业可取消；Windows 经 WSL 运行 Docker 并检测 WSL / 发行版 / Docker，缺 WSL 或 Docker 可一键安装；Linux / macOS 只检测本机 Docker（仅桌面端） | P2 |
 | 配置 / 运维 | `.env` 解析与脱敏、Docker run ↔ compose 互转、连接串解析与脱敏、`.gitignore` 模板、日志格式试解析 | P2 |
 | 图片 / 文件 | 压缩、格式互转（PNG / JPG）、favicon 多尺寸、取色器、图片转 Base64 | P2 |
 | 桌面截图 | 全局热键唤起（Windows 通过 DWM cloak 即时隐藏主窗口，就绪后热键到覆盖层约 93–123ms；GDI 即时窗口预览 + 停顿 85ms 后 UIA 控件级细化）、冻结屏幕、框选（放大镜取色 / 按 C 复制颜色值）、专业分段浮动工具栏跟随选区（圆角阴影卡片、32px 工具按钮、圆形色板、带标签的复制 / 保存主次操作）、矩形 / 椭圆 / 箭头 / 画笔 / 马赛克 / 序号 / 文字标注、复制 PNG / 保存 / 贴到窗口 / 钉图浮窗（参考微信截图；仅桌面端，跨平台支持见 `docs/03-architecture.md` §3.3.1）、钉图选字复制（可选，Windows 桌面 Tesseract 5.x：设置页经最快 GitHub 镜像一键静默安装引擎 / 按需下载 tessdata_fast 中文 + 英文模型并本地离线识别；TOL 不捆绑引擎与模型） | P2 |

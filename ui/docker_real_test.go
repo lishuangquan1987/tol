@@ -64,8 +64,18 @@ func TestDockerRealPullRenameInWSL(t *testing.T) {
 	if a.docker.jobStatus != "success" {
 		t.Fatalf("real TOL pull failed: status=%q err=%v\nlog:\n%s", a.docker.jobStatus, a.docker.jobErr, a.docker.log)
 	}
-	if !strings.Contains(a.docker.log, "docker pull docker.1ms.run/library/hello-world:latest") {
-		t.Errorf("real pull log missing mirror command: %s", a.docker.log)
+	mirrorAttempted := false
+	for _, host := range dockerx.Mirrors() {
+		if strings.Contains(a.docker.log, "docker pull "+host+"/library/hello-world:latest") {
+			mirrorAttempted = true
+			break
+		}
+	}
+	if !mirrorAttempted {
+		t.Errorf("real pull log is missing every built-in mirror command: %s", a.docker.log)
+	}
+	if speeds := a.t("docker.speed.ranked"); !strings.Contains(a.docker.log, speeds) && !strings.Contains(a.docker.log, a.t("docker.speed.none")) {
+		t.Errorf("real pull log missing speed probe summary: %s", a.docker.log)
 	}
 	if !strings.Contains(a.docker.log, "Pull complete") && !strings.Contains(a.docker.log, "Download complete") {
 		t.Logf("pull log: %s", a.docker.log)
