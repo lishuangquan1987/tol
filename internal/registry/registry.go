@@ -33,6 +33,7 @@ var entries = []Entry{
 	// 网络与开发
 	{ID: "net", NameKey: "tool.net.name", Group: "group.dev", SummaryKey: "tool.net.summary"},
 	{ID: "cidr", NameKey: "tool.cidr.name", Group: "group.dev", SummaryKey: "tool.cidr.summary"},
+	{ID: "netscan", NameKey: "tool.netscan.name", Group: "group.dev", SummaryKey: "tool.netscan.summary", DesktopOnly: true},
 	{ID: "jwt", NameKey: "tool.jwt.name", Group: "group.dev", SummaryKey: "tool.jwt.summary"},
 	{ID: "github", NameKey: "tool.github.name", Group: "group.dev", SummaryKey: "tool.github.summary"},
 	{ID: "docker", NameKey: "tool.docker.name", Group: "group.dev", SummaryKey: "tool.docker.summary", DesktopOnly: true},

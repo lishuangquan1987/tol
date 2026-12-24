@@ -353,6 +353,9 @@ type App struct {
 	// Docker 镜像（桌面专属：Windows 在 WSL 内执行 docker，Linux/macOS 用本机 docker）
 	docker dockerState
 
+	// 网络扫描（桌面专属：原生 ICMP / 系统 ping + TCP 拨号，Web 端降级说明）
+	netscan netscanState
+
 	// 密码箱（桌面专属：全局加密文件 + 主口令）
 	vaultUnlocked     bool           // 本次会话已解锁（主口令校验通过）
 	vaultPass         string         // 主口令（仅内存，永不落盘）
@@ -892,6 +895,8 @@ func NewApp(version string) *App {
 
 		docker: newDockerState(),
 
+		netscan: newNetscanState(),
+
 		vaultRev:        mgo.NewSignal(0),
 		vaultUiRev:      mgo.NewSignal(0),
 		vaultErr:        mgo.NewSignal(""),
@@ -1250,6 +1255,7 @@ func (a *App) refreshOutputs() {
 		a.refreshGhTexts()
 	}
 	a.refreshDockerOutputs()
+	a.refreshNetscanOutputs()
 	if a.idErr.Peek() != "" {
 		a.runID()
 	}
@@ -1344,6 +1350,7 @@ var toolKeywords = map[string]string{
 	"cidr":      "cidr 子网 掩码 网段 ip 范围 网络 subnet mask zi wangduan",
 	"github":    "github 加速 镜像 ghproxy clone release 下载 hosts 搜索 仓库 分页 api token gitclone jiasu jingxiang mirror sousuo cangku",
 	"docker":    "docker 镜像 容器 image container 拉取 pull 重命名 rename tag 搜索 仓库 registry hub wsl xiangji rongqi laqu chongmingming sousuo",
+	"netscan":   "netscan scan ping 网络扫描 局域网 存活 主机 在线设备 端口 端口扫描 开放端口 wangluo cunhuo zhuji duankou saomiao",
 	"qr":        "qr qrcode 二维码 扫码 erweima",
 	"jwt":       "jwt token 令牌 解析 验签 签发 hs256 rs256 es256 公钥 私钥 pem lingpai qianfa",
 	"time":      "time timestamp unix 时间 时间戳 cron 雪花 snowflake objectid shijian shijianchuo sjc",
@@ -1503,6 +1510,8 @@ func (a *App) page(id string) {
 		a.ghPageView()
 	case "docker":
 		a.dockerPageView()
+	case "netscan":
+		a.netscanPageView()
 	case "qr":
 		a.qrPage()
 	case "jwt":

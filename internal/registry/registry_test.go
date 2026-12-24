@@ -7,7 +7,8 @@ import (
 )
 
 // 做减法第二轮：9 个分组合并为 5 个，26 + 7 个拆页工具全部落在合法分组里；
-// 后续新增的 Docker 镜像页（第 34 个工具）也登记在同一套分组与双语名称里。
+// 后续新增的 Docker 镜像页（第 34 个）与网络扫描页（第 35 个）也登记在同一套
+// 分组与双语名称里。
 func TestRegistryFiveGroupsCoverAllTools(t *testing.T) {
 	wantGroups := []string{"group.format", "group.text", "group.dev", "group.generate", "group.daily"}
 	got := Groups()
@@ -19,8 +20,8 @@ func TestRegistryFiveGroupsCoverAllTools(t *testing.T) {
 			t.Fatalf("group[%d] = %q, want %q", i, g, wantGroups[i])
 		}
 	}
-	if Count() != 34 {
-		t.Fatalf("tool count = %d, want 34", Count())
+	if Count() != 35 {
+		t.Fatalf("tool count = %d, want 35", Count())
 	}
 	valid := map[string]bool{}
 	for _, g := range wantGroups {

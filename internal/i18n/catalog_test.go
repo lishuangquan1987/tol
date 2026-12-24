@@ -35,7 +35,7 @@ func TestCatalogsAligned(t *testing.T) {
 func TestAllCodeKeysExist(t *testing.T) {
 	root, _ := filepath.Abs("../..")
 	prefixes := []string{"common", "group", "tool", "detect", "home", "json", "escape", "time", "hash", "strength", "regex", "diff", "convert", "naming", "net", "qr", "jwt", "recipe", "mock", "compose", "image", "shot", "settings", "cli", "schema", "err", "id", "barcode", "cert", "text", "base", "crypto",
-		"urlparams", "cidr", "snowflake", "cron", "datecalc", "password", "md5crack", "docker"}
+		"urlparams", "cidr", "snowflake", "cron", "datecalc", "password", "md5crack", "docker", "netscan"}
 	keyRe := regexp.MustCompile(`^(` + strings.Join(prefixes, "|") + `)\.[a-z0-9_]+(\.[a-z0-9_]+)*$`)
 	// dockerx 里的 Docker Hub 域名恰好也符合 docker.<key> 形状（如 docker.io、
 	// docker.1ms.run）；它们不是界面文案 key，显式排除，避免误报。

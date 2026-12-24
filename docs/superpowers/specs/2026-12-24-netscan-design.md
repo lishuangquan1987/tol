@@ -47,12 +47,12 @@ PingSweep(ctx, targets []netip.Addr, opt, onHost func(Host), onProgress func(sca
 ```
 
 - 固定 worker 池消费目标队列；每个 ping 独立超时；结果与进度经单一 collector 串行回调（回调内部由 UI 用 postUI 回主线程）。
-- 每 worker 串行执行：起子进程 ping。`pingArgs(ip, timeoutMS)` 按 GOOS：
-  - Windows：`ping -n 1 -w <ms> <ip>`；
-  - Linux：`ping -n -c 1 -W <sec> <ip>`（-W 整秒，向上取整）；
-  - macOS：`ping -n -c 1 -W <ms> <ip>`（-W 毫秒）。
-- 成功判定不依赖退出码：Windows 看 `TTL=`（中文系统的「时间=」也能解析 RTT；`time=` / `time<` 英文）；Linux / macOS 看 `time=`。RTT 解析不出时回退子进程实测墙钟耗时。
-- 子进程超时 = Timeout + 500ms 缓冲（`exec.CommandContext`）。取消 ctx 立即终止未完成 ping。
+- **本机地址直接标记为存活**（RTT 0）：Windows 防火墙默认拦 ICMP，本机 ping 不通自己的局域网地址；对标 Angry IP Scanner 把自己显示为在线。本机地址来自 `netscan.LocalIPv4Addrs()`。
+- 每 worker 串行执行探测：
+  - **Windows：优先原生 ICMP**（`internal/platform/netscan_icmp_windows.go` 调 iphlpapi `IcmpCreateFile` / `IcmpSendEcho` / `IcmpCloseHandle`，无需管理员、不起子进程；企业安全软件下 256 个 ping.exe 会被拖到 5–10 秒，原生路径 /24 实测 1.05 秒）。DLL 不可用时回退系统 `ping -n 1 -w <ms>`；
+  - **Linux：`ping -n -c 1 -W <sec> <ip>`**（-W 整秒，向上取整）；**macOS：`ping -n -c 1 -W <ms>`**（-W 毫秒）——正是需要平台隔离的原因之一。
+- 成功判定不依赖退出码：Windows 看输出 `TTL=`（中文系统的「时间=」也能解析 RTT）；Linux / macOS 看 `time=`。RTT 解析不出时回退子进程实测墙钟耗时。原生路径看 `ICMP_ECHO_REPLY.Status == IP_SUCCESS` 并直接取 RTT 字段。
+- 子进程超时 = Timeout + 500ms 缓冲（`exec.CommandContext`）。取消 ctx 立即终止未完成 ping（原生调用阻塞上限为单次超时）。
 - 循环内每步检查 ctx；统计返回成功 / 失败数。
 
 ### 5.2 ScanPorts
