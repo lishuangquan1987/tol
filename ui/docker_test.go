@@ -126,7 +126,9 @@ func TestDockerEnvProbeAndOneClickInstallFlow(t *testing.T) {
 
 	a.dockerInstallEngine()
 	waitGh(t, done, func() bool {
-		return !a.docker.jobRunning && a.docker.env.DockerInstalled && !a.docker.env.DaemonRunning
+		// 等最终状态落定：postUIHook 同步回调下 jobRunning 与 jobStatus 分两步写，
+		// 只看 jobRunning 可能在 jobStatus 还没写完时提前返回，读到旧的 running。
+		return !a.docker.jobRunning && a.docker.jobStatus == "failed" && a.docker.env.DockerInstalled && !a.docker.env.DaemonRunning
 	})
 	if engineCalls != 1 {
 		t.Errorf("install Docker calls = %d", engineCalls)
