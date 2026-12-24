@@ -111,7 +111,7 @@ URL 解析页把含 `user:pass@` 的原始 URL 写入本地历史；后续应脱
 
 - Docker `golang:1.27.4-bookworm`（`GOTOOLCHAIN=go1.27.5`、`GOPROXY=https://goproxy.cn,direct`）中 `gofmt -l .` 无输出、`go vet ./...` 通过、`go test -count=1 ./...` 全绿（`ui` 约 69 秒）。`mygo 1.0.0-beta.13` 的 `mygo vet .` 与 `mygo build -platform web` 通过（容器里需 `GOFLAGS=-buildvcs=false`）；`tools/pages` 的 wasm gzip 约 7.32 MB。
 - 新增 `ui/simplify_round4_test.go`：二维码默认生成 / 高级折叠 / 模式切换、时间戳快捷复制顺序与时区折叠、GitHub 链接默认 tab、空 JSON 运行静默；更新 `ui/simplify_test.go`、`ui/simplify_round3_test.go`、`ui/json_ux_test.go`、`ui/ui_polish_test.go`、`ui/gh_audit_test.go`、`ui/workbench_layout_test.go`、`ui/ux_audit_fixes_test.go`。
-- Docker 前置：仓库要求 Go 1.27.5，容器里必须用 `GOTOOLCHAIN=go1.27.5`；Linux 编译还依赖 `internal/platform/netscan_icmp_other.go` 的非 Windows ICMP 回退（本地提交 `8917c62`，尚未推送）。Linux 全量 `./ui` 暴露的若干平台/字体相关断言已条件化；`TestWorkbenchLeftTitleTopAlignedWithResultHeader` 在缺字体的容器中无法按按钮中点点击，改为直接填入示例后验收布局。最终一轮全绿；此前负载高时出现过一次 Mock 时序抖动，独立重跑通过。
+- Docker 前置：仓库要求 Go 1.27.5，容器里必须用 `GOTOOLCHAIN=go1.27.5`；Linux 编译还依赖 `internal/platform/netscan_icmp_other.go` 的非 Windows ICMP 回退（提交 `8917c62`，已推送）。Linux 全量 `./ui` 暴露的若干平台/字体相关断言已条件化；`TestWorkbenchLeftTitleTopAlignedWithResultHeader` 在缺字体的容器中无法按按钮中点点击，改为直接填入示例后验收布局。最终一轮全绿；此前负载高时出现过一次 Mock 时序抖动，独立重跑通过。
 
 ## 待主代理后续更新
 

@@ -6,15 +6,15 @@
 
 - **Round 38 首批主任务优先简化（进行中）**：8 个只读代理分页组检查 37 页，主代理筛选后已落地 JSON / 二维码 / GitHub / 文本处理 / 时间戳五个最拥挤页面 + 共享「高级选项」与「更多只展开不执行」交互；完整结论、未采纳意见和后续批次见 [`docs/superpowers/specs/2026-12-25-primary-task-disclosure-design.md`](docs/superpowers/specs/2026-12-25-primary-task-disclosure-design.md) 与 `docs/04-feature-specs.md` §4.87。其余页仍按待办推进，不视为已完成。
 - **Round 37 全站多智能体 UI/UX 审核与收尾已完成**：11 个只读审查代理按页组检查 37 页（首页 / 35 个工具 / 设置），覆盖 zh-Hans / English、亮 / 暗、常规 / compact、1440×900 / 390×844 / 1440×2000 等 8 变体无头渲染；逐条修复后由原代理多轮复审。规格与结论见 `docs/04-feature-specs.md` §4.86，回归测试见 `ui/ux_audit_fixes_test.go`。
-- **最近已推送提交**：`fdcc8e4 docs: 分离 AGENTS 约束与 handoff 进度`。本分支还有本地提交 `8917c62 fix(platform): 补齐非 Windows 的 ICMP 回退并记录 Docker 测试方式` 与 Round 38 首批改动**未成功推送**；推送失败原因见「推送受限」。
+- **最近已推送提交**：`09f1b12 feat(ui): Round 38 主任务优先分层简化（JSON/二维码/GitHub/时间/文本）`；`8917c62 fix(platform): 补齐非 Windows 的 ICMP 回退并记录 Docker 测试方式`。推送通道见「推送方式」。
 - **最近验证（Round 37 之后）**：Round 37 当时的 `gofmt -l .` / `go vet ./...` / `mygo vet .` / `go test -count=1 ./...` 全绿与 Web 构建（wasm gzip 7.31 MB）见 `docs/04` §4.86；Round 38 的 Docker 验证见本节与 §4.87。新增平台回退后 Linux 编译恢复。
 - **本地测试环境**：WSL 自带的 `go` 仍是 1.10.8，不能构建本仓库；Windows 侧 Go 1.27.5（`/mnt/d/Install/go1.27.3/bin/go.exe`）可跑测试，但 `./ui` 一轮约 8 分钟且有两个时序用例受环境影响。推荐用 Docker 的 Go 1.27.4 镜像跑无头 Tester，见下节。
 
 ## 活跃问题与上游依赖
 
-### 推送受限（2026-12-25）
+### 推送方式（2026-12-25）
 
-- WSL 的 `git push origin main` 两次报 `could not read Username for 'https://github.com'`；改走 Windows Git（`git.exe`）重试报 `Recv failure: Connection was aborted`。本机当前无法推送 GitHub，但本地提交均保留；网络 / 凭据恢复后执行 `git push origin main`。
+- WSL 的 `git push origin main` 在本机可能报 `could not read Username` / GnuTLS 连接中断；Windows 侧 Git（`/mnt/d/Install/Git/bin/git.exe -C 'E:/Project2026/tol' push origin main`）可用，已成功推送 `fdcc8e4..09f1b12`。后续优先用 Windows Git 推送，失败再排查凭据 / 网络；推送后以 `git log` 与 `git status` 复核。
 
 ### 本地测试环境（Docker 中的 Go 1.27.4 镜像）
 
@@ -74,4 +74,4 @@ docker run --rm \
 2. **安全跟进（独立任务）**：URL 解析页把含 `userinfo` 的原始 URL 写入本地历史，应脱敏或禁止写历史；本轮只记录未改。
 3. 等待并跟进 mygo-antdesign issue #17；如上游提供修复版本，先确认其修复方式能覆盖默认 Light / Dark（不是只有 HighContrast），再升级依赖并复测 placeholder 对比度。
 4. 清理 `docs/04` §4.86 中“已知依赖限制”与 `handoff.md` 此处状态后再关闭问题；不要再本地复制输入控件绕过。
-5. 推送受限解除后执行 `git push origin main`，并把最新提交状态同步回本文件；新发现的问题、进度、未完成事项写进本文件，不要写进 `AGENTS.md`。
+5. 后续每批用 Windows Git 推送（WSL Git 在本机可能 TLS 失败）；成功后把最新提交状态同步回本文件；新发现的问题、进度、未完成事项写进本文件，不要写进 `AGENTS.md`。
