@@ -33,13 +33,25 @@ func shaSpecFor(data []byte) platform.OCRDownload {
 func TestDownloadVerifiedOCRPicksFastestMirror(t *testing.T) {
 	good := []byte("good ocr payload")
 	var fast, slow atomic.Int32
+	slowStarted := make(chan struct{}, 1)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/fast", func(w http.ResponseWriter, r *http.Request) {
 		fast.Add(1)
+		// 等慢镜像的请求确实进入 handler 再返回，否则快速的本地响应可能在另一个
+		// goroutine 被调度前就结束下载，slow 计数为 0，导致并发断言偶发失败。
+		select {
+		case <-slowStarted:
+		case <-time.After(2 * time.Second):
+			return
+		}
 		_, _ = w.Write(good)
 	})
 	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
 		slow.Add(1)
+		select {
+		case slowStarted <- struct{}{}:
+		default:
+		}
 		select {
 		case <-time.After(800 * time.Millisecond):
 		case <-r.Context().Done():

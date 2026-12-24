@@ -27,6 +27,10 @@ func main() {
 	// 选择显示语言，并持久化用户通过 SetLocale 做的选择（Web 用 localStorage）。
 	mygo.App.SetLanguages(string(i18n.ZhHans), string(i18n.En))
 
+	// 桌面端注册 MyGo 更新窗口 + GitHub 镜像更新源（Web 端为空实现）。必须在
+	// App.Run 前完成，插件的首次后台检查发生在启动 10 秒后。
+	setupUpdater()
+
 	app := ui.NewApp(version)
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{

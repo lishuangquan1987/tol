@@ -64,6 +64,8 @@
 
 - Round 32 GitHub 镜像清单更新 + Docker 镜像页（`docs/04` §4.81）：按本机实测报告把 16 个 raw + release 复测通过的前缀写入 `ghx.Mirrors()`（按平均耗时排序）；实测仅 6 个能代理 `api.github.com`，新增 `ghx.APIMirrors()` 供 `APIURLVariants` 使用，避免只支持 raw / release 的前缀返回 HTML 污染搜索。新增工具 `docker`（桌面专属，Web 只显示降级说明）：搜索 Docker Hub 镜像（1ms.run 公开搜索 / 标签 API 优先，失败回退 Docker Hub 官方 v2 API）→ 点镜像取标签 → 拉取镜像 / TOL 加速拉取（`dockerx.Mirrors()` 5 个在 WSL Docker 中实测 pull hello-world 成功的镜像站，失败逐个切换后回退直连，成功后 `docker tag` 回规范名）/ 重命名（`docker tag` + `docker rmi`，`NormalizeRef` 校验）；完整命令行与 stdout/stderr 流式日志、单飞作业、取消、本地化错误。Windows 经 `wsl.exe -d <distro> -u root -e docker …`：检测 WSL / 发行版 / docker / 守护进程，缺 WSL 或发行版时「安装 WSL」走 PowerShell `Start-Process -Verb RunAs` + `wsl --install -d Ubuntu-24.04 --no-launch`，缺 Docker 时在 WSL 内一键跑 `get.docker.com`（失败回退 apt docker.io）并尝试启动；Linux / macOS 只检测本机 docker，不装 WSL。文件：`internal/tools/dockerx`、`internal/platform/docker_*.go`、`ui/docker*.go`、`internal/i18n/catalog_docker.go`、registry 第 34 个工具；测试：dockerx / platform / ui 新用例（环境探测与安装流程、generation 丢弃过期搜索与标签、直连 / TOL 回退 / 全部失败 / 取消 / 重命名校验与 rmi 失败、桌面 / 手机 / 缺环境渲染），`TOL_DOCKER_REAL_TEST=1` 实测真实 1ms.run 搜索标签与 WSL Docker 中 `hello-world` TOL 加速拉取 → 重命名 → 清理通过；一键安装提权路径仅桩测，待缺 WSL / Docker 的 Windows 实机验收。
 
+- Round 33 MyGo 自动更新（`docs/update.md`、`docs/04` §4.82）：`mygo.json` 配置 Ed25519 更新公钥与 GitHub 仓库；`cmd/tol` 在 `App.Run` 前注册 MyGo updater 插件与 `internal/updates.Source`，清单与归档 / 增量更新经 `ghx.Mirrors()` 共享镜像清单竞速（清单取首个合法 JSON，归档按 256 KiB 样本吞吐选最快）；探测 / 打开校验 gzip 或 delta 魔数与清单 `size`，`mirrorReader` 在 200 HTML、断流、提前 EOF 或默认 30 秒响应体空闲读超时后自动换排名下一镜像并 Range 续传（忽略 Range 的 200 则跳前缀），设置页加「应用更新」卡片与「检查更新」，Web 无更新入口。`.github/workflows/release.yml` 三个桌面作业在 Secret `MYGO_UPDATER_PRIVATE_KEY` 检查后以 Release 版本号 `tag#v` 执行 `mygo build`，用 `find` 收集安装包 / 更新清单 / 归档 / 增量 / 便携 zip / pkg / Homebrew 归档（不含各作业自己的 `SHA256SUMS`）后 `gh release upload`；`checksums` 在平台失败时也运行并只生成一份校验和，`packaging` 需三个平台与校验和全部成功。更新源单测、设置页点击测试、本地签名构建、真实镜像下载并解压 TOL v0.3.1 `tol-0.3.1-darwin-arm64.tar.gz` 通过；真实 GitHub Release 上传与替换安装待配置 Secret 后验收。
+
 ## 2. 必须遵守的硬规则
 
 ### 2.1 技术栈固定（不要替换）
@@ -227,4 +229,5 @@ gofmt -l .                                             # 输出必须为空
 | `docs/03-architecture.md` | 技术选型、v2 心智模型、分层架构、平台差异、构建分发、体积预算 |
 | `docs/04-feature-specs.md` | 每个核心工具的深度规格与验收标准 |
 | `docs/05-roadmap.md` | M1–M3 里程碑与 DoD |
+| `docs/update.md` | 自动更新：MyGo updater 接入、GitHub 镜像更新源、签名密钥与 Release 自动上传 |
 | `README.md` | 项目介绍与文档入口 |

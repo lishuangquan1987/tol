@@ -608,6 +608,16 @@ func (a *App) settingsBody(t *mgo.Theme, tr func(string, ...any) string) {
 		a.ocrSettingsCard(t, tr)
 	}
 
+	ant.Card(tr("settings.update_card"), func() {
+		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			ant.Paragraph(tr("settings.update_desc"), ant.TextSecondary())
+			mgo.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ant.Button(tr("settings.update_check"), ant.OnClick(func() { a.checkForUpdates() }))
+			})
+			ant.Paragraph(tr("settings.update_hint"), ant.TextSecondary())
+		})
+	})
+
 	ant.Card(tr("settings.reset_card"), func() {
 		mgo.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
 			ant.Paragraph(tr("settings.reset_desc"), ant.TextSecondary())

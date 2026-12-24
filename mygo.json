@@ -17,5 +17,9 @@
   },
   "macos": {
     "formats": ["dmg", "pkg"]
+  },
+  "updates": {
+    "publicKey": "c1lMYx3tBdBcYWHdlQdiVuOvJ6tFm2SygohMJt3AgL4=",
+    "github": "lishuangquan1987/tol"
   }
 }

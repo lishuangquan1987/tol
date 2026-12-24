@@ -5,10 +5,19 @@
 #   2. 手动触发（workflow_dispatch）：可填已存在的 Release tag 重传安装包 / 重新部署；
 #      tag 留空则只用当前 main 刷新在线 Web（首次初始化 Pages 用这条路径）。
 #
+# 自动更新：仓库需配置 Secret `MYGO_UPDATER_PRIVATE_KEY`（mygo keygen 生成的
+# 更新签名私钥，见 docs/update.md）；公钥在 mygo.json 的 updates.publicKey。
+# `mygo build` 生成安装包、更新归档、update-<target>.json 与增量更新，各作业用
+# `gh release upload` 上传（不传各作业自己的 SHA256SUMS——三个作业并行上传会相互
+# 覆盖校验和；统一由最后的 checksums 作业生成一份）。更新归档带 Ed25519 签名，
+# 应用端的镜像更新源按下述清单读取。
+#
 # 产物：
 #   - tol-<版本>-linux-<架构>.tar.gz、tol_<版本>_<架构>.deb、tol-<版本>-1.<rpm 架构>.rpm
 #   - tol-setup-<版本>-<架构>.exe（Windows 安装程序）、tol-<版本>-windows-<架构>.zip（便携版）
 #   - tol-<版本>.dmg / tol-<版本>.pkg（macOS 通用安装包）、tol-<版本>-darwin-<架构>.tar.gz（Homebrew 用）
+#   - tol-<版本>-<target>.tar.gz（更新归档）、update-<target>.json（带签名更新清单）、
+#     tol-<旧版本>-to-<版本>-<target>.delta（增量更新）、install.sh / install.ps1
 #   - SHA256SUMS（Release 附件）
 #   - https://lishuangquan1987.github.io/tol/
 name: Release
@@ -113,16 +122,22 @@ jobs:
         env:
           VERSION: ${{ needs.meta.outputs.version }}
           MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
+            echo "::error::缺少仓库 Secret MYGO_UPDATER_PRIVATE_KEY（更新签名私钥），见 docs/update.md"
+            exit 1
+          fi
           mygo build -platform linux/amd64,linux/arm64 -version "$VERSION" -o dist/installers
           mkdir -p dist/release
-          for arch in amd64 arm64; do
-            dir="dist/installers/linux-${arch}"
-            cp "${dir}/tol-${VERSION}-linux-${arch}.tar.gz" dist/release/
-            cp "${dir}/tol_${VERSION}_${arch}.deb" dist/release/
-            cp "${dir}"/tol-${VERSION}-1.*.rpm dist/release/
-          done
+          # 安装程序 / 更新归档 / 清单 / 增量更新 / 安装脚本；不含 mygo 基于本平台
+          # 输出生成的 SHA256SUMS（由最后 checksums 作业统一生成）。
+          find dist/installers -type f \( \
+            -name 'tol-*.tar.gz' -o -name 'tol-setup-*.exe' -o -name '*.deb' -o -name '*.rpm' \
+            -o -name '*.dmg' -o -name '*.pkg' -o -name 'update-*.json' -o -name '*.delta' \
+            -o -name 'install.sh' -o -name 'install.ps1' \) -exec cp {} dist/release/ \;
           ls -lh dist/release
 
       - name: 上传构建产物（Actions artifact）
@@ -174,13 +189,18 @@ jobs:
         env:
           VERSION: ${{ needs.meta.outputs.version }}
           MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
+            echo "::error::缺少仓库 Secret MYGO_UPDATER_PRIVATE_KEY（更新签名私钥），见 docs/update.md"
+            exit 1
+          fi
           mygo build -platform windows/amd64,windows/arm64 -version "$VERSION" -o dist/installers
           mkdir -p dist/release
           for arch in amd64 arm64; do
             dir="dist/installers/windows-${arch}"
-            cp "${dir}/tol-setup-${VERSION}-${arch}.exe" dist/release/
             # 便携版 zip：解压即用，保持 Scoop 清单约定的根目录 tol.exe
             tmp="$(mktemp -d)"
             cp "${dir}/TOL.exe" "${tmp}/tol.exe"
@@ -189,6 +209,12 @@ jobs:
             (cd "$tmp" && zip -qr "$out" tol.exe README.md LICENSE)
             rm -rf "$tmp"
           done
+          # 安装程序 / 更新归档 / 清单 / 增量更新 / install.ps1；不含各作业自己生成
+          # 的 SHA256SUMS（统一由最后 checksums 作业生成）。
+          find dist/installers -type f \( \
+            -name 'tol-*.tar.gz' -o -name 'tol-setup-*.exe' -o -name '*.deb' -o -name '*.rpm' \
+            -o -name '*.dmg' -o -name '*.pkg' -o -name 'update-*.json' -o -name '*.delta' \
+            -o -name 'install.sh' -o -name 'install.ps1' \) -exec cp {} dist/release/ \;
           ls -lh dist/release
 
       - name: 上传构建产物（Actions artifact）
@@ -237,11 +263,21 @@ jobs:
         env:
           VERSION: ${{ needs.meta.outputs.version }}
           MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
+            echo "::error::缺少仓库 Secret MYGO_UPDATER_PRIVATE_KEY（更新签名私钥），见 docs/update.md"
+            exit 1
+          fi
           mygo build -platform darwin/universal -version "$VERSION" -o dist/installers
           mkdir -p dist/release
-          cp dist/installers/darwin-universal/*.dmg dist/installers/darwin-universal/*.pkg dist/release/
+          # dmg / pkg / 更新归档 / 清单 / install.sh / 增量更新；不含各作业自己的 SHA256SUMS。
+          find dist/installers -type f \( \
+            -name 'tol-*.tar.gz' -o -name 'tol-setup-*.exe' -o -name '*.deb' -o -name '*.rpm' \
+            -o -name '*.dmg' -o -name '*.pkg' -o -name 'update-*.json' -o -name '*.delta' \
+            -o -name 'install.sh' -o -name 'install.ps1' \) -exec cp {} dist/release/ \;
           ls -lh dist/release
 
       - name: 构建 macOS 命令行归档（Homebrew Formula）
@@ -282,7 +318,9 @@ jobs:
   checksums:
     name: SHA256SUMS
     needs: [meta, desktop-linux, desktop-windows, desktop-macos]
-    if: needs.meta.outputs.tag != ''
+    # 平台作业失败时也运行：只对已上传的附件生成一份真实校验和，避免公开 Release
+    # 上留下某个作业的残缺 / 过期 SHA256SUMS（各作业不再上传自己的校验和）。
+    if: always() && needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -318,7 +356,9 @@ jobs:
 
   packaging:
     name: Homebrew / Scoop 清单
-    needs: [meta, checksums]
+    # checksums 在失败时也会运行（尽力给已上传附件一份一致校验和）；打包必须等
+    # 三个平台全部成功，避免拿缺平台附件的校验和生成 Homebrew / Scoop 清单。
+    needs: [meta, checksums, desktop-linux, desktop-windows, desktop-macos]
     if: needs.meta.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20

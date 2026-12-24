@@ -159,6 +159,13 @@ go test ./... && go vet ./... && mygo vet .                  # 自测
 - GBK 转换使用 `internal/gbk` 自包含映射表，避免 `golang.org/x/text` 带来的 wasm 体积增长。
 - **OCR 引擎与模型不分发**：TOL 安装包不含 Tesseract 与 `traineddata`；仅在用户点设置页（或钉图准备卡）的「安装 Tesseract」「下载模型」按钮后，运行时经镜像竞速下载、SHA-256 校验后安装 / 落盘。因此 `mygo.json` / 安装包内容 / 发布工作流无需变更，Web wasm 不包含 OCR 下载或执行代码。
 
+**自动更新（MyGo updater，详见 `docs/update.md`）**
+
+- `mygo.json` 的 `updates.publicKey`（Ed25519 公钥）与 `updates.github: lishuangquan1987/tol` 启用 `mygo.Updater`；`mygo build` 为每个目标生成 `update-<target>.json`、带签名更新归档 `tol-<ver>-<target>.tar.gz` 与增量更新，CI 各作业用 `gh release upload` 把它们与安装程序上传到对应 tag 的 Release（不传各作业自己的 `SHA256SUMS`，最终校验和由 `checksums` 作业统一生成）。
+- 桌面入口 `cmd/tol/updater_desktop.go` 注册 `plugins/updater` 更新窗口与自定义 `internal/updates.Source`（Web 入口 `updater_web.go` 为空实现）：启动 10 秒后后台检查、之后每天一次；设置页「应用更新」卡片提供手动「检查更新」。开发 / 包管理器安装的版本由 MyGo 判定为不可自我更新。
+- `internal/updates` 是 `mygo.UpdateSource` 实现，不依赖 UI：清单 URL 为 `https://github.com/lishuangquan1987/tol/releases/latest/download/update-<target>.json`，macOS 目标固定 `darwin-universal`，其余为 `GOOS-GOARCH`。候选地址为 `ghx.Mirrors()`（与 GitHub 加速共用同一清单，不另维护副本）逐个加前缀；清单取首个合法 JSON（≤1 MiB、`version`/`url` 非空），归档 / 增量更新对每个镜像以 Range 样本（≤256 KiB、单镜像 8 秒）测吞吐，首个成功后最多再等 2 秒，按吞吐从高到低依次打开（响应头 20 秒上限，响应体不限时）；样本 / 打开时校验 gzip / delta 魔数与清单 `size`，读取中途断流或提前 EOF 由 `mirrorReader` 从已交付偏移向下一个镜像 Range 续传（对方忽略 Range 返回 200 时跳过前缀），响应体空闲读超时默认 30 秒（持续低速下载不受总时长限制），停住的镜像会被取消并换镜像；全部失败才报本地化错误。只接受无用户名、`.tar.gz` / `.delta` 后缀的 `https://github.com/...` 下载地址；内容真实性由 MyGo 用编译进应用的公钥验签保证。
+- 发布工作流 `.github/workflows/release.yml` 在 Release `published` 时：`meta` 取 `tag#v` 作为版本号（`-version`），各平台作业以仓库 Secret `MYGO_UPDATER_PRIVATE_KEY` 运行 `mygo build` 并 `gh release upload` 安装包 / 更新文件（含便携 zip、pkg 与 Homebrew 归档，不含各作业的 `SHA256SUMS`）；随后 `checksums` 重新生成唯一校验和（平台失败时也运行），`packaging` 需三个平台与校验和全部成功，Pages 作业照旧。私钥丢失会使已安装版本无法再更新，绝不能入库。
+
 **Web 分发（Pages 工作流）**
 
 - 步骤：装 Go → 装 `mygo` CLI → `mygo build -platform web -o dist ./cmd/tol` → `go run ./tools/pages`（用纯 Go Zopfli 压缩 wasm 为 gzip、生成带下载进度的加载页并输出体积；不再强制 6 MiB 预算，可选 `-max-bytes`）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
